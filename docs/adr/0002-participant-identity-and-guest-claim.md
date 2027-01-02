@@ -216,3 +216,31 @@ name is a Guest's exactly while a Guest holds the entry.
 
 The cost is that a player staff named "Jo Lee" can appear under a username
 partway through an event. Organizers see the real name beside it.
+
+## Amendment: the full sign-in runs when it has something to do
+
+Decided 2027-01-02.
+
+Every authenticated mutation used to refresh the account, check for other
+accounts holding its email, accept invitations and claim Guests. Every page
+load did the same through `upsertMe`. Almost all of those runs changed nothing.
+
+- The apps subscribe to `signInDue` beside `hasUnclaimedGuest` and run
+  `upsertMe` only when one of them has something. `signInDue` covers a missing
+  or outdated account, another account holding the email, and an invitation that
+  can be accepted. An ordinary page load writes nothing.
+- `signInDue` answers with a key naming what is due, and a session waits
+  two minutes before it signs in for the same key again. Two sessions of one
+  account can hold different tokens for a minute after a change at the
+  provider. Without the wait, each would keep writing its own version back.
+- A mutation on something the account already holds, such as a result, a drop,
+  a decklist or a cancellation, reads the account and nothing more. Without an
+  account it is refused.
+- A mutation that files something new (an entry, a badge, an organization)
+  still runs the full sign-in if the account is missing or differs from its
+  identity. Otherwise it costs one read.
+- `registerSelf` and the checkout keep the targeted Claim, so an entry a Guest
+  holds in the event being entered is still handed over in that call.
+
+The Claim therefore depends on an app being open. Both apps run it at the root,
+so a person who is using the app to do anything has it.

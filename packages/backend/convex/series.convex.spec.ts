@@ -8,6 +8,9 @@ import {
   rawSeed,
   seedOrganizer,
   wholeDay,
+  patchTournament,
+  tournamentState,
+  seedSeatsTaken,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -87,7 +90,10 @@ async function setup(
     await settle();
   }
   const read = async (id = tournamentId) =>
-    (await t.run((ctx) => ctx.db.get("tournaments", id)))!;
+    (await t.run((ctx) => tournamentState(ctx, id)))!;
+  // As stored, so that it can be inserted again.
+  const stored = async () =>
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
   const series = async () => {
     const { seriesId } = await read();
     return seriesId
@@ -97,12 +103,15 @@ async function setup(
   // Oldest first.
   const sessions = async () => {
     const parent = await series();
-    return await t.run((ctx) =>
-      ctx.db
+    return await t.run(async (ctx) => {
+      const rows = await ctx.db
         .query("tournaments")
         .withIndex("by_seriesId", (q) => q.eq("seriesId", parent!._id))
-        .take(10),
-    );
+        .take(10);
+      return await Promise.all(
+        rows.map(async (row) => (await tournamentState(ctx, row._id))!),
+      );
+    });
   };
   return {
     t,
@@ -115,6 +124,7 @@ async function setup(
     join,
     addGuest,
     read,
+    stored,
     series,
     sessions,
   };
@@ -465,7 +475,7 @@ describe("a series that keeps running", () => {
     });
     // One with room is described ahead of a newer full one.
     await rawSeed(t, "a newer full session at another price", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
+      patchTournament(ctx, next.tournamentId, {
         lifecycle: "upcoming",
         confirmedRegistrationCount: 2,
         entryFeeCents: 900,
@@ -481,7 +491,7 @@ describe("a series that keeps running", () => {
     );
     // One already open is described ahead of a newer one that ends first.
     await rawSeed(t, "a newer session opening later the same day", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
+      patchTournament(ctx, next.tournamentId, {
         lifecycle: "upcoming",
         registration: "open",
         confirmedRegistrationCount: 0,
@@ -981,17 +991,18 @@ describe("a series' own link", () => {
   });
 
   test("a session with room stays listed however many full ones follow it", async () => {
-    const { t, tournamentId, series, read } = await setup();
+    const { t, tournamentId, series, stored } = await setup();
     const { publicCode } = (await series())!;
-    const first = await read();
+    const first = await stored();
     await rawSeed(t, "a long day of full sessions", async (ctx) => {
       const { _id, _creationTime, ...copy } = first;
-      for (let i = 0; i < 60; i++)
-        await ctx.db.insert("tournaments", {
+      for (let i = 0; i < 60; i++) {
+        const id = await ctx.db.insert("tournaments", {
           ...copy,
           publicCode: `X${i}`,
-          confirmedRegistrationCount: copy.playerCapacity,
         });
+        await seedSeatsTaken(ctx, { ...copy, _id: id }, copy.playerCapacity);
+      }
     });
     const page = await t.query(api.series.get, { publicCode });
     expect(page?.sessions).toHaveLength(51);
@@ -999,9 +1010,9 @@ describe("a series' own link", () => {
   });
 
   test("finished sessions stay listed behind private ones, ten at most", async () => {
-    const { t, tournamentId, series, read } = await setup();
+    const { t, tournamentId, series, stored } = await setup();
     const { publicCode } = (await series())!;
-    const first = await read();
+    const first = await stored();
     const add = (count: number, visibility: "public" | "private") =>
       rawSeed(t, `${count} finished ${visibility} sessions`, async (ctx) => {
         await ctx.db.patch("tournaments", tournamentId, {
@@ -1034,7 +1045,7 @@ describe("a series' own link", () => {
       (await t.query(api.series.get, { publicCode }))?.sessions[0].queueBusy;
     expect(await busy()).toBe(false);
     await rawSeed(t, "a seat offered to the queue", (ctx) =>
-      ctx.db.patch("tournaments", tournamentId, {
+      patchTournament(ctx, tournamentId, {
         automaticWaitlist: true,
         confirmedRegistrationCount: 1,
         openOffers: 1,
@@ -1050,7 +1061,10 @@ describe("a series' own link", () => {
     const [first, second] = await sessions();
     await join(second._id, 1);
     await rawSeed(t, "a long day of private sessions", async (ctx) => {
-      const { _id, _creationTime, ...copy } = first;
+      const { _id, _creationTime, ...copy } = (await ctx.db.get(
+        "tournaments",
+        first._id,
+      ))!;
       for (let i = 0; i < 60; i++)
         await ctx.db.insert("tournaments", {
           ...copy,

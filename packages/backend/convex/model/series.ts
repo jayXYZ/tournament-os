@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
-  hasOpenSeat,
+  onDemandRegistration,
   type OnDemandHours,
   unstartedOnDemandHours,
 } from "@paper-pairings/shared/event-start";
@@ -9,6 +9,7 @@ import { internal } from "../_generated/api";
 import { userError } from "./errors";
 import { swissPhaseByOrder } from "./phases";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { hasSeats } from "./seats";
 
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
 // once. Each run is a Session: an ordinary tournament with its own players,
@@ -159,16 +160,18 @@ export function splitSessionName(name: string) {
 // Whether anyone could take a seat in this on-demand session while a series
 // with these hours runs: right now, or once it opens. One the organizer closed
 // by hand still counts, so the series never opens another around their choice.
-function takesPlayers(event: Tournament, { opensAt }: OnDemandHours) {
+async function takesPlayers(
+  ctx: QueryCtx,
+  event: Tournament,
+  { opensAt }: OnDemandHours,
+) {
   return (
+    event.lifecycle === "upcoming" &&
     event.pendingCleanup === undefined &&
     event.onDemand !== undefined &&
     !event.inviteOnly &&
-    hasOpenSeat(
-      { ...event, registration: "open" },
-      event.confirmedRegistrationCount,
-      Math.max(Date.now(), opensAt),
-    )
+    onDemandRegistration(event, Math.max(Date.now(), opensAt)) === "open" &&
+    (await hasSeats(ctx, event))
   );
 }
 
@@ -194,9 +197,9 @@ export async function openSession(
   hours: OnDemandHours,
   except?: Id<"tournaments">,
 ) {
-  return (await listRegistering(ctx, seriesId)).find(
-    (event) => event._id !== except && takesPlayers(event, hours),
-  );
+  for (const event of await listRegistering(ctx, seriesId))
+    if (event._id !== except && (await takesPlayers(ctx, event, hours)))
+      return event;
 }
 
 // The session a printed code describes: the soonest it could bring players to,
@@ -216,9 +219,8 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const from = (event: Tournament) =>
     unstartedOnDemandHours(event)?.opensAt ?? event.startDate;
   opened.sort((a, b) => from(a) - from(b));
-  const room = opened.filter(
-    (event) => event.confirmedRegistrationCount < event.playerCapacity,
-  );
+  const free = await Promise.all(opened.map((event) => hasSeats(ctx, event)));
+  const room = opened.filter((_, index) => free[index]);
   const roomy = [
     ...room.filter((event) => event.registration === "open"),
     ...room.filter((event) => event.registration === "closed"),
@@ -265,7 +267,7 @@ export async function sessionTakenAway(
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
     (hours !== undefined &&
-      takesPlayers(tournament, hours) &&
+      (await takesPlayers(ctx, tournament, hours)) &&
       !(await openSession(ctx, seriesId, hours, tournament._id)));
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
 }

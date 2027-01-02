@@ -2,10 +2,11 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { convex } from "@/lib/convex";
 import { foregroundBehavior } from "@/lib/foreground";
+import { onForegroundReturn } from "@/lib/foreground-return";
 import { useAuth } from "@clerk/expo";
 import { useConvexAuth } from "convex/react";
 import { useEffect } from "react";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { notificationLink, syncDevice } from "@/lib/notification-device";
@@ -47,13 +48,13 @@ if (Platform.OS !== "web")
 export function NotificationBridge() {
   const { isLoaded, userId } = useAuth();
   const { isAuthenticated } = useConvexAuth();
-  const { live, scope } = usePlayerConnection();
+  const { live, rechecking, scope } = usePlayerConnection();
   useEffect(() => {
-    if (live && isAuthenticated) foregroundSession = Symbol();
+    if (live && !rechecking && isAuthenticated) foregroundSession = Symbol();
     return () => {
       foregroundSession = null;
     };
-  }, [live, scope, isAuthenticated]);
+  }, [live, rechecking, scope, isAuthenticated]);
   useEffect(() => {
     if (!isLoaded || Platform.OS === "web") return;
     const refresh = (token?: Notifications.DevicePushToken) => {
@@ -64,12 +65,11 @@ export function NotificationBridge() {
       ).catch(() => {});
     };
     refresh();
-    const resume = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
-    });
+    // Picks up a permission changed in system settings.
+    const stop = onForegroundReturn(refresh);
     const rotation = Notifications.addPushTokenListener(refresh);
     return () => {
-      resume.remove();
+      stop();
       rotation.remove();
     };
   }, [isLoaded, userId, isAuthenticated]);

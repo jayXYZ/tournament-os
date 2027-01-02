@@ -25,6 +25,7 @@ import {
   playerIdentity,
   rejection,
   reviewAndDrop,
+  storedStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -315,12 +316,9 @@ test("a later-round double loss feeds standings as a loss, not a draw", async ()
   await expectStandingsMatchOracle(t, tournamentId, round._id, 2, {
     assertRankOrder: true,
   });
-  const standings = await organizer.query(
-    api.tournaments.rounds.listRoundStandings,
-    { roundId: round._id },
-  );
+  const standings = await t.run((ctx) => storedStandings(ctx, round._id));
   expect(standings).toHaveLength(registrationIds.length);
-  for (const { standing } of standings) {
+  for (const standing of standings) {
     if (!absentIds.includes(standing.playerId)) {
       continue;
     }
@@ -330,7 +328,7 @@ test("a later-round double loss feeds standings as a loss, not a draw", async ()
     expect(standing.matchDraws).toBe(0);
     expect(standing.matchLosses).toBeGreaterThanOrEqual(1);
     expect(standing.gameDraws).toBe(0);
-    expect((standing.gameWins ?? 0) + (standing.gameLosses ?? 0)).toBe(2);
+    expect(standing.gameWins + standing.gameLosses).toBe(2);
     expect(standing.opponentIds).toHaveLength(2);
     expect(standing.opponentIds).toContain(
       absentIds.find((id) => id !== standing.playerId),

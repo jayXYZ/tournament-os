@@ -493,11 +493,10 @@ and an account is never required to play.
 _Avoid_: unverified, pending player (it is confirmed and seated), invited
 
 **Claim**:
-The automatic merge, when an account holder next uses the app (every
-authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified and has
-finished account setup (see Player Name), and
-runs it again when a Guest appears under the viewer's email while the app
+The automatic merge, when an account holder next opens the app or already has
+it open (every app runs the sign-in once the viewer is verified, has finished
+account setup (see Player Name) and has a Guest under their email, and
+runs it again when a Guest appears while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
 name, whatever its status, which is how an email-enrolled entry leaves
@@ -807,8 +806,8 @@ same release rule, so it never shows a place before release.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
-tab, or on any other page of the website, a temporary alert offers **View
-match**. Opening Player View or reconnecting shows the current state silently.
+tab, or on any other page of the website outside the organizer workspace, a
+temporary alert offers **View match**. Opening Player View or reconnecting shows the current state silently.
 A Bye has no table number. A Rewind can reopen a completed round without
 publishing it again.
 

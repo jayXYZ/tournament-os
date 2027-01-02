@@ -21,6 +21,7 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
   specPublicCode,
+  storedStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -114,14 +115,15 @@ test("a bracket round reads the previous standings once", async () => {
   const round = await currentRound(t, tournamentId);
   const rows = () =>
     t.run(async (ctx) =>
-      (
-        await ctx.db
-          .query("roundStandings")
-          .withIndex("by_tournamentRoundId_and_rank", (q) =>
-            q.eq("tournamentRoundId", round._id),
-          )
-          .collect()
-      ).map(({ _id, _creationTime, updatedAt: _updatedAt, ...row }) => row),
+      (await storedStandings(ctx, round._id)).map(
+        ({
+          _id,
+          _creationTime,
+          snapshotId: _snapshotId,
+          updatedAt: _updatedAt,
+          ...row
+        }) => row,
+      ),
     );
   const before = await rows();
   const { queried } = await reads(t, async (ctx) => {
@@ -132,8 +134,7 @@ test("a bracket round reads the previous standings once", async () => {
       round,
     );
   });
-  // The rows being replaced, then the previous round's.
-  expect(count(queried, "roundStandings")).toBe(2);
+  expect(count(queried, "roundStandings")).toBe(1);
   expect(await rows()).toEqual(before);
 });
 
@@ -218,7 +219,6 @@ test("a page reads each shared organizer, convention and series once", async () 
     visibility: "public",
     isTestEvent: false,
     playerCapacity: 32,
-    confirmedRegistrationCount: 0,
     updatedAt: 1,
     timeZone: "UTC",
   } as const;

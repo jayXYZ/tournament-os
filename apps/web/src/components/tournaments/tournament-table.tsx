@@ -1,6 +1,6 @@
 import { formatVenue, normalizeCity } from '@paper-pairings/shared'
 import * as React from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useHydrated, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDownUp,
   CalendarDays,
@@ -206,8 +206,10 @@ export function TournamentTable({
   // state itself.
   search?: TournamentTableSearchParams
   onSearchChange?: (next: TournamentTableSearchParams) => void
-  // Server-paged searches keep the toolbar mounted across empty and
-  // loading windows, including while a debounced search has focus.
+  // Until the first answer arrives the table is only a skeleton, which keeps
+  // its toolbar and headers out of server-rendered pages. After that,
+  // server-paged searches keep the toolbar mounted across empty and loading
+  // windows, including while a debounced search has focus.
   paging?: EventPaging
   // The public list's clock: on-demand events that are open go first, a
   // series is shown by its next session, and an action waits for its opening.
@@ -242,7 +244,14 @@ export function TournamentTable({
     [variant, grouped],
   )
 
-  if (rows === undefined) {
+  const answered =
+    paging?.status !== 'LoadingFirstPage' ||
+    !!items?.length ||
+    !!conventions?.length
+  const [everAnswered, setEverAnswered] = React.useState(answered)
+  if (answered && !everAnswered) setEverAnswered(true)
+
+  if (rows === undefined || !(answered || everAnswered)) {
     return (
       <TournamentSection title={title} description={loadingCopy[variant]}>
         <TableLoadingSkeleton rows={variant === 'registered' ? 2 : 3} />
@@ -1037,10 +1046,12 @@ function TournamentStartCell({
   const local =
     onDemandStartLabel({ ...tournament, timeZone: undefined }, 'short') ??
     formatTournamentDateShort(startDate)
+  // The server can't know the viewer's zone, so the first render leaves it out.
+  const hydrated = useHydrated()
   // Hours that cross midnight name two days, so they wrap.
   return (
     <div className={cn(tournament.onDemand && 'max-w-64 whitespace-normal')}>
-      {venue === local ? (
+      {venue === local || !hydrated ? (
         venue
       ) : (
         <>
@@ -1415,10 +1426,11 @@ function ConventionStartCell({
 }) {
   const { startDate, endDate, timeZone } = convention
   const local = formatTournamentDateShort(startDate)
+  const hydrated = useHydrated()
   return (
     <div className="max-w-72 whitespace-normal">
       {formatConventionDateRange(startDate, endDate, timeZone)}
-      {local !== formatTournamentDateShort(startDate, timeZone) && (
+      {hydrated && local !== formatTournamentDateShort(startDate, timeZone) && (
         <span className="block text-xs text-muted-foreground">
           Your time · {local}
         </span>

@@ -4,10 +4,15 @@ import {
   boardCardCount,
   normalizeBoard,
   parseDecklist,
+  type Boards,
 } from "./decklist";
-import { checkDecklist } from "./decklist-legality";
+import { checkDecklist, flaggedStatus, reviewFlag } from "./decklist-legality";
 import { fixtureCatalog as catalog } from "./decklist.fixture";
-import { isCatalogDelayed, reviewAfter } from "./decklist-coverage";
+import {
+  constructedFormats,
+  isCatalogDelayed,
+  reviewAfter,
+} from "./decklist-coverage";
 const card = (name: string, quantity = 1) => ({ name, quantity });
 test.each(["\n", "\r", "\r\n"])(
   "paste uses the structured limits and normalization with %j",
@@ -398,4 +403,52 @@ test("both plausible and conflicting starting decks stay unverified and Limited 
   expect(
     checkDecklist(parsed, policy, 1, at + reviewAfter, catalog).status,
   ).toBe("unverified");
+});
+
+test("a stored flag reproduces the live status whether or not the catalog is current", () => {
+  const island = { name: "Island", quantity: 60 };
+  const side = (name: string, quantity = 1) => [{ name, quantity }];
+  const lists: Boards[] = [
+    { maindeck: [island], sideboard: [] },
+    { maindeck: [{ ...island, quantity: 40 }], sideboard: [] },
+    { maindeck: [{ ...island, quantity: 39 }], sideboard: side("Forest") },
+    { maindeck: [island], sideboard: side("Forest", 16) },
+    { maindeck: [island], sideboard: side("Badgermole Cub") },
+    { maindeck: [island], sideboard: side("Badgermole Cub", 16) },
+    { maindeck: [island], sideboard: side("Black Lotus", 2) },
+    { maindeck: [island], sideboard: side("Unknown name") },
+    {
+      maindeck: [island],
+      sideboard: side("Keruga, the Macrosage"),
+      companion: "Keruga, the Macrosage",
+    },
+    { maindeck: [island], sideboard: side("Forest"), companion: "Forest" },
+    { maindeck: [island], sideboard: side("Island"), companion: "Island" },
+    {
+      maindeck: [island],
+      sideboard: side("Unknown name"),
+      companion: "Unknown name",
+    },
+  ];
+  const seen = new Set<string>();
+  for (const format of [...constructedFormats, "draft", "sealed"] as const)
+    for (const boards of lists)
+      for (const data of [catalog, null]) {
+        const policy = { format, enforceDecklistLegality: true };
+        const flag = reviewFlag(boards, policy, data);
+        seen.add(flag ?? "legal");
+        for (const [now, delayed] of [
+          [catalog.updatedAt, false],
+          [catalog.updatedAt, true],
+          [catalog.updatedAt + reviewAfter, false],
+        ] as const) {
+          const live = data && { ...data, delayed };
+          expect(
+            flag
+              ? flaggedStatus(flag, !!live && isCatalogDelayed(live, now))
+              : "legal",
+          ).toBe(checkDecklist(boards, policy, 1, now, live).status);
+        }
+      }
+  expect([...seen].sort()).toEqual(["cards", "legal", "size", "unverified"]);
 });

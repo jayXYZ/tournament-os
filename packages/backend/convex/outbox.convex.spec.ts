@@ -11,6 +11,8 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
@@ -127,7 +129,7 @@ test("publication is the only pairing consumer, five minutes before the first cl
     durationMs: 50 * 60_000,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
   ).toMatchObject({ startedAt: now, endsAt: now + 50 * 60_000 });
   expect(
     (await t.query(jobs.diagnostics, { now: now + 60_000 })).oldestPageAgeMs,
@@ -713,7 +715,7 @@ test("a capacity cut and rewind fit the transaction budget with one fact per cha
       });
       await ctx.db.insert("roundStandings", { ...standing, rank, playerId });
     }
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       playerCapacity: 2048,
       confirmedRegistrationCount: 2048,
     });

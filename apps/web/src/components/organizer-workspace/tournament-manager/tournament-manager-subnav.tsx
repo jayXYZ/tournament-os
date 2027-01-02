@@ -5,7 +5,10 @@ import { useRoundTimer } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 import {
@@ -13,14 +16,19 @@ import {
   parseRoundSelectionSearch,
 } from '@/components/tournaments'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 // The Registrations tab's notification: applications awaiting a decision.
+// They can only be decided before the event starts. Don't also skip this when
+// approval is off: turning it off leaves the applications already filed
+// waiting.
 function usePendingReviewNotification(
   tournamentId: Id<'tournaments'>,
+  lifecycle: Doc<'tournaments'>['lifecycle'],
 ): WorkspaceSubnavItem['notification'] {
   const pending = useQuery(
     api.tournaments.registrations.getPendingReviewCount,
-    { tournamentId },
+    lifecycle === 'upcoming' ? { tournamentId } : 'skip',
   )
   if (pending === undefined || pending.count === 0) {
     return undefined
@@ -37,15 +45,17 @@ export function TournamentManagerSubnav({
   registrationOnly,
   publicCode,
   tournamentId,
+  lifecycle,
 }: {
   actions: ReactNode
   registrationOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
+  lifecycle: Doc<'tournaments'>['lifecycle']
 }) {
   const pathname = useLocation().pathname
   const search = parseRoundSelectionSearch(useSearch({ strict: false }))
-  const pendingReview = usePendingReviewNotification(tournamentId)
+  const pendingReview = usePendingReviewNotification(tournamentId, lifecycle)
   const base = `/admin/tournaments/${publicCode}`
   const pairingsPath = `${base}/pairings`
   const standingsPath = `${base}/standings`
@@ -91,7 +101,7 @@ export function TournamentManagerSubnav({
       items={items}
       actions={actions}
       rail={
-        registrationOnly ? null : <RoundTimerRail tournamentId={tournamentId} />
+        registrationOnly ? null : <RoundTimerRail publicCode={publicCode} />
       }
     />
   )
@@ -99,10 +109,8 @@ export function TournamentManagerSubnav({
 
 // Keep clock ticks local to the line. Use the same live round as the timer
 // chip even when the organizer is looking at an earlier round's pairings.
-function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+function RoundTimerRail({ publicCode }: { publicCode: string }) {
+  const board = usePairingsBoard(publicCode)
   const timer =
     board && !isTournamentEnded(board.tournament.lifecycle)
       ? activeRoundTimer(board)

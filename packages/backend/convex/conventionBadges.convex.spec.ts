@@ -11,6 +11,7 @@ import {
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
+import { seatsTaken } from "./model/seats";
 
 // Free badge registration and the child-event badge gate: register/cancel
 // round trips, capacity, private-convention admission, gating on
@@ -59,7 +60,7 @@ async function seedConvention(
   // free-registration tests register with.
   const ticketTypes = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   return { conventionId, ticketTypeId: ticketTypes[0]!._id };
 }
@@ -212,10 +213,7 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
     playerName: "Player 1",
     createdAt: expect.any(Number),
   });
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(1);
+  expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(1);
 
   await expect(
     player.mutation(api.conventions.registrations.registerSelfForConvention, {
@@ -234,10 +232,7 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
       })
     )?.entryStatus,
   ).toBe("cancelled");
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(0);
+  expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(0);
 
   // Re-registering revives the same row rather than inserting a second one.
   const revivedId = await player.mutation(
@@ -456,10 +451,7 @@ test("the organizer can remove a badge holder", async () => {
       })
     )?.entryStatus,
   ).toBe("cancelled");
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(0);
+  expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(0);
 
   const log = await t
     .withIdentity(organizerIdentity)

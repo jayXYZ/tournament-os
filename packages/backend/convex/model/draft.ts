@@ -1,7 +1,13 @@
 import { phaseDrafts, podSizes } from "@paper-pairings/shared/draft";
 
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import {
+  CLEANUP_BATCH_SIZE,
+  DATABASE_IO_BATCH_SIZE,
+  mapAsyncInBatches,
+} from "./batching";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { createSeededRandom, pairingSeed, seededShuffle } from "./random";
 import { MAX_TOURNAMENT_PLAYERS, organizerPlayerName } from "./registrations";
@@ -40,42 +46,58 @@ export function seatPods(
   });
 }
 
+// A phase and which of its seatings counts. Undoing a draft clears the second
+// and leaves the seats to be deleted later.
+export type SeatedPhase = Pick<Doc<"tournamentPhases">, "_id" | "draftSeating">;
+
 // Every seat of a phase's draft, pod by pod in seat order. Empty when the
 // phase has not drafted.
-export async function draftSeats(
-  ctx: QueryCtx,
-  phaseId: Id<"tournamentPhases">,
-) {
+export async function draftSeats(ctx: QueryCtx, phase: SeatedPhase) {
+  const { draftSeating } = phase;
+  if (draftSeating === undefined) return [];
   return await ctx.db
     .query("draftSeats")
-    .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
-      q.eq("tournamentPhaseId", phaseId),
+    .withIndex(
+      "by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber",
+      (q) => q.eq("tournamentPhaseId", phase._id).eq("seating", draftSeating),
     )
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
 export async function draftSeatFor(
   ctx: QueryCtx,
-  phaseId: Id<"tournamentPhases">,
+  phase: SeatedPhase,
   registrationId: Id<"tournamentRegistrations">,
 ) {
+  const { draftSeating } = phase;
+  if (draftSeating === undefined) return null;
   return await ctx.db
     .query("draftSeats")
-    .withIndex("by_tournamentPhaseId_and_registrationId", (q) =>
-      q.eq("tournamentPhaseId", phaseId).eq("registrationId", registrationId),
+    .withIndex("by_tournamentPhaseId_and_seating_and_registrationId", (q) =>
+      q
+        .eq("tournamentPhaseId", phase._id)
+        .eq("seating", draftSeating)
+        .eq("registrationId", registrationId),
     )
     .unique();
 }
 
 export async function podSeats(
   ctx: QueryCtx,
-  phaseId: Id<"tournamentPhases">,
+  phase: SeatedPhase,
   podNumber: number,
 ) {
+  const { draftSeating } = phase;
+  if (draftSeating === undefined) return [];
   return await ctx.db
     .query("draftSeats")
-    .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
-      q.eq("tournamentPhaseId", phaseId).eq("podNumber", podNumber),
+    .withIndex(
+      "by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber",
+      (q) =>
+        q
+          .eq("tournamentPhaseId", phase._id)
+          .eq("seating", draftSeating)
+          .eq("podNumber", podNumber),
     )
     .take(16);
 }
@@ -85,28 +107,46 @@ export async function writeDraftSeats(
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
   field: Doc<"tournamentRegistrations">[],
+  seating: number,
 ) {
   const seats = seatPods(field, {
     seed: tournament.seed,
     phaseOrder: phase.phaseOrder,
   });
-  for (const seat of seats) {
-    await ctx.db.insert("draftSeats", {
+  await mapAsyncInBatches(seats, DATABASE_IO_BATCH_SIZE, (seat) =>
+    ctx.db.insert("draftSeats", {
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
+      seating,
       ...seat,
-    });
-  }
+    }),
+  );
   return { podCount: seats.at(-1)?.podNumber ?? 0 };
 }
 
-export async function deleteDraftSeats(
+// Deletes one batch of an undone draft's seats, then schedules the next. The
+// phase has already let go of them, so nothing reads them in the meantime.
+export async function drainDraftSeats(
   ctx: MutationCtx,
-  phaseId: Id<"tournamentPhases">,
+  args: { phaseId: Id<"tournamentPhases">; seating: number },
 ) {
-  for (const seat of await draftSeats(ctx, phaseId)) {
-    await ctx.db.delete("draftSeats", seat._id);
-  }
+  const seats = await ctx.db
+    .query("draftSeats")
+    .withIndex(
+      "by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber",
+      (q) =>
+        q.eq("tournamentPhaseId", args.phaseId).eq("seating", args.seating),
+    )
+    .take(CLEANUP_BATCH_SIZE);
+  await mapAsyncInBatches(seats, DATABASE_IO_BATCH_SIZE, ({ _id }) =>
+    ctx.db.delete("draftSeats", _id),
+  );
+  if (seats.length === CLEANUP_BATCH_SIZE)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.draft.drainDraftSeats,
+      args,
+    );
 }
 
 // Players are at the draft tables or building their decks right now.
@@ -179,7 +219,7 @@ export function podDraft(
 export async function draftToReturnTo(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-): Promise<{ draftId: Id<"tournamentPhases">; refusal: string } | null> {
+): Promise<{ draft: SeatedPhase; refusal: string } | null> {
   if (tournament.format !== "draft") return null;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
@@ -195,7 +235,7 @@ export async function draftToReturnTo(
   const draft = deckDraft(phases, next);
   if (!draft) return null;
   return {
-    draftId: draft._id,
+    draft,
     // Only a draft whose phase has no round yet can be undone.
     refusal:
       draft._id === next._id && next.phaseStatus === "upcoming"

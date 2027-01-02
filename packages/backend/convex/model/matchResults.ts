@@ -12,6 +12,7 @@ import {
   logAuditEvent,
 } from "./auditLog";
 import { userError } from "./errors";
+import { MatchTallies } from "./matchTally";
 import { currentPhaseOrNull, requireValidMatchResult } from "./phases";
 import {
   BYE_MATCH_POINTS,
@@ -101,6 +102,8 @@ export async function applyMatchResult(
     // Drawn games are shared, so one count covers both players.
     gameDraws: number;
     policy: MatchResultPolicy;
+    // Set when the caller writes many results and applies the tallies itself.
+    tallies?: MatchTallies;
   },
 ): Promise<"applied" | "skipped"> {
   const { match, phase, players, policy } = args;
@@ -144,6 +147,7 @@ export async function applyMatchResult(
   const result = {
     match,
     kind,
+    tallies: args.tallies,
     seats: [
       {
         rowId: playerOne._id,
@@ -376,8 +380,17 @@ async function recordCurrentResult(
   args: {
     match: Pick<
       Doc<"tournamentMatches">,
-      "_id" | "tournamentId" | "tournamentRoundId" | "currentResultRevisionId"
+      | "_id"
+      | "tournamentId"
+      | "tournamentRoundId"
+      | "currentResultRevisionId"
+      | "matchStatus"
+      | "currentResultKind"
+      | "tableEmpty"
     >;
+    // The caller's, to be applied once after many writes. Otherwise this
+    // write counts itself.
+    tallies?: MatchTallies;
     kind: Doc<"matchResultRevisions">["kind"];
     // One entry per seat, pairing each player row with its revision line;
     // the revision stores the lines in this order.
@@ -410,6 +423,13 @@ async function recordCurrentResult(
       updatedAt: args.now,
     });
   }
+  const tallies =
+    args.tallies ?? new MatchTallies(args.match.tournamentRoundId);
+  tallies.change(args.match._id, args.match, {
+    matchStatus: "completed",
+    currentResultKind: args.kind,
+  });
+  if (!args.tallies) await tallies.apply(ctx);
   await ctx.db.patch("tournamentMatches", args.match._id, {
     matchStatus: "completed",
     // Every result retires a Ghost Match, including awards and corrections.
@@ -444,10 +464,13 @@ export async function materializeAwardedByeMatch(
     registration: Doc<"tournamentRegistrations">;
     // The bye's seat-pair position in a bracket round; absent for Swiss byes.
     bracketSeat?: number;
+    slice: number;
+    tallies: MatchTallies;
     now: number;
   },
 ) {
   const matchId = await ctx.db.insert("tournamentMatches", {
+    slice: args.slice,
     tournamentId: args.tournament._id,
     tournamentPhaseId: args.phase._id,
     tournamentRoundId: args.roundId,
@@ -464,6 +487,9 @@ export async function materializeAwardedByeMatch(
     isBye: true,
     updatedAt: args.now,
   });
+  const inserted = { matchStatus: "upcoming" as const };
+  args.tallies.change(matchId, null, inserted);
+  args.tallies.seat(args.slice, [args.registration._id]);
   // Inserted bare and completed by the shared tail, so the bye's result
   // facts have the same single writer as every reported result.
   await recordCurrentResult(ctx, {
@@ -471,7 +497,9 @@ export async function materializeAwardedByeMatch(
       _id: matchId,
       tournamentId: args.tournament._id,
       tournamentRoundId: args.roundId,
+      ...inserted,
     },
+    tallies: args.tallies,
     kind: "bye",
     seats: [
       {

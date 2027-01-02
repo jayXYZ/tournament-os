@@ -27,6 +27,7 @@ import {
   seedTournamentWithPlayers,
   reviewAndDrop,
   playerStandings,
+  storedStandings as readStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -90,6 +91,7 @@ test("reportMyMatchResult rejects outsiders, byes, re-reports, and bad scores", 
   // authorization refusals, settled before any lifecycle or pairing state is
   // read, and stay plain Errors so production redacts them instead of
   // forwarding them as ConvexError data.
+  await t.withIdentity(playerIdentity(99)).mutation(api.users.upsertMe, {});
   for (const identity of [playerIdentity(outsider), playerIdentity(99)]) {
     const refusal = await rejection(
       t
@@ -1120,14 +1122,7 @@ async function storedStandings(
   t: TestConvex<typeof schema>,
   roundId: Id<"tournamentRounds">,
 ) {
-  return await t.run((ctx) =>
-    ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .collect(),
-  );
+  return await t.run((ctx) => readStandings(ctx, roundId));
 }
 
 test("player queries reject users who never registered", async () => {

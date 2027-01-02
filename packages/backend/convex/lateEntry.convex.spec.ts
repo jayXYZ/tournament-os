@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { createEntryOrder } from "./model/payments";
-import { standingsInRankOrder } from "./model/standings";
 import {
   organizerDrop,
   organizerIdentity,
@@ -11,6 +10,8 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
   playerStandings,
+  storedStandings,
+  tournamentState,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -60,7 +61,7 @@ async function field(
     return result.registrationId;
   };
   const standings = (roundId: Id<"tournamentRounds">) =>
-    t.run((ctx) => standingsInRankOrder(ctx, roundId));
+    t.run((ctx) => storedStandings(ctx, roundId));
   const oracle = (
     id: Id<"tournamentRounds">,
     n: number,
@@ -503,7 +504,7 @@ test("last seat and name-only duplicate confirmations serialize", async () => {
   const results = await Promise.allSettled([write(), write()]);
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
+    (await t.run((ctx) => tournamentState(ctx, args.tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(16);
   await expect(preview()).rejects.toThrow("capacity");
@@ -756,7 +757,7 @@ test("the held first round completes without assigning a table and the next pair
   if (result.kind === "changed") {
     expect(result.preview.rounds.at(-1)?.roundId).toBe(roundId);
     expect(
-      (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
+      (await t.run((ctx) => tournamentState(ctx, args.tournamentId)))
         ?.confirmedRegistrationCount,
     ).toBe(5);
   } else {
@@ -785,7 +786,7 @@ test("identical name-only requests cannot consume two available seats from one p
     "changed",
   ]);
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
+    (await t.run((ctx) => tournamentState(ctx, args.tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(5);
 });

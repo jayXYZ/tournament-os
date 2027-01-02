@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -95,6 +96,7 @@ vi.mock('convex/react', () => ({
     if (name.startsWith('tournaments/publicResults:')) return undefined
     throw new Error(`Unexpected query ${name}`)
   },
+  useQueries: () => ({}),
   useMutation: (mutation: FunctionReference<'mutation'>) => {
     const name = getFunctionName(mutation)
     if (name === 'tournaments/registrationFields:decide') return state.decide
@@ -220,7 +222,9 @@ type Scenario = {
   details?: string
 }
 
-function tournament(scenario: Scenario): Doc<'tournaments'> {
+function tournament(
+  scenario: Scenario,
+): Doc<'tournaments'> & { detailsMarkdown?: string } {
   return {
     _id: tournamentId,
     _creationTime: 0,
@@ -251,7 +255,6 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     automaticWaitlist: scenario.automaticWaitlist,
     inviteOnly: scenario.inviteOnly,
     entryFeeCents: scenario.paid ? 1500 : undefined,
-    confirmedRegistrationCount: 0,
     seed: 1,
     updatedAt: 0,
   }
@@ -406,6 +409,78 @@ async function click(label: string) {
 }
 
 // Runs before any test loads the renderer: mounting it here would suspend.
+test('the event the server read shows until the live query answers', () => {
+  setScenario({ viewer: 'pending' })
+  const event = state.answers.event as Core.PlayerTournamentEvent
+  const show = () =>
+    act(() =>
+      root.render(
+        <TournamentPublicPageContent
+          publicCode={publicCode}
+          prefetched={{ now: 0, event }}
+        />,
+      ),
+    )
+  state.answers.event = undefined
+  show()
+  expect(container.textContent).toContain('Store Championship')
+  // The live answer wins, even when it takes the event away.
+  state.answers.event = null
+  state.answers.viewer = 'signedOut'
+  show()
+  expect(container.textContent).not.toContain('Store Championship')
+})
+
+test.each([
+  [
+    'a running round clock',
+    'in_progress',
+    {
+      roundTimer: { kind: 'running', endsAt: 3_600_000, durationMs: 3_600_000 },
+    },
+  ],
+  [
+    'registration closing in between',
+    'upcoming',
+    { onDemand: { opensAt: 0, closesAt: 60_000 } },
+  ],
+] as const)(
+  'the page hydrates as the server rendered it: %s',
+  (_name, lifecycle, details) => {
+    vi.useFakeTimers({ now: 60_000 })
+    setScenario({ viewer: 'signedOut', lifecycle })
+    const answer = state.answers.event as Core.PlayerTournamentEvent
+    const event = {
+      ...answer,
+      // Fake timers format a zero date as the current time.
+      tournament: { ...answer.tournament, startDate: 1, ...details },
+    } as Core.PlayerTournamentEvent
+    state.answers.event = undefined
+    const page = (
+      <TournamentPublicPageContent
+        publicCode={publicCode}
+        prefetched={{ now: 60_000, event }}
+      />
+    )
+    const host = document.createElement('div')
+    host.innerHTML = renderToString(page)
+    const served = host.textContent
+    expect(served).toContain('Store Championship')
+    // The browser gets there two minutes later.
+    vi.setSystemTime(180_000)
+    const mismatch = vi.fn()
+    let hydrated!: Root
+    act(() => {
+      hydrated = hydrateRoot(host, page, { onRecoverableError: mismatch })
+    })
+    expect(mismatch).not.toHaveBeenCalled()
+    // Then it shows its own time.
+    expect(host.textContent).not.toBe(served)
+    act(() => hydrated.unmount())
+    vi.useRealTimers()
+  },
+)
+
 test('an event without a description shows at once', () => {
   render({})
   expect(container.querySelector('article')).not.toBeNull()

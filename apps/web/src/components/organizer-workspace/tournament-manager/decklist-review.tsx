@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
-import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
+import { Suspense, lazy, useState } from 'react'
+import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   displayPlayerName,
   useCatalogClock,
+  useEventPages,
   useStaffDecklist,
 } from '@paper-pairings/core'
 import { PlayerNameButton } from './player/player-dialog'
@@ -28,6 +29,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock, useDeckClock } from '@/hooks/use-client-clock'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 // Load the local card index only when staff open a submitted list.
 const DecklistEditor = lazy(async () => ({
@@ -43,9 +45,9 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
   return `${displayPlayerName(name)} · ${decklistTag(id)}`
 }
 
-// Both lists below read every entry, and again on each change to the event, so
-// they load only while staff have them open. A closed panel says so: silence
-// would read as nothing to review.
+// Both lists below read again as entries change, so they load only while staff
+// have them open. A closed panel says so: silence would read as nothing to
+// review.
 const unchecked = '· Open to check'
 
 export function MissingDecklists({
@@ -60,10 +62,7 @@ export function MissingDecklists({
   // under way.
   const drafting =
     tournament.format === 'draft' && tournament.lifecycle === 'in_progress'
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    drafting ? { tournamentId: tournament._id } : 'skip',
-  )
+  const board = usePairingsBoard(drafting ? tournament.publicCode : null)
   const missing = useQuery(
     api.tournaments.decklists.listMissingDecklists,
     open ? { tournamentId: tournament._id } : 'skip',
@@ -284,24 +283,28 @@ export function DecklistReview({
 }
 
 export function FlaggedDecklists({
-  tournamentId,
+  tournament,
   inspect,
 }: {
-  tournamentId: Id<'tournaments'>
+  tournament: Pick<Doc<'tournaments'>, '_id' | 'decklistRecheck'>
   inspect: (id: RegistrationId) => void
 }) {
   const [open, setOpen] = useState(false)
   const now = useCatalogClock(useDeckClock({ enabled: open }), open)
-  const { results, status, loadMore } = usePaginatedQuery(
+  // Entries that have left the event drop out of a page, so look a few pages
+  // past an empty one. Staff ask for the rest of a long list.
+  const { results, status, loadMore } = useEventPages(
     api.tournaments.decklists.listDecklistsForReview,
-    !open || now === undefined ? 'skip' : { tournamentId, now },
-    { initialNumItems: 8 },
+    !open || now === undefined ? 'skip' : { tournamentId: tournament._id, now },
   )
-  // A page may contain only legal lists. Continue through empty pages too.
-  useEffect(() => {
-    if (status === 'CanLoadMore') loadMore(8)
-  }, [status, loadMore])
-  const complete = status === 'Exhausted'
+  const release = useQuery(api.cardCatalog.latest, open ? {} : 'skip')
+  const loading = status === 'LoadingMore'
+  const more = loading || status === 'CanLoadMore'
+  // After a format or card change, stored flags are brought up to date in the
+  // background. Until then an empty list doesn't mean nothing needs review.
+  const rechecking =
+    tournament.decklistRecheck !== undefined || !!release?.rechecking
+  const complete = status === 'Exhausted' && !rechecking
   return (
     <details
       className="rounded-lg border p-3 text-sm"
@@ -311,14 +314,20 @@ export function FlaggedDecklists({
         Submitted lists needing review{' '}
         {!open
           ? unchecked
-          : complete
-            ? `(${results.length})`
+          : !rechecking && (complete || more)
+            ? `(${results.length}${more ? '+' : ''})`
             : '· Checking submissions…'}
       </summary>
       <p className="my-2 text-muted-foreground">
         Current format checks include staff corrections. Previously accepted
         lists stay on file.
       </p>
+      {rechecking && (
+        <p role="status">
+          Rechecking every list after a format or card update. This list may
+          still change.
+        </p>
+      )}
       {complete && !results.length && <p>No submitted lists need review.</p>}
       <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
         {[...results]
@@ -354,6 +363,20 @@ export function FlaggedDecklists({
             </li>
           ))}
       </ul>
+      {more && (
+        <Button
+          className="mt-2"
+          size="sm"
+          variant="outline"
+          // Stay focusable, so a keyboard keeps its place while a page loads.
+          aria-disabled={loading}
+          onClick={() => {
+            if (!loading) loadMore()
+          }}
+        >
+          {loading ? 'Loading…' : 'Load more'}
+        </Button>
+      )}
     </details>
   )
 }

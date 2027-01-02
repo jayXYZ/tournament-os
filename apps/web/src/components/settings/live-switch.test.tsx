@@ -14,11 +14,9 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LiveSwitch } from './live-switch'
 import type { Root } from 'react-dom/client'
-import type * as Core from '@paper-pairings/core'
 
 const live = vi.hoisted(() => vi.fn())
-vi.mock('@paper-pairings/core', async (original) => ({
-  ...(await original<typeof Core>()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useLivePlayerWrite: () => live,
 }))
 vi.mock('@/lib/use-app-auth', () => ({

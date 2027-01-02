@@ -15,6 +15,8 @@ import {
   playOutCurrentRound,
   playerIdentity,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -137,10 +139,10 @@ test("an extension granted in overtime credits the overtime already run", async 
   const organizer = t.withIdentity(organizerIdentity);
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get("tournaments", tournamentId);
+    const tournament = await tournamentState(ctx, tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "running") throw new Error("expected running timer");
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       roundTimer: { ...timer, endsAt: Date.now() - 120_000 },
     });
   });
@@ -186,10 +188,10 @@ test("a first grant while paused in overtime credits the overtime run", async ()
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get("tournaments", tournamentId);
+    const tournament = await tournamentState(ctx, tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "paused") throw new Error("expected paused timer");
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       roundTimer: { ...timer, remainingMs: -90_000 },
     });
   });

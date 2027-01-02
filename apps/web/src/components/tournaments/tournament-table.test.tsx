@@ -12,6 +12,7 @@ import type { TournamentTableItem } from './tournament-table'
 // The table's row links and manage-row navigation want a router; nothing
 // here follows one.
 vi.mock('@tanstack/react-router', () => ({
+  useHydrated: () => true,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   useNavigate: () => () => undefined,
 }))
@@ -238,14 +239,24 @@ test('server paging keeps search focused, reaches later results and uses one pag
   const search = {}
   const onSearchChange = vi.fn()
   const props = { search, onSearchChange }
-  render({
+  const loading = {
     ...props,
     items: [],
-    paging: { status: 'LoadingFirstPage', loadMore },
-  })
-  expect(container.textContent).toContain('Searching events')
+    paging: { status: 'LoadingFirstPage' as const, loadMore },
+  }
+  // Only a skeleton until the first answer, so a server-rendered page carries
+  // no empty toolbar or table.
+  render(loading)
+  expect(container.querySelector('[data-slot=skeleton]')).not.toBeNull()
+  expect(toolbar()).toBeNull()
+  expect(container.querySelector('table')).toBeNull()
+  render({ ...props, paging: { status: 'Exhausted', loadMore } })
   const input = searchBox()
   input.focus()
+  // A later search keeps them while it loads.
+  render(loading)
+  expect(container.textContent).toContain('Searching events')
+  expect(document.activeElement).toBe(input)
   render({ ...props, items: [], paging: { status: 'Exhausted', loadMore } })
   expect(document.activeElement).toBe(input)
   expect(container.textContent).toContain('No events scheduled.')
@@ -264,6 +275,11 @@ test('server paging keeps search focused, reaches later results and uses one pag
   expect(rowNames()).toHaveLength(30)
   expect(container.textContent).not.toContain('Rows per page')
   expect(container.textContent).not.toContain('Load more events')
+})
+
+test('rows already loaded show while another list is still loading', () => {
+  render({ paging: { status: 'LoadingFirstPage', loadMore: vi.fn() } })
+  expect(rowNames()).toEqual(['Modern Cup', 'Draft Open'])
 })
 
 test('paged empty states distinguish a new player, filtered history and a partial group', () => {

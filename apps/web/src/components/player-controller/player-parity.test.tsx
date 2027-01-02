@@ -19,9 +19,11 @@ type Frame = {
 let frame: Frame
 vi.mock('@paper-pairings/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
-  useDropSelf: () => vi.fn(),
   useMyMatchHistory: () => frame.history,
   useLatestStandings: () => frame.standings,
+}))
+vi.mock('@paper-pairings/core/player-writes', () => ({
+  useDropSelf: () => vi.fn(),
 }))
 vi.mock('@/components/settings/notifications', () => ({
   EventNotifications: () => null,
@@ -93,7 +95,11 @@ if (process.env.PLAYER_PARITY === '1')
               />
               <StandingsList
                 event={{
-                  tournament: { _id: frame.tournamentId, publicCode: 'ABC123' },
+                  tournament: {
+                    _id: frame.tournamentId,
+                    publicCode: 'ABC123',
+                    lifecycle: 'in_progress',
+                  },
                   publication: { standingsOpen: true },
                 }}
               />

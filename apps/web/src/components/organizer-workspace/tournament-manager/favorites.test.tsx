@@ -8,10 +8,8 @@ import { RegistrationsView } from './registrations-view'
 import { StandingsView } from './standings-view'
 import { PairingsTable } from './pairings/pairings-table'
 import { PlayerDialogProvider } from './player/player-dialog'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { clientBreadcrumb } from '@/lib/client-breadcrumb'
 
 const db = vi.hoisted(() => ({
@@ -20,56 +18,60 @@ const db = vi.hoisted(() => ({
   ids: ['south-27', 'bye'],
   search: vi.fn(),
 }))
-vi.mock('convex/react', () => ({
-  useMutation: () => db.save,
-  useConvex: () => ({}),
-  usePaginatedQuery: db.page,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-    if (args === 'skip') return undefined
-    switch (getFunctionName(ref).split(':')[1]) {
-      case 'roundFavorites':
-        return db.ids
-      case 'searchRegistrations':
-        return db.search(args)
-      case 'getTournamentSetup':
-        return { tournament: { lifecycle: 'in_progress' } }
-      case 'getPairingsBoard':
-        return {
-          tournament: { lifecycle: 'in_progress', reviewStandings: true },
-          field: {
-            active: 1,
-            confirmed: 1,
-            dropped: 0,
-            eliminated: 0,
-            disqualified: 0,
-          },
-          playersAwaitingDetails: [],
-          phases: [
-            {
-              phase: { phaseOrder: 1 },
-              timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
-              rounds: [
-                {
-                  _id: 'round',
-                  roundStatus: 'completed',
-                  roundNumber: 1,
-                  standingsRelease: approved ? { final: false } : undefined,
-                },
-              ],
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useMutation: () => db.save,
+    useConvex: () => ({}),
+    usePaginatedQuery: db.page,
+    useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === 'skip') return undefined
+      switch (getFunctionName(ref).split(':')[1]) {
+        case 'roundFavorites':
+          return db.ids
+        case 'searchRegistrations':
+          return db.search(args)
+        case 'getTournamentSetup':
+          return { tournament: { lifecycle: 'in_progress' } }
+        case 'getPairingsBoard':
+          return {
+            tournament: { lifecycle: 'in_progress', reviewStandings: true },
+            field: {
+              active: 1,
+              confirmed: 1,
+              dropped: 0,
+              eliminated: 0,
+              disqualified: 0,
             },
-          ],
-        }
-      case 'previewStandings':
-        return approved ? null : { token: 'held' }
-      case 'listRoundStandings':
-        return currentStandings
-      case 'listRoundPairings':
-        return currentPairings
-      case 'listRoundPlayerLabels':
-        return []
-    }
-  },
-}))
+            playersAwaitingDetails: [],
+            phases: [
+              {
+                phase: { phaseOrder: 1 },
+                timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
+                rounds: [
+                  {
+                    _id: 'round',
+                    roundStatus: 'completed',
+                    roundNumber: 1,
+                    standingsRelease: approved ? { final: false } : undefined,
+                  },
+                ],
+              },
+            ],
+          }
+        case 'previewStandings':
+          return approved ? null : { token: 'held' }
+        case 'listRoundStandings':
+          return currentStandings
+        case 'listRoundPairings':
+          return currentPairings
+        case 'listRoundPlayerLabels':
+          return []
+      }
+    },
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('./printing/round-print-dialog', () => ({
   RoundPrintDialog: () => null,
 }))
@@ -185,6 +187,7 @@ test('a late-page favorite keeps its rank, status and search when the filter cle
     root.render(
       <StandingsView
         onRoundSelectionChange={vi.fn()}
+        publicCode="T"
         tournamentId={tournamentId}
         roundSelection={{}}
       />,
@@ -210,6 +213,7 @@ test('browse ranks follows live favorites across pages, renames and approval', a
       root.render(
         <StandingsView
           onRoundSelectionChange={vi.fn()}
+          publicCode="T"
           tournamentId={tournamentId}
           roundSelection={{}}
         />,
@@ -310,6 +314,7 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
         <PairingsTable
           tournamentId={tournamentId}
           roundId={roundId}
+          matchSlices={1}
           bestOf={3}
           allowDraws
           canEditPairings
@@ -373,10 +378,11 @@ function registrations() {
         <RegistrationsView
           tournament={
             {
+              publicCode: 'ABC123',
               _id: tournamentId,
               format: 'standard',
               lifecycle: 'in_progress',
-            } as Doc<'tournaments'>
+            } as ManagedTournament
           }
           filter="active"
           setFilter={vi.fn()}

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 
@@ -15,11 +15,18 @@ export const useFixedTableNotices = () => useContext(Context)
 export function FixedTableNotices({ children }: { children: ReactNode }) {
   const [conflict, report] = useState<string | null>(null)
   const [tags, setTags] = useState<Array<string>>([])
-  function remind(tag: string) {
-    setTags((current) => (current.includes(tag) ? current : [...current, tag]))
-  }
+  const notices = useMemo<Notices>(
+    () => ({
+      report,
+      remind: (tag) =>
+        setTags((current) =>
+          current.includes(tag) ? current : [...current, tag],
+        ),
+    }),
+    [],
+  )
   return (
-    <Context.Provider value={{ report, remind }}>
+    <Context.Provider value={notices}>
       {conflict ? (
         <div className="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-sm">
           <p role="alert" className="text-red-11">

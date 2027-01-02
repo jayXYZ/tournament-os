@@ -13,7 +13,7 @@ import type {
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
-import { ControlSymbol } from "@/components/control-symbol";
+import { ControlSymbol, type SymbolName } from "@/components/control-symbol";
 import {
   useCallback,
   useEffect,
@@ -258,16 +258,18 @@ export default function ScanScreen() {
       >
         <IconButton
           label="Close"
-          ios="xmark"
-          android="close"
+          icon={{ ios: "xmark", android: "close" }}
           fallback="Close"
           onPress={close}
         />
         {cameraLive ? (
           <IconButton
             label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
-            ios={torchOn ? "flashlight.on.fill" : "flashlight.off.fill"}
-            android={torchOn ? "flashlight_on" : "flashlight_off"}
+            icon={
+              torchOn
+                ? { ios: "flashlight.on.fill", android: "flashlight_on" }
+                : { ios: "flashlight.off.fill", android: "flashlight_off" }
+            }
             fallback={torchOn ? "Light off" : "Light"}
             selected={torchOn}
             onPress={() => setTorchOn((on) => !on)}
@@ -394,15 +396,13 @@ function TypedCode({ onSubmit }: { onSubmit: (text: string) => boolean }) {
 
 function IconButton({
   label,
-  ios,
-  android,
+  icon,
   fallback,
   selected = false,
   onPress,
 }: {
   label: string;
-  ios: "xmark" | "flashlight.on.fill" | "flashlight.off.fill";
-  android: "close" | "flashlight_on" | "flashlight_off";
+  icon: SymbolName;
   fallback: string;
   selected?: boolean;
   onPress: () => void;
@@ -421,7 +421,7 @@ function IconButton({
       ]}
     >
       <ControlSymbol
-        name={{ ios, android }}
+        name={icon}
         size={20}
         tintColor={selected ? palette.primaryForeground : palette.foreground}
         fallback={<Text style={styles.iconFallback}>{fallback}</Text>}

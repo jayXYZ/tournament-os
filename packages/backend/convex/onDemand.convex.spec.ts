@@ -9,6 +9,8 @@ import {
   rawSeed,
   seedOrganizer,
   wholeDay,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -87,7 +89,7 @@ async function setup(
     return ids;
   }
   const read = async () =>
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))!;
   return {
     t,
     owner,
@@ -133,6 +135,33 @@ test("the last seat starts play, releases round one and dates the event", async 
   expect(audit).toMatchObject([
     { actorRole: "system", actorName: null, event: { playerCount: 4 } },
   ]);
+});
+
+test("an import that fills several seats starts play once", async () => {
+  const { t, owner, event, join, settle, read } = await setup();
+  await join(1);
+  const csv = "name,email\r\nAda,\r\nBo,\r\nCy,";
+  const { token } = await owner.query(api.tournaments.entrantImport.preview, {
+    ...event,
+    csv,
+  });
+  await owner.mutation(api.tournaments.entrantImport.confirm, {
+    ...event,
+    csv,
+    token,
+  });
+  const starts = await t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+      ({ name, state }) =>
+        name.includes("startOnDemand") && state.kind === "pending",
+    ),
+  );
+  expect(starts).toHaveLength(1);
+  await settle();
+  expect(await read()).toMatchObject({
+    lifecycle: "in_progress",
+    confirmedRegistrationCount: 4,
+  });
 });
 
 test("a full event with a start date still waits for the organizer", async () => {
@@ -1161,7 +1190,7 @@ describe("the hours an on-demand event runs", () => {
   test("a payment offer keeps the event where the player can pay it", async () => {
     const { t, owner, event, tournamentId } = await setup();
     await rawSeed(t, "a waitlisted player was offered a seat", (ctx) =>
-      ctx.db.patch("tournaments", tournamentId, {
+      patchTournament(ctx, tournamentId, {
         automaticWaitlist: true,
         openOffers: 1,
       }),

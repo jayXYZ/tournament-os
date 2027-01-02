@@ -575,12 +575,15 @@ async function exerciseAlerts(page) {
     .filter({ hasText: 'Round 2 · Table 9' })
     .waitFor({ state: 'attached' })
   assert.equal(await notice.count(), 0)
+  // The organizer workspace shows none.
+  await page.goto('https://layout.test/admin/tournaments/LOCAL/standings')
+  await page.getByRole('button', { name: 'My favorites' }).waitFor()
+  await publish(11)
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('[data-sonner-toast]').count(), 0)
   // An open dialog takes the pointer from the page, but not from the alert.
-  await page.goto(
-    'https://layout.test/admin/tournaments/LOCAL/standings?review',
-  )
-  await page.getByRole('button', { name: 'My favorites' }).click()
-  await page.getByRole('button', { name: 'Browse ranks', exact: true }).click()
+  await page.goto('https://layout.test/tournaments/LOCAL?decklists')
+  await page.getByRole('button', { name: 'Decklists', exact: true }).click()
   await page.getByRole('dialog').waitFor()
   await publish(10)
   await notice.getByText('Round 2 · Table 10').waitFor()

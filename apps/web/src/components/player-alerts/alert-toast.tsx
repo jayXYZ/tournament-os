@@ -83,9 +83,14 @@ export function AlertToast({
 
   // The pointer on any toast holds every alert, because one leaving would move
   // the others out from under it. Kept from one alert to the next: a toast that
-  // arrives under or beside a still pointer causes no event.
+  // arrives under or beside a still pointer causes no event. Followed only
+  // while a toast is up, since these fire on every move across the page.
+  const showing = shown !== null
   const [hovered, setHovered] = useState(false)
   useEffect(() => {
+    if (!showing) return
+    // The pointer may already be resting on another alert's toast.
+    setHovered(document.querySelector('[data-sonner-toast]:hover') !== null)
     const hover = (target: EventTarget | null) =>
       setHovered(
         target instanceof Element && !!target.closest('[data-sonner-toast]'),
@@ -97,8 +102,9 @@ export function AlertToast({
     return () => {
       document.removeEventListener('pointerover', over)
       document.removeEventListener('pointerout', out)
+      setHovered(false)
     }
-  }, [])
+  }, [showing])
 
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)

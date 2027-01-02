@@ -2,11 +2,11 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   describeResultPreview,
   mutationErrorMessage,
-  useReportResult,
   useControlledScoreEntry,
   type ScoreDraft,
   type CurrentMatchAction,
 } from "@paper-pairings/core";
+import { useReportResult } from "@paper-pairings/core/player-writes";
 import {
   MAX_GAME_DRAWS,
   maxGameWinsGiven,

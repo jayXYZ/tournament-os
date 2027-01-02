@@ -15,11 +15,11 @@ import {
   scheduleWarningText,
   deriveJoinAction,
   mutationErrorMessage,
-  useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
   useMyRefundFlag,
 } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import type {
   JoinAction,
   PlayerRegistration,
@@ -714,13 +714,15 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
+  // A return to the app shows this offer before it is checked again.
+  const { rechecking } = usePlayerConnection();
   // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
         <Button
           label={label}
-          disabled={busy}
+          disabled={busy || rechecking}
           variant={appCheckout ? "outline" : "primary"}
           onPress={() => onOpenWeb(eventUrl)}
         />

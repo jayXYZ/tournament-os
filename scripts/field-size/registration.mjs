@@ -14,8 +14,8 @@ import {
 import { approveOrganization, isolated } from "./local.mjs";
 
 // Registration alone, so a burst can repeat without a whole tournament.
-// Every confirmed entry updates the seat count on the tournament document,
-// so simultaneous entries conflict and Convex retries the losers.
+// Every confirmed entry takes a seat from one of the event's seat counts.
+// Entries that pick the same one conflict and Convex retries the losers.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -27,7 +27,7 @@ const { values, positionals } = parseArgs({
     // one HTTP request, like the default here, and never resends it.
     socket: { type: "boolean", default: false },
     // Create every account first, as signing in does. Otherwise the burst
-    // also allocates each account's profile number from one shared counter.
+    // also creates each player's account.
     accounts: { type: "boolean", default: false },
   },
 });
@@ -163,7 +163,7 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
   // no failure. Count it anyway. Recovery below never clears this status.
   if (failed.length || attempts.exhausted || dropped) process.exitCode = 1;
 
-  // Compare the stored roster, the seat counter and the published facts with
+  // Compare the stored roster, the seat count and the published facts with
   // the answers the clients received. Facts are history, so a withdrawn
   // entry keeps its confirmation.
   async function checkRoster(expected, withdrawn = []) {

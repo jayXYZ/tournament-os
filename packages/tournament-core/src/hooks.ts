@@ -1,19 +1,21 @@
-import {
-  reviewAfter,
-  type Catalog,
-} from "@paper-pairings/shared/decklist-coverage";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  useConvex,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
   useMutation,
   useQuery,
-  useQuery_experimental as useObservation,
   usePaginatedQuery,
   type PaginatedQueryReference,
   type PaginatedQueryArgs,
+  type PaginatedQueryItem,
 } from "convex/react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
@@ -21,11 +23,15 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
 import type { PlayerTournamentEvent } from "./player-access";
-import { webPreview } from "./card-preview";
 import {
   CLIENT_CLOCK_RESOLUTION_MS,
   type SubscribeToWake,
 } from "./client-clock";
+import {
+  isEnded,
+  standingsAreFinal,
+  useSettledQuery,
+} from "./use-settled-query";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -52,17 +58,6 @@ export function useMyCurrentMatch(
   );
 }
 
-// Every event the viewer is playing in, for the website's alerts. Pass null to
-// stop listening. This is read on every page, so a failed read must report
-// nothing instead of throwing and taking the page down.
-export function useMyAlerts(observation: number | null) {
-  const result = useObservation({
-    query: api.tournaments.player.getMyAlerts,
-    args: useAuthedQueryArgs(observation === null ? null : { observation }),
-  });
-  return result.status === "success" ? result.data : undefined;
-}
-
 export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
   return useQuery(
     api.tournaments.player.getMyMatchHistory,
@@ -73,35 +68,72 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
 // The standings with the viewer's own row marked. When anyone may read them,
 // every player and the event page must use the same query and arguments, so
 // Convex runs it once for all of them. Never add an invite code or a clock.
+// Otherwise each entrant first asks for the key that opens the table, and they
+// share that table's query in the same way.
+// A finished event's table is read once, so a player renamed after that shows
+// under the new name the next time it opens. The key and the viewer's own place
+// stay live, so losing access still shows at once.
 export function useLatestStandings({
   tournament,
   publication,
 }: {
-  tournament: Pick<PlayerTournamentEvent["tournament"], "_id" | "publicCode">;
+  tournament: Pick<
+    PlayerTournamentEvent["tournament"],
+    "_id" | "publicCode" | "lifecycle"
+  >;
   publication: Pick<PlayerTournamentEvent["publication"], "standingsOpen">;
 }) {
   const { publicCode } = tournament;
   const args = useTournamentQueryArgs(tournament._id);
   const open = publication.standingsOpen;
-  const shared = useQuery(
+  const ended = isEnded(tournament.lifecycle);
+  const shared = useSettledQuery(
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
+    ended,
+    (answer) =>
+      answer !== null &&
+      standingsAreFinal(tournament.lifecycle, answer.standings),
   );
-  const restricted = useQuery(
-    api.tournaments.player.getLatestStandings,
+  const grant = useQuery(
+    api.tournaments.player.getStandingsKey,
     open ? "skip" : args,
   );
+  const keyed = useSettledQuery(
+    api.tournaments.player.getStandingsTable,
+    args !== "skip" && grant ? { ...args, key: grant.key } : "skip",
+    ended,
+    // Null means the key is out of date, so the table is still to come.
+    (answer) =>
+      answer !== null && standingsAreFinal(tournament.lifecycle, answer),
+  );
+  // The key is null until a round is released. The table is null once its key
+  // is out of date, so that is loading too, until the next key arrives.
+  const restricted = grant === null ? null : (keyed ?? undefined);
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
   // loading until its page reports that and the other query takes over.
   const table = open ? shared?.standings : restricted;
-  return useMemo(
+  const marked = useMemo(
     () =>
       table === undefined || own === undefined
         ? undefined
         : markOwnRow(table, own),
     [table, own],
   );
+  // Every change to a restricted table brings a new key. Show the last table
+  // while the next one loads, but only to a viewer who still holds a key. A
+  // key to an earlier round means a rewind has withdrawn the one on screen.
+  const holder = !open && args !== "skip" && grant ? tournament._id : null;
+  const held = useRef({ holder, marked });
+  if (
+    marked !== undefined ||
+    holder === null ||
+    held.current.holder !== holder ||
+    (held.current.marked?.roundNumber ?? 0) > (grant?.roundNumber ?? 0)
+  )
+    held.current = { holder, marked };
+  return held.current.marked;
 }
 
 // A `null` result always means the server really found no registration row —
@@ -120,14 +152,21 @@ export function useMyRegistration(tournamentId: Id<"tournaments"> | null) {
 const EVENT_PAGE_SIZE = 25;
 const EMPTY_PAGE_LOOKAHEAD = 5;
 
+// `prefetched` is a first page the server already read for the first arguments.
+// It stands in until their live page arrives or the arguments change, and never
+// again after that.
 export function useEventPages<Query extends PaginatedQueryReference>(
   query: Query,
   args: PaginatedQueryArgs<Query> | "skip",
+  prefetched?: { page: PaginatedQueryItem<Query>[]; isDone: boolean },
 ) {
   const { results, status, loadMore } = usePaginatedQuery(query, args, {
     initialNumItems: EVENT_PAGE_SIZE,
   });
   const key = JSON.stringify(args);
+  const [standIn, setStandIn] = useState(prefetched && { key, ...prefetched });
+  const loading = args !== "skip" && status === "LoadingFirstPage";
+  if (standIn && (standIn.key !== key || !loading)) setStandIn(undefined);
   const [lookahead, setLookahead] = useState({
     key,
     before: 0,
@@ -151,6 +190,15 @@ export function useEventPages<Query extends PaginatedQueryReference>(
       loadMore(EVENT_PAGE_SIZE);
     }
   }, [key, seeking, loadMore]);
+  if (standIn?.key === key && loading) {
+    return {
+      results: standIn.page,
+      status: standIn.isDone
+        ? ("Exhausted" as const)
+        : ("LoadingMore" as const),
+      loadMore: () => {},
+    };
+  }
   return {
     results,
     status:
@@ -180,50 +228,6 @@ export function useMyTournaments(
     api.tournaments.registrations.listMyTournaments,
     useAuthedQueryArgs(filters),
   );
-}
-
-const previewRetryDelays = [2000, 10000, 30000];
-
-// Only public card data crosses the wire. Drafts stay local until submitted.
-export function useCardCatalog(
-  enabled = true,
-  load = webPreview,
-): Catalog | null {
-  const client = useConvex();
-  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
-  const contentHash = release?.contentHash;
-  const [index, setIndex] = useState<{
-    contentHash: string;
-    cards: Catalog["cards"];
-  }>();
-  useEffect(() => {
-    if (!contentHash) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const request = async (attempt: number) => {
-      const cards = await load(contentHash, () =>
-        client.query(api.cardCatalog.preview, { contentHash }),
-      );
-      if (!active) return;
-      if (cards) setIndex({ contentHash, cards });
-      else if (attempt < previewRetryDelays.length)
-        timer = setTimeout(
-          () => void request(attempt + 1),
-          previewRetryDelays[attempt],
-        );
-    };
-    void request(0);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [client, contentHash, load]);
-  return useMemo(() => {
-    if (!release || !index || index.contentHash !== release.contentHash)
-      return null;
-    const { version, delayed, updatedAt } = release;
-    return { version, delayed, updatedAt, cards: index.cards };
-  }, [release, index]);
 }
 
 // Deadlines fall on minute boundaries. A release's export time and its

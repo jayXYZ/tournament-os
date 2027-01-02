@@ -10,6 +10,7 @@ import {
   publicIdentityForRegistration,
 } from "./participants";
 import { latestCompletedRound } from "./phases";
+import { standingFor } from "./standings";
 import { releasedRound } from "./publicResults";
 import { parseUserPublicCode } from "./publicCodes";
 import { resultsAudience } from "./publication";
@@ -417,14 +418,7 @@ export async function profileStanding(
   if (!latestCompleted) {
     return null;
   }
-  const standing = await ctx.db
-    .query("roundStandings")
-    .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-      q
-        .eq("tournamentRoundId", latestCompleted._id)
-        .eq("playerId", registrationId),
-    )
-    .unique();
+  const standing = await standingFor(ctx, latestCompleted, registrationId);
   if (tournament.reviewStandings) {
     const row = standing?.released;
     if (!row) return null;

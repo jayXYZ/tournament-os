@@ -18,7 +18,8 @@ import {
   requirePhase,
   requireResolvedPhaseTotalRounds,
   requireSwissPhase,
-  setDraftStatus,
+  openDraft,
+  startBuilding,
   validRoundCount,
   writePhases,
 } from "../model/phases";
@@ -42,6 +43,7 @@ import {
 } from "../model/testing";
 import { enforceRateLimit } from "../rateLimits";
 import { competitiveFormatValidator } from "../validators";
+import { reviseProgression } from "../model/clock";
 
 type TestTournamentSeedArgs = {
   tournamentId: Id<"tournaments">;
@@ -87,7 +89,7 @@ async function resetTestTournamentBatch(
     return;
   }
 
-  // Rebuild the counters and roster together, after the last deletion pass.
+  // The deletion cleared the seat counts and waitlist with the roster.
   const tournament = await ctx.db.get("tournaments", tournamentId);
   await ctx.db.patch("tournaments", tournamentId, {
     pendingCleanup: undefined,
@@ -95,11 +97,6 @@ async function resetTestTournamentBatch(
     ...(tournament?.onDemand && { startDate: tournament.onDemand.closesAt }),
     checkInLocked: undefined,
     attendanceAtStart: undefined,
-    confirmedRegistrationCount: 0,
-    lastTicket: undefined,
-    closedThrough: undefined,
-    openOffers: undefined,
-    offerGeneration: undefined,
     standingsRewindRevision: (tournament?.standingsRewindRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
@@ -194,8 +191,11 @@ export const createTestTournament = mutation({
           tournament,
           await requirePhase(ctx, phaseId),
           registrations,
+          1,
         );
-        await setDraftStatus(ctx, phaseId, "building");
+        await openDraft(ctx, phaseId, 1);
+        await startBuilding(ctx, phaseId);
+        await ctx.db.patch("tournaments", tournamentId, { draftsSeated: 1 });
       }
       await pairFirstRoundOfTournament(ctx, {
         tournament,
@@ -359,12 +359,14 @@ export const resetTestTournament = mutation({
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "setup",
       ...closedRegistration,
-      // This clock belongs to the run whose rounds and facts are being
-      // purged. It must not generate timer events against a deleted round.
-      roundTimer: undefined,
-      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       pendingCleanup: { resetConfigId: config._id },
       updatedAt: Date.now(),
+    });
+    // This clock belongs to the run whose rounds and facts are being
+    // purged. It must not generate timer events against a deleted round.
+    await reviseProgression(ctx, args.tournamentId, {
+      roundTimer: undefined,
+      reminderClock: undefined,
     });
     await resetTestTournamentBatch(ctx, {
       configId: config._id,

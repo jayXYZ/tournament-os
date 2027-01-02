@@ -9,6 +9,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
@@ -173,11 +174,12 @@ test('an empty live page advances, and the count clears an unrelated search', as
     <RegistrationsView
       tournament={
         {
+          publicCode: 'ABC123',
           _id: tournamentId,
           format: 'standard',
           lifecycle: 'upcoming',
           registration: 'open',
-        } as Doc<'tournaments'>
+        } as ManagedTournament
       }
       filter="awaiting_check_in"
       setFilter={setFilter}
@@ -204,12 +206,13 @@ test('an empty live page advances, and the count clears an unrelated search', as
 
 test('registrations list the unnamed entries holding the start', async () => {
   const event = {
+    publicCode: 'ABC123',
     _id: tournamentId,
     format: 'standard',
     lifecycle: 'upcoming',
     confirmedRegistrationCount: 12,
     playerCapacity: 32,
-  } as Doc<'tournaments'>
+  } as ManagedTournament
   await mount(
     <RegistrationsView
       tournament={event}

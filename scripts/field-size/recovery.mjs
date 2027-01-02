@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
+import { privateStandings } from "./local.mjs";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 const { rounds, registrations, player, adjudication, publicResults } =
   api.tournaments;
@@ -62,6 +63,7 @@ export async function recovery({
   pendingData,
   client,
   roster,
+  histories,
   ids,
   entrants,
   event,
@@ -125,13 +127,15 @@ export async function recovery({
       assert.equal(visible.rows.length, expected.length);
     }
     assert.equal(staff.length, expected.length);
+    const played = histories(roundIds[n - 1]);
     for (const [i, s] of expected.entries()) {
       const row = staff[i].standing;
+      const past = played.get(s.id);
       assert.equal(row.playerId, s.id);
-      assert.deepEqual(row.opponentIds, s.opponents);
-      assert.equal(row.byeCount, s.byes);
-      assert.equal(row.gameWins, s.wins * 2);
-      assert.equal(row.gameLosses, (n - s.wins) * 2);
+      assert.deepEqual(past.opponentIds, s.opponents);
+      assert.equal(past.byeCount, s.byes);
+      assert.equal(past.gameWins, s.wins * 2);
+      assert.equal(past.gameLosses, (n - s.wins) * 2);
       for (const r of visible ? [row, visible.rows[i]] : [row]) {
         assert.equal(r.rank, i + 1);
         assert.equal(r.matchPoints, s.wins * 3);
@@ -164,27 +168,35 @@ export async function recovery({
     return next._id;
   }
   const removed = [];
+  // Every version of a round's standings a rewind replaced or took away.
+  const retired = [];
   let drainAt;
   // At most 8,192 seats, including two full Swiss draws, the full
-  // bracket, its half-size successor and the half-size redraw.
+  // bracket, its half-size successor and the half-size redraw. Standings can
+  // hold twice that: each round's own and every version waiting for cleanup.
   async function checkCleanup() {
     if (!pendingData || field.length <= 512) return;
     const stale = new Set(
       removed.flatMap((rows) => rows.map((r) => r.match._id)),
     );
-    const retiredRounds = new Set(roundIds.slice(-removed.length));
+    const snapshots = new Set(retired.map((round) => round.standingsId));
     function counts() {
       return [
-        "tournamentMatches",
-        "tournamentMatchPlayers",
-        "matchResultRevisions",
-        "roundStandings",
-      ].map((table) => {
-        const rows = pendingData(table, 8193);
-        assert(rows.length <= 8192, `${table} exceeds the cleanup probe bound`);
+        ["tournamentMatches", 8192],
+        ["tournamentMatchPlayers", 8192],
+        ["matchResultRevisions", 8192],
+        ["roundStandings", 16384],
+        ["standingsHistories", 512],
+        ["standingsSnapshots", 512],
+      ].map(([table, bound]) => {
+        const rows = pendingData(table, bound + 1);
+        assert(
+          rows.length <= bound,
+          `${table} exceeds the cleanup probe bound`,
+        );
         return rows.filter((row) =>
-          table === "roundStandings"
-            ? retiredRounds.has(row.tournamentRoundId)
+          table.startsWith("standings") || table === "roundStandings"
+            ? snapshots.has(row.snapshotId ?? row._id)
             : stale.has(row.tournamentMatchId ?? row._id),
         ).length;
       });
@@ -194,15 +206,30 @@ export async function recovery({
       probe === "--manual-byes" && ids.length > 1024 ? ids.length : 0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
-      automatic && field.length > 1024 ? field.length - (bracket ? 512 : 0) : 0,
+      retired.reduce((n, round) => n + round.standingsCount, 0),
+      before[4],
+      retired.length,
     ]);
-    console.log("pending matches, seats, revisions, standings", before);
+    // A round that stays completed can pass its histories to the new version.
+    const chunks = (rounds) =>
+      rounds.reduce((n, round) => n + Math.ceil(round.standingsCount / 128), 0);
+    assert(before[4] >= chunks(retired.filter((round) => round.reopened)));
+    assert(before[4] <= chunks(retired));
+    console.log(
+      "pending matches, seats, revisions, standings, histories, snapshots",
+      before,
+    );
     await sleep(Math.max(0, drainAt - Date.now()));
-    assert.deepEqual(counts(), [0, 0, 0, 0]);
+    assert.deepEqual(counts(), [0, 0, 0, 0, 0, 0]);
     console.log("cleanup verified");
+  }
+  function currentStandings() {
+    const rows = pendingData?.("tournamentRounds", 64) ?? [];
+    return rows.filter((round) => round.standingsId);
   }
   async function rewind(n) {
     await settle();
+    const before = currentStandings();
     const result = await attempt("rewind " + n, () =>
       owner.mutation(rounds.rewindLatestRound, event),
     );
@@ -221,6 +248,14 @@ export async function recovery({
       return false;
     }
     removed.push(history[n - 1]);
+    const after = new Map(
+      currentStandings().map((round) => [round._id, round.standingsId]),
+    );
+    for (const round of before)
+      if (after.get(round._id) !== round.standingsId)
+        retired.push({ ...round, reopened: !after.has(round._id) });
+    if (n > 1 && pendingData)
+      assert(retired.some((r) => r.reopened && r._id === roundIds[n - 2]));
     drainAt = Date.now() + 33000;
     assert.equal(result, roundIds[n - 2] ?? null);
     const state = await board();
@@ -505,10 +540,7 @@ export async function recovery({
       owner.mutation(rounds.breakPairing, { matchId: history[2][0].match._id }),
       /Match not found/,
     );
-  const promoted = await entrants[index].query(
-    player.getLatestStandings,
-    event,
-  );
+  const promoted = await privateStandings(entrants[index], event);
   assert.equal(promoted.roundNumber, 1);
   const place = await entrants[index].query(player.getMyStanding, event);
   assert.equal(place.version, promoted.version);
@@ -564,9 +596,7 @@ export async function recovery({
     [1, 2],
   );
   assert.deepEqual(
-    (await entrant.query(player.getLatestStandings, event)).rows.map(
-      (r) => r.name,
-    ),
+    (await privateStandings(entrant, event)).rows.map((r) => r.name),
     ranking.map((s) => s.name),
   );
   if (dq)

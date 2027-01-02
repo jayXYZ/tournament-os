@@ -16,19 +16,24 @@ import {
   deleteResultRevisionsForMatch,
   materializeAwardedByeMatch,
 } from "./matchResults";
+import {
+  MatchTallies,
+  matchHasEnteredResult,
+  recordMatchRemoval,
+  roomiestSlice,
+  seatedPlayers,
+} from "./matchTally";
 import { insertPairedMatch } from "./pairing";
 import { SWISS_FORMAT, requirePhase } from "./phases";
 import { activeRegistrations } from "./registrations";
 import { tablesInUseByOthers } from "./startingTable";
 import {
   isPairingsVisibleToPlayers,
-  matchHasEnteredResult,
   matchPlayers,
   playerMatchInRound,
   requireCompetition,
   requireRound,
   roundMatches,
-  roundMatchesWithPlayers,
   tableRegistrations,
 } from "./tournaments";
 
@@ -124,6 +129,7 @@ export async function breakPairing(
     await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
+  await recordMatchRemoval(ctx, match, players);
   await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
@@ -178,7 +184,10 @@ export async function pairPlayersManually(
   const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
   const tableNumber =
     fixed ?? (await nextFreeTableNumber(ctx, tournament, round));
+  const tallies = new MatchTallies(round._id);
   const matchId = await insertPairedMatch(ctx, {
+    slice: await roomiestSlice(ctx, round),
+    tallies,
     tournament,
     phase,
     roundId: round._id,
@@ -187,6 +196,7 @@ export async function pairPlayersManually(
     tableNumber,
     now: Date.now(),
   });
+  await tallies.apply(ctx);
   if (fixed !== undefined) {
     // Resolve any other occupant of the requested table in this transaction.
     await seatHeldRound(ctx, round);
@@ -234,13 +244,17 @@ export async function assignByeManually(
     args.registrationId,
   );
 
+  const tallies = new MatchTallies(round._id);
   const matchId = await materializeAwardedByeMatch(ctx, {
+    slice: await roomiestSlice(ctx, round),
+    tallies,
     tournament,
     phase,
     roundId: round._id,
     registration,
     now: Date.now(),
   });
+  await tallies.apply(ctx);
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -260,37 +274,39 @@ export async function assignByeManually(
 
 // The active players holding no pairing in the round — the pool manual
 // pairing draws from, and the set that must be empty before pairings can be
-// published (model/progression.ts). Derived from the round's pairing rows so
-// it can never disagree with what the pairings list shows.
+// published (model/progression.ts). Publishing checks the pairing rows
+// themselves again.
 export async function unpairedActiveRegistrations(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
   roundId: Id<"tournamentRounds">,
 ): Promise<Doc<"tournamentRegistrations">[]> {
-  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, roundId);
+  const seated = await seatedPlayers(ctx, roundId);
   const registrations = await activeRegistrations(ctx, tournamentId);
-  return filterUnpaired(registrations, matchesWithPlayers, roundId);
+  return filterUnpaired(registrations, seated, roundId);
 }
 
-// The filter behind unpairedActiveRegistrations, split out so
-// analyzeProgression can reuse the rows it already loaded.
+// The filter behind unpairedActiveRegistrations, split out for callers that
+// have already loaded the registrations.
 export function filterUnpaired(
   registrations: Doc<"tournamentRegistrations">[],
-  matchesWithPlayers: readonly {
-    players: readonly Pick<Doc<"tournamentMatchPlayers">, "playerId">[];
-  }[],
+  seated: ReadonlySet<Id<"tournamentRegistrations">>,
   roundId: Id<"tournamentRounds">,
 ): Doc<"tournamentRegistrations">[] {
-  const pairedIds = new Set<Id<"tournamentRegistrations">>();
-  for (const { players } of matchesWithPlayers) {
-    for (const player of players) {
-      pairedIds.add(player.playerId);
-    }
-  }
   return registrations.filter(
     (registration) =>
-      !pairedIds.has(registration._id) &&
+      !seated.has(registration._id) &&
       !registration.lateEntry?.roundIds.includes(roundId),
+  );
+}
+
+export function playersIn(
+  matches: readonly {
+    players: readonly Pick<Doc<"tournamentMatchPlayers">, "playerId">[];
+  }[],
+) {
+  return new Set(
+    matches.flatMap(({ players }) => players.map(({ playerId }) => playerId)),
   );
 }
 

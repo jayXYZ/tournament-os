@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { runnerImport } from "vite";
+import { internal } from "../../packages/backend/convex/_generated/api.js";
 
-// A made-up card catalog about as large as the real one. Submissions and
-// reviews read whole buckets, so a handful of fixture cards would hide most
-// of what they cost.
+// A made-up card catalog about as large as the real one, so importing it and
+// looking up its names cost about the same.
 const CARDS = 32000;
 // Cards that see play. Real fields share far fewer names than exist.
 const PLAYED = 400;
@@ -13,27 +14,54 @@ export const UNKNOWN = "Unlisted Synthetic Card";
 const LAND = "Synthetic Basic Land";
 const cardName = (i) => `Synthetic Card Name ${String(i).padStart(5, "0")}`;
 
-export async function syntheticRelease(now = Date.now()) {
-  const { module: shared } = await runnerImport(
-    resolve("packages/shared/src/decklist-coverage.ts"),
-    { configFile: false, envFile: false, logLevel: "error" },
+const load = async (path) =>
+  (
+    await runnerImport(resolve(path), {
+      configFile: false,
+      envFile: false,
+      logLevel: "error",
+    })
+  ).module;
+
+export async function syntheticCatalog(now = Date.now()) {
+  const { constructedFormats, previewJson } = await load(
+    "packages/shared/src/decklist-coverage.ts",
   );
-  const buckets = Array.from({ length: shared.bucketCount }, () => []);
-  const add = (row) => buckets[shared.bucketFor(row[0])].push(row);
-  const legality = shared.constructedFormats.map(() => "L").join("");
-  add([LAND, legality, 0]);
-  for (let i = 0; i < CARDS; i++) add([cardName(i), legality, 4]);
-  const parts = buckets.map((rows) => JSON.stringify(rows));
+  const { cardEntries } = await load(
+    "packages/backend/convex/model/scryfall.ts",
+  );
+  const legality = constructedFormats.map(() => "L").join("");
+  const rows = [[LAND, legality, 0]];
+  for (let i = 0; i < CARDS; i++) rows.push([cardName(i), legality, 4]);
   return {
-    source: "synthetic",
-    version: "field-size",
-    updatedAt: now,
-    counts: shared.constructedFormats.map(() => CARDS),
-    contentHash: createHash("sha256").update(parts.join("\n")).digest("hex"),
-    // Only previews read this, and no probe opens one.
-    gzip: new Uint8Array(gzipSync("synthetic")).buffer,
-    parts,
+    release: {
+      source: "synthetic",
+      version: "field-size",
+      updatedAt: now,
+      counts: constructedFormats.map(() => CARDS),
+      contentHash: createHash("sha256").update(previewJson(rows)).digest("hex"),
+      // Only previews read this, and no probe opens one.
+      gzip: new Uint8Array(gzipSync("synthetic")).buffer,
+    },
+    entries: cardEntries(rows),
   };
+}
+
+// Stage and publish in the same batches and with the same pause as the real
+// import in catalogRefresh.ts.
+export async function publishCatalog(owner, { release, entries }) {
+  let generation;
+  for (let i = 0; i < entries.length; i += 2000) {
+    if (i) await sleep(250);
+    generation = await owner.mutation(internal.cardCatalog.stage, {
+      generation,
+      entries: entries.slice(i, i + 2000),
+    });
+  }
+  await owner.mutation(internal.cardCatalog.publish, {
+    ...release,
+    generation,
+  });
 }
 
 // The same legal 60 and 15 for a seat on every run, different between seats.

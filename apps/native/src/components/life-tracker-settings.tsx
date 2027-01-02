@@ -1,6 +1,6 @@
 import type { NavigationProp } from "expo-router/react-navigation";
 import { useNavigation, useRouter } from "expo-router";
-import { SymbolView, type SymbolViewProps } from "expo-symbols";
+import { ControlSymbol, type SymbolName } from "@/components/control-symbol";
 import { useEffect, useState } from "react";
 import {
   BackHandler,
@@ -85,7 +85,7 @@ export function LifeTrackerSettings({
                 ]}
                 onPress={onClose}
               >
-                <SymbolView
+                <ControlSymbol
                   name={{ ios: "xmark", android: "close" }}
                   size={17}
                   tintColor={palette.mutedForeground}
@@ -149,7 +149,7 @@ function MenuAction({
   onPress,
 }: {
   label: string;
-  icon?: SymbolViewProps["name"];
+  icon?: SymbolName;
   danger?: boolean;
   onPress: () => void;
 }) {
@@ -161,7 +161,7 @@ function MenuAction({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       onPress={onPress}
     >
-      {icon && <SymbolView name={icon} tintColor={color} size={19} />}
+      {icon && <ControlSymbol name={icon} tintColor={color} size={19} />}
       <Text style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
   );

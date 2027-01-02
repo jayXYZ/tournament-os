@@ -7,6 +7,6 @@ export const Route = createFileRoute('/admin/tournaments/$tournamentId/timer')({
 })
 
 function RouteComponent() {
-  const { tournamentId } = useManagedTournament()
-  return <RoundTimerView tournamentId={tournamentId} />
+  const { publicCode } = useManagedTournament()
+  return <RoundTimerView publicCode={publicCode} />
 }

@@ -28,6 +28,7 @@ import {
   reviewAndDrop,
   reviewOrganizerDrop,
   reviewReinstatement,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -636,10 +637,10 @@ test("a held pairing replacement invalidates a review even with the same warning
       .withIdentity(playerIdentity(2))
       .mutation(api.tournaments.player.dropSelf, before),
   ).rejects.toThrow("event changed");
+  const unregistered = t.withIdentity(playerIdentity(9));
+  await unregistered.mutation(api.users.upsertMe, {});
   await expect(
-    t
-      .withIdentity(playerIdentity(9))
-      .mutation(api.tournaments.player.dropSelf, before),
+    unregistered.mutation(api.tournaments.player.dropSelf, before),
   ).rejects.toThrow("Active registration not found");
   const other = await opponentNumber(
     t,
@@ -814,7 +815,7 @@ test.each([false, true])(
         ),
       ).toEqual(before);
       expect(
-        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+        await t.run((ctx) => tournamentState(ctx, tournamentId)),
       ).toMatchObject({ confirmedRegistrationCount: 4 });
       const dropped = () =>
         t.run(
@@ -856,7 +857,7 @@ test.each([false, true])(
         participationStatus: "active",
       });
       expect(
-        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+        await t.run((ctx) => tournamentState(ctx, tournamentId)),
       ).toMatchObject({ confirmedRegistrationCount: 4 });
       expect(await dropped()).toBe(0);
       expect(

@@ -49,8 +49,8 @@ do not start reporting yet, even with it set, as explained below.
 sets `"sideEffects": false`, so Vite drops the bare imports of both
 `instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
 `@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
-adds about 64 kB to entry JS, which puts both it and all client code slightly
-over [their limits](performance.md#sentry-11-merged-with-main-at-30579f87-on-2026-12-30). Once
+adds about 64 kB to entry JS, which now fits
+[the limits](performance.md#sentry-now-fits). Once
 `instrument.server.ts` is kept, Sentry 11's plugin also loads it at startup in
 Vercel builds that upload source maps. Fix this before running the checks under
 [deployment verification](#deployment-verification-still-to-record).
@@ -96,6 +96,11 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
 
 - `src/app/_layout.tsx` — `Sentry.init` before the root layout renders;
   the layout export is wrapped with `Sentry.wrap` when a DSN is present.
+  It sends every error and 10% of performance traces.
+- The SDK stays on Sentry 10 while web is on Sentry 11, so the bundle has
+  extra copies of `@sentry/conventions`. On January 2, 2027 the latest
+  release, 8.41.0, still depended on `@sentry/core` 10.78.2. Check again when
+  upgrading.
 - `metro.config.js` — built on `getSentryExpoConfig` (a superset of Expo's
   default config) so bundles carry the debug IDs symbolication needs.
 - `app.config.ts` — the `@sentry/react-native` config plugin handles native-build

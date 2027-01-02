@@ -26,10 +26,12 @@ import {
   organizerIdentity,
   registerPlayers,
   seedOrganizer,
+  storedStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
   expectStandingsMatchOracle,
+  expectTalliesMatch,
 } from "./specHelpers.runtime";
 
 type Test = ReturnType<typeof createConvexTest>;
@@ -439,12 +441,7 @@ async function expectPlayoffAdvancementOrder(
   roundNumber: number,
 ) {
   await t.run(async (ctx) => {
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .collect();
+    const standings = await storedStandings(ctx, roundId);
     const values = standings.map((row) => advancementValue(row, roundNumber));
     for (let index = 1; index < values.length; index += 1) {
       expect(values[index]).toBeLessThanOrEqual(values[index - 1]);
@@ -565,6 +562,7 @@ async function playSwissPhase(
     await authed.mutation(api.tournaments.rounds.completeRound, {
       roundId: facts.roundId,
     });
+    await expectTalliesMatch(t, tournamentId);
     await expectStandingsMatchOracle(
       t,
       tournamentId,
@@ -741,6 +739,7 @@ async function runRandomizedBracketTournament(scenario: FullScenario) {
     await authed.mutation(api.tournaments.rounds.completeRound, {
       roundId: facts.roundId,
     });
+    await expectTalliesMatch(t, tournamentId);
     await expectStandingsMatchOracle(
       t,
       tournamentId,

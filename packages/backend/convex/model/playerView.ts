@@ -299,9 +299,9 @@ export async function playerViewWithRows(
       ? phases.find(draftIsLive)
       : undefined;
   const mySeat =
-    draftPhase && (await draftSeatFor(ctx, draftPhase._id, registration._id));
+    draftPhase && (await draftSeatFor(ctx, draftPhase, registration._id));
   if (draftPhase && mySeat) {
-    const seats = await podSeats(ctx, draftPhase._id, mySeat.podNumber);
+    const seats = await podSeats(ctx, draftPhase, mySeat.podNumber);
     return {
       kind: "draft" as const,
       ...base,
