@@ -788,6 +788,10 @@ test("a worker lost after its handoff frees its slot without the sweep", async (
   await loseWorker(t);
   vi.advanceTimersByTime(leaseMs - 1000);
   await t.mutation(jobs.begin, lease);
+  // The handoff renewed the lease, so its first end passes.
+  vi.advanceTimersByTime(2000);
+  await t.finishInProgressScheduledFunctions();
+  expect(await deliveries()).toMatchObject([{ state: "sending" }]);
   await drainDeliveries(t);
   expect(await deliveries()).toMatchObject([{ state: "parked", attempt: 1 }]);
   expect(Date.now() - leasedAt).toBeLessThan(2 * leaseMs + 1000);
@@ -817,6 +821,8 @@ test("one watch covers every lease in a release, and ends with them", async () =
   await drainDeliveries(t);
   for (const d of await deliveries()) expect(d.state).toBe("accepted");
   expect(await watches(t)).toEqual([]);
+  const recorded = t.run((ctx) => ctx.db.query("deliveryWatches").collect());
+  expect(await recorded).toEqual([]);
 });
 
 test("a channel that empties and fills again keeps its one watch", async () => {

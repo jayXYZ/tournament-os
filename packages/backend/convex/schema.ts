@@ -253,8 +253,8 @@ export default defineSchema({
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_deliveryId_and_attempt", ["deliveryId", "attempt"]),
-  // When each channel next looks for lost workers. One row per channel, so a
-  // pool that empties and fills again keeps the watch it has.
+  // When each channel next looks for lost workers, while it has leases out. One
+  // row per channel, so a pool that empties and fills again keeps its watch.
   deliveryWatches: defineTable({
     channel: v.union(v.literal("push"), v.literal("email")),
     at: v.number(),

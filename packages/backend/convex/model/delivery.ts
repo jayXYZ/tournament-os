@@ -553,8 +553,12 @@ export async function pumpChannel(
     });
   }
   // Other pumps leave the watch alone, so a large release never waits on it.
-  if (live ? watchAt !== undefined : leased)
-    await setWatch(ctx, channel, firstEnd, watchAt);
+  if (watchAt !== undefined || (leased && !live))
+    await setWatch(ctx, channel, {
+      now,
+      previous: watchAt,
+      next: live || leased ? firstEnd : undefined,
+    });
   // A skipped delivery has no worker to release its slot and continue.
   if (skipped && ready.length === available)
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
@@ -563,18 +567,23 @@ export async function pumpChannel(
 async function setWatch(
   ctx: MutationCtx,
   channel: Delivery["channel"],
-  at: number,
-  previous: number | undefined,
+  { now, previous, next }: { now: number; previous?: number; next?: number },
 ) {
   const watch = await ctx.db
     .query("deliveryWatches")
     .withIndex("by_channel", (q) => q.eq("channel", channel))
     .unique();
   // Another is still to come, in time for every lease out now.
-  if (watch && watch.at !== previous && watch.at > Date.now()) return;
-  if (watch) await ctx.db.patch("deliveryWatches", watch._id, { at });
-  else await ctx.db.insert("deliveryWatches", { channel, at });
-  await ctx.scheduler.runAt(at, internal.outbox.watch, { channel, at });
+  if (watch && watch.at !== previous && watch.at > now) return;
+  if (next === undefined) {
+    // A pump leasing at this moment may be counting on this watch. Removing the
+    // row makes one of the two run again.
+    if (watch) await ctx.db.delete("deliveryWatches", watch._id);
+    return;
+  }
+  if (watch) await ctx.db.patch("deliveryWatches", watch._id, { at: next });
+  else await ctx.db.insert("deliveryWatches", { channel, at: next });
+  await ctx.scheduler.runAt(next, internal.outbox.watch, { channel, at: next });
 }
 
 type Suppression = Infer<typeof suppression>;
@@ -655,7 +664,7 @@ async function check(
     )
       return "assignment";
     if (d.notice === "reminder") {
-      const match = view.rows?.match;
+      const { match, players: seats = [] } = view.rows ?? {};
       const plan = match && schedule(tournament, match);
       if (
         !plan ||
@@ -665,7 +674,6 @@ async function check(
       )
         return "schedule";
       if (assignment.me.isBye || !assignment.opponent) return "assignment";
-      const seats = await matchPlayers(ctx, assignment.match._id);
       if (
         seats.length !== 2 ||
         seats.some(

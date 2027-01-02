@@ -117,7 +117,8 @@ differs from the number sent, the whole request is uncertain. If Expo
 rejects a batch with HTTP 400 or 413, recipients with an unused retry
 and enough time before expiry get another eligibility check and an
 individual send. The recovery sweep checks both channels. A slow
-invitation cannot take a push lease. Both channels still use the same deployment and scheduler.
+invitation cannot take a push lease. Both channels still use the same
+deployment and scheduler.
 
 Before enabling Resend and live push together, rehearse simultaneous
 pairing releases at 17, 128, 512 and 2,048 eligible devices with an

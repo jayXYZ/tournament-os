@@ -173,6 +173,7 @@ export async function playerViewWithRows(
     rows?: {
       match: Doc<"tournamentMatches">;
       round: Doc<"tournamentRounds">;
+      players: Doc<"tournamentMatchPlayers">[];
       opponent: Doc<"tournamentRegistrations"> | null;
     };
   }
@@ -451,7 +452,7 @@ export async function playerViewWithRows(
 
   const dropWouldConcede = dropConcedesMatch(round, match, players.length);
   return {
-    rows: { match, round, opponent: opponentEntry ?? null },
+    rows: { match, round, players, opponent: opponentEntry ?? null },
     kind: "match" as const,
     ...base,
     round: roundSummary,
