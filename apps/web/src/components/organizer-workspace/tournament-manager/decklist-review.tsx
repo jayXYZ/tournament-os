@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, memo, useEffect, useMemo, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -8,6 +8,7 @@ import {
   useStaffDecklist,
 } from '@paper-pairings/core'
 import { PlayerNameButton } from './player/player-dialog'
+import type { FunctionReturnType } from 'convex/server'
 import type {
   Doc,
   Id,
@@ -57,12 +58,87 @@ const reviewList = {
   betweenClassName: 'border-t',
 }
 
+type Inspect = (id: RegistrationId) => void
+
+// The panels around these lists redraw every minute for their deadlines. The
+// rows need not.
+const MissingRows = memo(function MissingRows({
+  rows,
+  inspect,
+}: {
+  rows:
+    | FunctionReturnType<typeof api.tournaments.decklists.listMissingDecklists>
+    | undefined
+  inspect: Inspect
+}) {
+  return (
+    <LongList
+      items={rows ?? []}
+      getKey={(row) => row.registrationId}
+      {...reviewList}
+    >
+      {(row) => (
+        <>
+          <PlayerNameButton
+            registrationId={row.registrationId}
+            className="wrap-anywhere"
+            name={entryLabel(row.playerName, row.registrationId)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => inspect(row.registrationId)}
+          >
+            Review
+          </Button>
+        </>
+      )}
+    </LongList>
+  )
+})
+
+const FlaggedRows = memo(function FlaggedRows({
+  rows,
+  inspect,
+}: {
+  rows: FunctionReturnType<
+    typeof api.tournaments.decklists.listDecklistsForReview
+  >['page']
+  inspect: Inspect
+}) {
+  return (
+    <LongList items={rows} getKey={(row) => row.registrationId} {...reviewList}>
+      {(row) => (
+        <>
+          <span className="wrap-anywhere">
+            <PlayerNameButton
+              registrationId={row.registrationId}
+              name={entryLabel(row.playerName, row.registrationId)}
+            />{' '}
+            · Now {row.status} · At save {row.acceptedStatus}
+          </span>
+          {row.companion && (
+            <span className="wrap-anywhere">Companion · {row.companion}</span>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => inspect(row.registrationId)}
+          >
+            Review
+          </Button>
+        </>
+      )}
+    </LongList>
+  )
+})
+
 export function MissingDecklists({
   tournament,
   inspect,
 }: {
   tournament: Doc<'tournaments'>
-  inspect: (id: RegistrationId) => void
+  inspect: Inspect
 }) {
   const [open, setOpen] = useState(false)
   // A draft event takes lists until round one is paired, while it is already
@@ -104,27 +180,7 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <LongList
-        items={missing ?? []}
-        getKey={(row) => row.registrationId}
-        {...reviewList}
-      >
-        {(row) => (
-          <>
-            <PlayerNameButton
-              registrationId={row.registrationId}
-              name={entryLabel(row.playerName, row.registrationId)}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => inspect(row.registrationId)}
-            >
-              Review
-            </Button>
-          </>
-        )}
-      </LongList>
+      <MissingRows rows={missing} inspect={inspect} />
     </details>
   )
 }
@@ -298,7 +354,7 @@ export function FlaggedDecklists({
   inspect,
 }: {
   tournamentId: Id<'tournaments'>
-  inspect: (id: RegistrationId) => void
+  inspect: Inspect
 }) {
   const [open, setOpen] = useState(false)
   const now = useCatalogClock(useDeckClock({ enabled: open }), open)
@@ -339,33 +395,7 @@ export function FlaggedDecklists({
         lists stay on file.
       </p>
       {complete && !results.length && <p>No submitted lists need review.</p>}
-      <LongList
-        items={sorted}
-        getKey={(row) => row.registrationId}
-        {...reviewList}
-      >
-        {(row) => (
-          <>
-            <span>
-              <PlayerNameButton
-                registrationId={row.registrationId}
-                name={entryLabel(row.playerName, row.registrationId)}
-              />{' '}
-              · Now {row.status} · At save {row.acceptedStatus}
-            </span>
-            {row.companion && (
-              <span className="wrap-anywhere">Companion · {row.companion}</span>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => inspect(row.registrationId)}
-            >
-              Review
-            </Button>
-          </>
-        )}
-      </LongList>
+      <FlaggedRows rows={sorted} inspect={inspect} />
     </details>
   )
 }

@@ -195,8 +195,8 @@ position and the total for screen readers. Focus follows a row that a live
 update moves. The player meeting roster has pages of 100 and a search. Draft
 seating skips whole pods the same way. Chromium's accessibility tree omits the
 rows or seats of a skipped group until it is near the view. Pod headings are
-always there. Check with a real screen reader that reading on past the view
-brings the next group in.
+always there. The check below reads public matches to the end through that tree.
+Check with a real screen reader too.
 
 Run `node scripts/large-lists/run.mjs` for these lists at 2,048 players in
 Chromium and WebKit. To compare rendering cost between two revisions, run

@@ -1,12 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
-import type { FocusEvent, ReactNode } from 'react'
+import { useRef } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
 import { cn } from '@/lib/utils'
 
 // Skipping rows one by one costs the browser nearly as much as drawing them.
 const GROUP = 50
 // Most events fit under this, and have nothing worth skipping.
 const SKIP_FROM = 100
-const CONTROLS = 'a[href], button'
 
 // A list for a whole field of players. Every row stays on the page, so browser
 // Find, Tab and live updates work as in any list, but the browser skips the
@@ -36,38 +35,44 @@ export function LongList<T>({
   betweenClassName?: string
   children: (item: T) => ReactNode
 }) {
-  const list = useRef<HTMLDivElement>(null)
-  // A live update can move the focused row into another group, which replaces
-  // its elements. React sends no blur for that, so this still names the row.
-  const focused = useRef<{ key: string; control: number } | null>(null)
-  useLayoutEffect(() => {
-    const last = focused.current
-    if (!last || document.activeElement !== document.body) return
-    focused.current = null
-    const index = items.findIndex((item) => getKey(item) === last.key)
-    list.current
-      ?.querySelector(`[aria-posinset="${index + 1}"]`)
-      ?.querySelectorAll<HTMLElement>(CONTROLS)
-      .item(last.control)
-      .focus({ preventScroll: true })
-  }, [items])
+  // React replaces a row's elements when the row changes group, which would
+  // drop its focus and leave a dialog it opened nowhere to return focus to. So
+  // the groups are laid out around the last row used, which never changes group.
+  const used = useRef<{ key: string; group: number; offset: number } | null>(
+    null,
+  )
+  let first = 0
+  let firstGroup = 0
+  if (used.current) {
+    const { key, group, offset } = used.current
+    const index = items.findIndex((item) => getKey(item) === key)
+    if (index >= 0) {
+      const before = Math.ceil((index - offset) / GROUP)
+      first = index - offset - before * GROUP
+      firstGroup = group - before
+    }
+  }
 
-  function onFocus({ target }: FocusEvent<HTMLElement>) {
-    const row = target.closest('[role=listitem]')
+  // WebKit does not focus a button that is clicked.
+  function use({ target }: SyntheticEvent) {
+    const row = (target as Element).closest('[role=listitem]')
     if (!row) return
-    focused.current = {
-      key: getKey(items[Number(row.getAttribute('aria-posinset')) - 1]),
-      control: [...row.querySelectorAll(CONTROLS)].indexOf(target),
+    const index = Number(row.getAttribute('aria-posinset')) - 1
+    used.current = {
+      key: getKey(items[index]),
+      group: firstGroup + Math.floor((index - first) / GROUP),
+      offset: (index - first) % GROUP,
     }
   }
 
   const skip = items.length > SKIP_FROM
   const groups = []
-  for (let start = 0; start < items.length; start += GROUP) {
-    const rows = items.slice(start, start + GROUP)
+  for (let at = first; at < items.length; at += GROUP) {
+    const start = Math.max(at, 0)
+    const rows = items.slice(start, at + GROUP)
     groups.push(
       <div
-        key={start}
+        key={firstGroup + (at - first) / GROUP}
         className={cn(skip && '[content-visibility:auto]', groupClassName)}
         style={
           skip
@@ -90,13 +95,7 @@ export function LongList<T>({
     )
   }
   return (
-    <div
-      ref={list}
-      role="list"
-      className={className}
-      onFocus={onFocus}
-      onBlur={() => (focused.current = null)}
-    >
+    <div role="list" className={className} onFocus={use} onClickCapture={use}>
       {groups}
     </div>
   )

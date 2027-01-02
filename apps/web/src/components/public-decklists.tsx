@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { CatchBoundary, Link } from '@tanstack/react-router'
 import { useOpponentDecklist, usePublicDecklists } from '@paper-pairings/core'
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react'
@@ -116,26 +116,7 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
       </DialogHeader>
       {!code && (
         <div className="-m-1 min-w-0 scroll-py-1 overflow-y-auto overscroll-contain p-1">
-          <LongList
-            items={players ?? []}
-            getKey={(player) => player.code}
-            rowHeight={60}
-            betweenClassName="pt-4"
-          >
-            {(player) => (
-              <button
-                type="button"
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
-                onClick={() => select(player.code)}
-              >
-                {player.name}
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              </button>
-            )}
-          </LongList>
+          <PlayerList players={players} select={select} />
         </div>
       )}
       {code && (
@@ -161,6 +142,36 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
     </>
   )
 }
+
+// Typing in the search box must not redraw every name.
+const PlayerList = memo(function PlayerList({
+  players,
+  select,
+}: Pick<ReturnType<typeof usePublicDecklists>, 'players'> &
+  Pick<DecklistSelection, 'select'>) {
+  return (
+    <LongList
+      items={players ?? []}
+      getKey={(player) => player.code}
+      rowHeight={60}
+      betweenClassName="pt-4"
+    >
+      {(player) => (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
+          onClick={() => select(player.code)}
+        >
+          {player.name}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        </button>
+      )}
+    </LongList>
+  )
+})
 
 function Boards({
   boards,

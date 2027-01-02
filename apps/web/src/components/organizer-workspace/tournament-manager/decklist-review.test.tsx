@@ -453,6 +453,37 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
 })
 
+test('missing rows are not drawn again when only the panel changes', () => {
+  let drawn = 0
+  const rows = [
+    {
+      registrationId: 'first',
+      get playerName() {
+        drawn++
+        return 'Alex'
+      },
+    },
+  ]
+  query.mockReturnValue(rows)
+  const inspect = vi.fn()
+  const show = (lifecycle: 'upcoming' | 'completed') =>
+    act(() =>
+      root.render(
+        <MissingDecklists
+          tournament={{ ...tournament, lifecycle }}
+          inspect={inspect}
+        />,
+      ),
+    )
+  show('upcoming')
+  toggle(true)
+  expect(drawn).toBeGreaterThan(0)
+  drawn = 0
+  show('completed')
+  expect(container.textContent).toContain('Player submissions closed.')
+  expect(drawn).toBe(0)
+})
+
 test('Limited events explain pool review and allow staff to opt out of the minimum', async () => {
   act(() =>
     root.render(

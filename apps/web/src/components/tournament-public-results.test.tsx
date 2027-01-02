@@ -190,6 +190,20 @@ function rows() {
   )
 }
 
+function search(value: string) {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Find a player"]',
+  )!
+  act(() => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 function button(label: string) {
   const found = container.querySelector<HTMLButtonElement>(
     `button[aria-label="${label}"]`,
@@ -259,18 +273,22 @@ describe('matches', () => {
   test('the player search narrows the list by name', () => {
     state.matches = () => matchesFor(2)
     render('in_progress')
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Find a player"]',
-    )!
-    act(() => {
-      const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!
-      setValue.call(input, 'dee')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    search('dee')
     expect(rows()).toEqual(['2Cal vs DeeAwaiting'])
+  })
+
+  test('a typed letter draws the matches once, not again before they change', () => {
+    const answer = matchesFor(2)
+    let drawn = 0
+    Object.defineProperty(answer.matches[0], 'tableNumber', {
+      get: () => ++drawn,
+    })
+    state.matches = () => answer
+    render('in_progress')
+    const once = drawn
+    expect(once).toBeGreaterThan(0)
+    search('a')
+    expect(drawn).toBe(once * 2)
   })
 
   test('a released round with no matches says so, not that a search missed', () => {

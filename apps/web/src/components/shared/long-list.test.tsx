@@ -52,20 +52,36 @@ test('a list keeps its rows and focus as it crosses the size worth skipping', ()
   expect(document.activeElement).toBe(focused)
 })
 
-test('focus follows a row that a live update moves to another group', () => {
-  render(names(60))
-  act(() => button('Review Player 50').focus())
-  render(['New player', ...names(60)])
-  expect(document.activeElement).toBe(button('Review Player 50'))
-  render(names(60))
-  expect(document.activeElement).toBe(button('Review Player 50'))
+test('a live update never replaces the row in use, wherever it lands', () => {
+  const all = names(230)
+  render(all)
+  const opener = button('Review Player 50')
+  act(() => opener.focus())
+  for (const place of [0, 50, 49, 51, 229, 100, 99, 1, 150]) {
+    const rest = all.filter((name) => name !== 'Player 50')
+    const items = [...rest.slice(0, place), 'Player 50', ...rest.slice(place)]
+    render(items)
+    expect(document.activeElement).toBe(opener)
+    const rows = [...container.querySelectorAll('[role=listitem]')]
+    expect(rows.map((row) => row.querySelector('button')?.textContent)).toEqual(
+      items,
+    )
+    expect(rows.map((row) => row.getAttribute('aria-posinset'))).toEqual(
+      items.map((_, i) => String(i + 1)),
+    )
+    // Using another row, then this one again, starts from the new layout.
+    act(() => button('Review Player 120').focus())
+    act(() => opener.focus())
+  }
 })
 
-test('an update does not take focus back after the reader has left the list', () => {
-  render(names(60))
-  act(() => button('Player 50').focus())
-  act(() => button('Player 50').blur())
-  render(['New player', ...names(60)])
+test('a clicked row stays on the page for its dialog to return focus to', () => {
+  render(names(120))
+  const opener = button('Review Player 50')
+  // WebKit sends a click without focus.
+  act(() => opener.click())
+  render(['New player', ...names(120)])
+  expect(button('Review Player 50')).toBe(opener)
   expect(document.activeElement).toBe(document.body)
 })
 

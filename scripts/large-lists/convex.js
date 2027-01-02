@@ -3,7 +3,9 @@ import { getFunctionName } from "convex/server";
 // Synthetic answers for the full field. Only the data seams are replaced.
 // Each result keeps its identity between renders, as a Convex query does.
 const size = () => window.size;
-const name = (i) => `Player ${i + 1}${i % 7 ? "" : " " + "Surname".repeat(6)}`;
+// Player 8 is wider than a phone, with nowhere to break.
+const name = (i) =>
+  `Player ${i + 1}${i % 7 ? "" : " " + "Surname".repeat(i === 7 ? 14 : 6)}`;
 const player = (i) => ({
   registrationId: `r${i + 1}`,
   playerName: name(i),
@@ -63,6 +65,7 @@ const answers = {
       p.name.includes(search),
     ),
   "tournaments/decklists:listMissingDecklists": () => field(player),
+  "tournaments/registrations:getRegistrationDetail": () => undefined,
   "cardCatalog:latest": () => null,
 };
 

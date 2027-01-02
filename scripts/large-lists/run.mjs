@@ -49,6 +49,36 @@ const skipsRows = (list) =>
     ),
   );
 
+// A screen reader walks the rows in Chromium's accessibility tree and brings
+// each into view. Reading on from the first row must reach the last with every
+// next row offered before it is needed.
+async function readToEnd(page, size) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("DOM.enable");
+  const { nodes } = await cdp.send("DOM.getFlattenedDocument", { depth: -1 });
+  const ids = [];
+  for (const { attributes = [], backendNodeId } of nodes) {
+    const at = attributes.indexOf("aria-posinset");
+    if (at >= 0) ids[attributes[at + 1]] = backendNodeId;
+  }
+  let read = 0;
+  while (read < size) {
+    const from = read;
+    await expect(async () => {
+      const tree = await cdp.send("Accessibility.getFullAXTree");
+      const offered = new Set(
+        tree.nodes
+          .filter((node) => !node.ignored && node.role.value === "listitem")
+          .map((node) => node.backendDOMNodeId),
+      );
+      while (read < size && offered.has(ids[read + 1])) read++;
+      expect(read).toBeGreaterThan(from);
+    }).toPass({ timeout: 5000 });
+    await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: ids[read] });
+  }
+  await cdp.detach();
+}
+
 async function checkMatches(browser) {
   const page = await open(browser, "matches");
   const list = page.getByRole("list");
@@ -73,8 +103,11 @@ async function checkMatches(browser) {
     VIEWPORT.width,
   );
   await page.evaluate(() => window.scrollTo(0, 0));
-  if (browser.browserType() === chromium)
+  if (browser.browserType() === chromium) {
+    await readToEnd(page, SIZE / 2);
+    await page.evaluate(() => window.scrollTo(0, 0));
     expect(await page.evaluate(() => window.find("Player 1999"))).toBe(true);
+  }
   await page.getByRole("searchbox").fill("Player 1500");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Player 1500");
@@ -97,6 +130,17 @@ async function checkTabs(browser, view, press, stops) {
           .closest("[role=listitem]")
           ?.getAttribute("aria-posinset") - 1,
     );
+  // A long name leaves the buttons beside it inside the list. Part of a pixel
+  // is rounding while a dialog scales in.
+  expect(
+    await list.evaluate((el) => {
+      const edge = el.getBoundingClientRect().right + 0.5;
+      return [...el.querySelectorAll("button")]
+        .slice(0, 40)
+        .map((button) => button.getBoundingClientRect().right - edge)
+        .filter((over) => over > 0);
+    }),
+  ).toEqual([]);
   // Past the end of the first group.
   await rows.nth(20).getByRole("button").first().focus();
   for (let press = 1; press <= 40 * stops; press++) {
@@ -130,16 +174,26 @@ async function checkFlagged(browser) {
   const growing = await mount(browser, VIEWPORT);
   await growing.evaluate(() => window.show("flagged", 60));
   await summary(growing);
-  const review = growing
-    .getByRole("listitem")
-    .filter({ hasText: /^Player 2(?!\d)/ })
-    .getByRole("button", { name: "Review" });
+  const row = growing
+    .locator("[role=listitem]")
+    .filter({ hasText: /^Player 2(?!\d)/ });
+  const grow = async (size) => {
+    await growing.evaluate((n) => window.show("flagged", n), size);
+    await expect(growing.locator("[role=listitem]")).toHaveCount(size);
+  };
+  const review = row.getByRole("button", { name: "Review" });
   await review.focus();
   for (const size of [96, 104, 160, SIZE, 96]) {
-    await growing.evaluate((n) => window.show("flagged", n), size);
-    await expect(growing.getByRole("listitem")).toHaveCount(size);
+    await grow(size);
     await expect(review).toBeFocused();
   }
+  // A dialog returns focus to its row even if the row moved meanwhile.
+  const player = row.getByRole("button", { name: /^Player 2/ });
+  await player.click();
+  await expect(growing.getByRole("dialog")).toBeVisible();
+  await grow(SIZE);
+  await growing.keyboard.press("Escape");
+  await expect(player).toBeFocused();
   expect(growing.errors).toEqual([]);
   await growing.close();
   return checkTabs(browser, "flagged", summary, 2);

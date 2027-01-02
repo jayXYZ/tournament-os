@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
@@ -211,6 +211,8 @@ function PublicMatchesView({
   }
   const result = live ?? held.current
   const [filter, setFilter] = useState('')
+  // The typed letter shows first and the list catches up with it.
+  const search = useDeferredValue(filter)
 
   if (result === undefined) {
     return <Skeleton className="h-56" />
@@ -312,26 +314,25 @@ function PublicMatchesView({
       </div>
       <MatchList
         matches={result.matches}
-        filter={filter}
+        search={search}
         cancelled={cancelled}
       />
     </div>
   )
 }
 
-function MatchList({
+const MatchList = memo(function MatchList({
   matches,
-  filter,
+  search,
   cancelled,
 }: {
   matches: PublicMatches['matches']
-  filter: string
+  search: string
   cancelled: boolean
 }) {
   // Tailwind's `sm`, where the result moves up beside the names.
   const oneLine = useMediaQuery('(min-width: 40rem)')
-  // The typed letter shows first and the list catches up with it.
-  const needle = useDeferredValue(filter).trim().toLowerCase()
+  const needle = search.trim().toLowerCase()
   const shown = useMemo(
     () =>
       needle
@@ -366,7 +367,7 @@ function MatchList({
       {(match) => <MatchRow match={match} cancelled={cancelled} />}
     </LongList>
   )
-}
+})
 
 function RoundStatusBadge({
   status,
