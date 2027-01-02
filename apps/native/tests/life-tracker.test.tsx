@@ -1449,6 +1449,35 @@ test("a cold offline launch keeps life totals available without a roster, timer 
   expect(mocks.current).not.toHaveBeenCalled();
 });
 
+test("Home loads its list while the session is checked and shows it only once live", () => {
+  const home = (network: object) => {
+    mocks.network.mockReturnValue({ live: false, scope: null, ...network });
+    act(() => root.render(<HomeScreen />));
+    return document.body.textContent;
+  };
+  mocks.viewer.mockReturnValue("ready");
+  mocks.tournaments.mockReturnValue({
+    status: "CanLoadMore",
+    results: [],
+    loadMore: vi.fn(),
+  });
+  home({ status: "checking", session: null });
+  home({ status: "unverified", session: "a" });
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+  const checking = home({ status: "checking", session: "a" });
+  expect(mocks.tournaments).toHaveBeenCalled();
+  expect(checking).toContain("Checking connection");
+  expect(checking).not.toMatch(/tournaments found|Your tournaments/);
+  const live = home({ status: "live", live: true, scope: "a", session: "a" });
+  expect(live).toMatch(/Your tournaments.*No active tournaments found so far/);
+  expect(live).not.toContain("Checking connection");
+  mocks.tournaments.mockClear();
+  expect(home({ status: "offline", scope: "a", session: "a" })).toContain(
+    "Offline",
+  );
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+});
+
 test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
   try {

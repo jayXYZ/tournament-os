@@ -1,6 +1,7 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   AndroidImportance,
+  getDevicePushTokenAsync,
   getExpoPushTokenAsync,
   getNotificationChannelAsync,
   getPermissionsAsync,
@@ -45,6 +46,13 @@ let owner: string | null = null;
 let generation = 0;
 let bindings = Promise.resolve();
 let refreshes = Promise.resolve();
+
+// The last registration the server accepted. Expo's token follows the device
+// token, and a new device token arrives through addPushTokenListener, so a
+// refresh that matches needs no request. The server can drop a token on its
+// own, so register again on each launch and after an hour.
+let registered: { key: string; deviceToken?: string; at: number } | null = null;
+const maxAge = 60 * 60 * 1000;
 
 export function syncDevice(
   subject: string | null,
@@ -101,15 +109,29 @@ export function syncDevice(
       process.env.EXPO_PUBLIC_PUSH_ENVIRONMENT === "production"
         ? "production"
         : "development";
-    const token =
+    const key = JSON.stringify([current, environment, status]);
+    const reported = devicePushToken && JSON.stringify(devicePushToken.data);
+    if (
+      mode === "refresh" &&
+      registered?.key === key &&
+      Date.now() - registered.at < maxAge &&
+      (status !== "allowed" || !reported || reported === registered.deviceToken)
+    )
+      return;
+    // Reading the device token also fires addPushTokenListener with the same
+    // value. Keep it, so the refresh that follows matches.
+    const device =
       status === "allowed"
-        ? (
-            await getExpoPushTokenAsync({
-              projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID,
-              devicePushToken,
-            })
-          ).data
+        ? (devicePushToken ?? (await getDevicePushTokenAsync()))
         : undefined;
+    const token =
+      device &&
+      (
+        await getExpoPushTokenAsync({
+          projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID,
+          devicePushToken: device,
+        })
+      ).data;
     if (epoch !== generation) return;
     await convex.mutation(api.push.register, {
       ...current,
@@ -119,6 +141,12 @@ export function syncDevice(
       permission: status,
       prefer: mode === "enable",
     });
+    if (epoch === generation)
+      registered = {
+        key,
+        deviceToken: device && JSON.stringify(device.data),
+        at: Date.now(),
+      };
   });
   refreshes = next.catch(() => {});
   return next;

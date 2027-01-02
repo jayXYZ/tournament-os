@@ -789,13 +789,67 @@ The other measured routes did not load the polyfill, so their sizes and limits
 stay. Pages without a limit, such as creating a tournament and convention
 settings, did load it.
 
+## Native bundle and launch work on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1
+and `pnpm perf:native`, which passed on both.
+
+| Asset          |    Before |     After |     Change |  Old limit → new limit |
+| -------------- | --------: | --------: | ---------: | ---------------------: |
+| iOS Hermes     | 9,290,910 | 8,305,414 |   -985,496 | 10,000,000 → 8,700,000 |
+| Android Hermes | 9,388,487 | 8,278,993 | -1,109,494 | 10,200,000 → 8,700,000 |
+| iOS assets     |   120,775 |   120,775 |          0 |    130,000 (unchanged) |
+| Android assets | 1,095,678 |   122,550 |   -973,128 |    1,170,000 → 131,000 |
+
+- **Reanimated and Worklets** are gone from both apps, and account for most of
+  the smaller bytecode. The app used them only for the Android tab bar, which
+  now uses React Native's `Animated`, but Expo Router's Drawer code pulled them
+  into both bundles. `pnpm-workspace.yaml` marks them optional for Drawer.
+- **Lazy evaluation.** Metro's `inlineRequires` is on. It costs bytecode: the
+  same code without it measured 8,113,487 bytes on iOS and 8,092,023 on
+  Android. In exchange, far less runs at launch.
+- **Android icons.** The full Material Symbols font was 976,956 bytes. A
+  subset with the app's 17 icons is 3,828.
+- **Other packages.** `expo-device` and `expo-auth-session` are gone. Clerk needs
+  the second only for its browser sign-in hooks, and this app uses the native
+  sign-in view. `expo-glass-effect` and `@expo/dom-webview` are no longer direct
+  dependencies, but Expo Router and Expo still link them.
+
+### What runs at launch
+
+These counts come from reading unminified exports of the same two revisions.
+They cover modules whose top-level code runs when the entry, the root, tab and
+Home layouts, and the Home screen load. They leave out modules that a
+component first uses while rendering, so they show the work that no longer
+happens up front. They are not a launch time.
+
+| Platform | Modules before | Modules after | Source before | Source after |
+| -------- | -------------: | ------------: | ------------: | -----------: |
+| iOS      | 1,853 of 2,954 |  111 of 2,589 |       10.8 MB |       0.3 MB |
+| Android  | 2,202 of 2,949 |  111 of 2,575 |       12.6 MB |       0.3 MB |
+
+Expo Router already loaded each screen on first visit, so the scanner and its
+camera code never ran at launch. The cost was in shared packages.
+
+### Requests
+
+- **Settings, registration and consent changes** send one HTTP request instead
+  of two. In a browser against the dev deployment, switching a profile setting
+  sent only its mutation and survived a reload.
+- **Push registration** sends nothing on return to the app unless the account,
+  permission, environment or device token changed, or an hour has passed.
+- **Home** loads the tournament list while the server confirms the session, which
+  removes one round trip from a signed-in launch.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#temporal-polyfill-removed-on-2027-01-01)
+- Check the latest [web](#temporal-polyfill-removed-on-2027-01-01) and
+  [native](#native-bundle-and-launch-work-on-2027-01-02) measurements
   before adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then

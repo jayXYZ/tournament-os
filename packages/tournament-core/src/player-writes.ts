@@ -40,7 +40,10 @@ function usePlayerWrite() {
   }, []);
 
   return async <Result>(
-    prepare: (client: ConvexHttpClient) => Promise<() => Promise<Result>>,
+    prepare: (
+      client: ConvexHttpClient,
+      auth: string,
+    ) => Promise<() => Promise<Result>>,
   ) => {
     const observed = convex.connectionState().connectionCount;
     if (busy.current) throw new Error("Already submitting.");
@@ -78,7 +81,7 @@ function usePlayerWrite() {
           playerFetch(url, { ...options, signal: controller.signal }),
       });
       const send = await Promise.race([
-        prepare(client).catch((error: unknown) => {
+        prepare(client, auth).catch((error: unknown) => {
           if (error instanceof ConvexError) throw error;
           throw new Error(
             "Could not refresh the event. Check your connection and try again.",
@@ -180,6 +183,19 @@ async function requireViewer(client: ConvexHttpClient, subject: string | null) {
   return subject;
 }
 
+// The user a Clerk token speaks for. The server verifies the token and acts
+// for this same subject, so reading it here says who a write would be from.
+function tokenSubject(token: string): unknown {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(
+      atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")),
+    ).sub;
+  } catch {
+    return null;
+  }
+}
+
 // Never queue a payment for reconnect. The request can outlive the screen
 // while the token and viewer are being checked, so recheck focus at send.
 export function useLiveEntryCheckout(subject: string | null) {
@@ -216,8 +232,11 @@ export function useLivePlayerWrite(subject: string | null) {
     mutation: M,
     args: FunctionArgs<M>,
   ): Promise<FunctionReturnType<M>> =>
-    write(async (client) => {
-      await requireViewer(client, subject);
+    write(async (client, auth) => {
+      if (!subject || tokenSubject(auth) !== subject)
+        throw new ConvexError(
+          "Your session changed. Check your account and try again.",
+        );
       return async () => {
         const result = await client.mutation(mutation, args, {
           skipQueue: true,

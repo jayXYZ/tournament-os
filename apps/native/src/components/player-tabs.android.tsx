@@ -4,12 +4,16 @@ import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
 import { ControlSymbol } from "@/components/control-symbol";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentRef,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
+  Animated,
+  Easing,
   Keyboard,
   Platform,
   Pressable,
@@ -17,14 +21,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import Animated, {
-  FadeInDown,
-  FadeOutDown,
-  useAnimatedStyle,
-  withSpring,
-} from "react-native-reanimated";
 
 import { palette } from "@/lib/palette";
+import { useReducedMotion } from "@/lib/reduced-motion";
 import type { PlayerTabsProps } from "@/lib/tracker-menu";
 import { tabGap, tabHeight } from "@/lib/tab-spacing";
 
@@ -42,6 +41,8 @@ export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
   const home = useRef<ComponentRef<typeof View>>(null);
   const settings = useRef<ComponentRef<typeof View>>(null);
   const tracker = useRef<ComponentRef<typeof View>>(null);
+  // Jump until the setting has been read.
+  const animated = useReducedMotion() === false;
   function target(name: string) {
     if (name === "life-tracker") return tracker;
     return name === "(settings)" ? settings : home;
@@ -59,14 +60,18 @@ export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
           </BlurTargetView>
         )
       }
-      tabBar={(props) =>
-        hidden ? null : (
-          <GlassBar
-            {...props}
-            target={target(props.state.routes[props.state.index].name)}
-          />
-        )
-      }
+      tabBar={(props) => {
+        const { name } = props.state.routes[props.state.index];
+        return (
+          <Presence
+            hidden={hidden}
+            // iOS 18 and later animate the native bar.
+            animated={animated && name === "life-tracker"}
+          >
+            <GlassBar {...props} animated={animated} target={target(name)} />
+          </Presence>
+        );
+      }}
     >
       {tabs.map(({ name, label }) => (
         <Tabs.Screen
@@ -80,17 +85,17 @@ export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
   );
 }
 
-function GlassBar({
-  state,
-  emitter,
-  navigateToTab,
-  insets,
-  target,
-}: BottomTabBarProps & {
-  target: RefObject<ComponentRef<typeof View> | null>;
+// Unmounts the bar while it is hidden or the keyboard is up. Over the tracker
+// it slides in and out, and stays mounted until it has left.
+function Presence({
+  hidden,
+  animated,
+  children,
+}: {
+  hidden: boolean;
+  animated: boolean;
+  children: ReactNode;
 }) {
-  const path = usePathname();
-  const { width } = useWindowDimensions();
   const [typing, setTyping] = useState(() => Keyboard.isVisible());
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setTyping(true));
@@ -102,29 +107,92 @@ function GlassBar({
       hide.remove();
     };
   }, []);
+  const shown = !hidden && !typing;
+  const [mounted, setMounted] = useState(shown);
+  const present = shown || (animated && mounted);
+  if (mounted !== present) setMounted(present);
+  const [progress] = useState(() => new Animated.Value(animated ? 0 : 1));
+  useLayoutEffect(() => {
+    if (!animated) {
+      progress.setValue(shown ? 1 : 0);
+      return;
+    }
+    const motion = Animated.timing(progress, {
+      toValue: shown ? 1 : 0,
+      duration: shown ? 180 : 240,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: true,
+    });
+    motion.start(({ finished }) => {
+      if (finished && !shown) setMounted(false);
+    });
+    return () => motion.stop();
+  }, [shown, animated, progress]);
+
+  if (!present) return null;
+  return (
+    <Animated.View
+      aria-hidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[
+        styles.presence,
+        {
+          pointerEvents: shown ? "box-none" : "none",
+          opacity: progress,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [25, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function GlassBar({
+  state,
+  emitter,
+  navigateToTab,
+  insets,
+  animated,
+  target,
+}: BottomTabBarProps & {
+  animated: boolean;
+  target: RefObject<ComponentRef<typeof View> | null>;
+}) {
+  const path = usePathname();
+  const { width } = useWindowDimensions();
   const itemWidth = Math.min(
     76,
     (width - insets.left - insets.right - 32) / tabs.length,
   );
   const index = state.index;
-  const highlight = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX: withSpring(index * itemWidth, {
-          damping: 23,
-          stiffness: 300,
-        }),
-      },
-    ],
-  }));
+  const offset = index * itemWidth;
+  const [highlight] = useState(() => new Animated.Value(offset));
+  useEffect(() => {
+    if (!animated) {
+      highlight.setValue(offset);
+      return;
+    }
+    const spring = Animated.spring(highlight, {
+      toValue: offset,
+      damping: 23,
+      stiffness: 300,
+      mass: 4,
+      useNativeDriver: true,
+    });
+    spring.start();
+    return () => spring.stop();
+  }, [offset, animated, highlight]);
 
-  if (typing) return null;
-  // iOS 18 and later animate the native bar.
-  const onTracker = state.routes[index].name === "life-tracker";
   return (
-    <Animated.View
-      entering={onTracker ? FadeInDown.duration(180) : undefined}
-      exiting={onTracker ? FadeOutDown.duration(240) : undefined}
+    <View
       style={[
         styles.overlay,
         {
@@ -148,7 +216,10 @@ function GlassBar({
         )}
         <View style={styles.surface} />
         <Animated.View
-          style={[styles.highlight, { width: itemWidth }, highlight]}
+          style={[
+            styles.highlight,
+            { width: itemWidth, transform: [{ translateX: highlight }] },
+          ]}
         />
         {state.routes.map((route, i) => {
           const tab = tabs.find(({ name }) => name === route.name);
@@ -192,18 +263,15 @@ function GlassBar({
           );
         })}
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  presence: { position: "absolute", bottom: 0, left: 0, right: 0 },
   overlay: {
     pointerEvents: "box-none",
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
     alignItems: "center",
   },
   fade: {

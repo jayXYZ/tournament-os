@@ -1,4 +1,4 @@
-import { SymbolView, type SymbolViewProps } from "expo-symbols";
+import { ControlSymbol, type SymbolName } from "@/components/control-symbol";
 import { useMemo, useRef, useState } from "react";
 import {
   type NativeScrollEvent,
@@ -35,7 +35,7 @@ function IconButton({
   disabled = false,
 }: {
   label: string;
-  icon: SymbolViewProps["name"];
+  icon: SymbolName;
   onPress: () => void;
   disabled?: boolean;
 }) {
@@ -52,7 +52,7 @@ function IconButton({
         pressed && styles.pressed,
       ]}
     >
-      <SymbolView name={icon} size={20} tintColor={palette.foreground} />
+      <ControlSymbol name={icon} size={20} tintColor={palette.foreground} />
     </Pressable>
   );
 }

@@ -96,6 +96,11 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
 
 - `src/app/_layout.tsx` — `Sentry.init` before the root layout renders;
   the layout export is wrapped with `Sentry.wrap` when a DSN is present.
+  It sends every error and 10% of performance traces.
+- The SDK stays on Sentry 10 while web is on Sentry 11, so the bundle has
+  extra copies of `@sentry/conventions`. On January 2, 2027 the latest
+  release, 8.41.0, still depended on `@sentry/core` 10.78.2. Check again when
+  upgrading.
 - `metro.config.js` — built on `getSentryExpoConfig` (a superset of Expo's
   default config) so bundles carry the debug IDs symbolication needs.
 - `app.config.ts` — the `@sentry/react-native` config plugin handles native-build

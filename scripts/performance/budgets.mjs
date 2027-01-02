@@ -207,9 +207,10 @@ export function checkNative(dir, expectedStrings) {
   );
   const { check, finish } = measure(dir);
   for (const [platform, bytecode, assetLimit] of [
-    // One Geist weight. The full family adds about 1.5 MB.
-    ["ios", 10000000, 130000],
-    ["android", 10200000, 1170000],
+    // One Geist weight. The full family adds about 1.5 MB. Android also has a
+    // 4 kB icon font. Importing expo-symbols there would add 977 kB.
+    ["ios", 8700000, 130000],
+    ["android", 8700000, 131000],
   ]) {
     const data = fileMetadata?.[platform];
     assert(
