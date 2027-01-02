@@ -9,6 +9,9 @@ export type RoundTimer = NonNullable<Doc<"tournaments">["roundTimer"]>;
 export type MyCurrentMatch = FunctionReturnType<
   typeof api.tournaments.player.getMyCurrentMatch
 >;
+export type MyAlertEvent = FunctionReturnType<
+  typeof api.tournaments.player.getMyAlerts
+>[number];
 export type MyActiveMatch = Extract<MyCurrentMatch, { kind: "match" }>;
 export type MyPlayerMeeting = Extract<
   MyCurrentMatch,

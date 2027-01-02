@@ -46,7 +46,6 @@ function RouteComponent() {
     <SiteShell
       subtitle="Badge payment"
       readingColumn
-      toaster
       actions={
         <SiteShellBackLink
           to="/conventions/$conventionId"

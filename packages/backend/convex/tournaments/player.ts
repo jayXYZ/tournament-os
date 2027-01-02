@@ -1,5 +1,6 @@
 import { choices } from "../model/push";
-import { schedule } from "../model/reminders";
+import { playerAlerts, playerAlertsValidator } from "../model/playerAlerts";
+import { reminderIsDue } from "../model/reminders";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -64,13 +65,6 @@ export const getMyCurrentMatch = query({
       match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
     // A first-time opt-in must observe an already-started clock silently.
     if (!configured && !limits && !round?.clockStarted) return view;
-    const plan = match && schedule(tournament, match);
-    const reminder =
-      !!plan &&
-      !!match?.inAppReminders?.some(
-        (row) =>
-          row.registrationId === registration._id && row.schedule === plan.key,
-      );
     return {
       ...view,
       alerts: {
@@ -78,10 +72,18 @@ export const getMyCurrentMatch = query({
         zone: settings.zone,
         quiet: settings.quiet,
         clockStarted: !!round?.clockStarted,
-        reminder,
+        reminder: !!match && reminderIsDue(tournament, match, registration._id),
       },
     };
   },
+});
+
+// Every event the viewer is playing in, for alerts on any page of the website.
+export const getMyAlerts = query({
+  // As above: each connection takes its own baseline.
+  args: { observation: v.optional(v.number()) },
+  returns: playerAlertsValidator,
+  handler: (ctx) => playerAlerts(ctx),
 });
 
 export const getOpponentDecklist = query({

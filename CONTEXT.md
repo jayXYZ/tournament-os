@@ -800,9 +800,10 @@ same release rule, so it never shows a place before release.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
-tab a temporary alert offers **View match**. Opening Player View or
-reconnecting shows the current state silently. A Bye has no table number.
-A Rewind can reopen a completed round without publishing it again.
+tab, or on any other page of the website, a temporary alert offers **View
+match**. Opening Player View or reconnecting shows the current state silently.
+A Bye has no table number. A Rewind can reopen a completed round without
+publishing it again.
 
 At events sharing decklists from tournament start, **View opponent’s
 decklist** opens the other player's [eligible submission](docs/decklist-legality.md#shared-lists)

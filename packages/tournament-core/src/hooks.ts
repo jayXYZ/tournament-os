@@ -10,6 +10,7 @@ import {
   useConvex,
   useMutation,
   useQuery,
+  useQuery_experimental as useObservation,
   usePaginatedQuery,
   type PaginatedQueryReference,
   type PaginatedQueryArgs,
@@ -49,6 +50,17 @@ export function useMyCurrentMatch(
     api.tournaments.player.getMyCurrentMatch,
     useAuthedQueryArgs(tournamentId ? { tournamentId, observation } : null),
   );
+}
+
+// Every event the viewer is playing in, for the website's alerts. Pass null to
+// stop listening. This is read on every page, so a failed read must report
+// nothing instead of throwing and taking the page down.
+export function useMyAlerts(observation: number | null) {
+  const result = useObservation({
+    query: api.tournaments.player.getMyAlerts,
+    args: useAuthedQueryArgs(observation === null ? null : { observation }),
+  });
+  return result.status === "success" ? result.data : undefined;
 }
 
 export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {

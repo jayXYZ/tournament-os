@@ -76,7 +76,6 @@ export function PlayerHome({
       subtitle="Player tournament finder"
       contentClassName="gap-8"
       account={<AccountMenu />}
-      toaster
     >
       {user ? (
         <TournamentTable

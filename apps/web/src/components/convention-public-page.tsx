@@ -83,7 +83,6 @@ export function ConventionPublicPage({
     <SiteShell
       subtitle="Convention details"
       readingColumn
-      toaster
       actions={<SiteShellBackLink to="/">All events</SiteShellBackLink>}
     >
       <ConventionPublicPageContent

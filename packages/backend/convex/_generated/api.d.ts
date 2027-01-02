@@ -71,6 +71,7 @@ import type * as model_paymentExceptions from "../model/paymentExceptions.js";
 import type * as model_payments from "../model/payments.js";
 import type * as model_personalInvitations from "../model/personalInvitations.js";
 import type * as model_phases from "../model/phases.js";
+import type * as model_playerAlerts from "../model/playerAlerts.js";
 import type * as model_playerResults from "../model/playerResults.js";
 import type * as model_playerView from "../model/playerView.js";
 import type * as model_progression from "../model/progression.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   "model/payments": typeof model_payments;
   "model/personalInvitations": typeof model_personalInvitations;
   "model/phases": typeof model_phases;
+  "model/playerAlerts": typeof model_playerAlerts;
   "model/playerResults": typeof model_playerResults;
   "model/playerView": typeof model_playerView;
   "model/progression": typeof model_progression;

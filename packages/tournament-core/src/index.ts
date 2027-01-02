@@ -2,7 +2,12 @@ export {
   useNotificationSettings,
   type NotificationOwner,
 } from "./notifications";
-export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
+export {
+  ALERT_MS,
+  useLiveAlert,
+  usePairingAlert,
+  useMatchDuringReconnect,
+} from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
   useLiveEntryCheckout,
@@ -15,6 +20,7 @@ export {
   useCancelMyRegistration,
   useFeePreview,
   useLatestStandings,
+  useMyAlerts,
   useMyBadge,
   useMyBadgeOrder,
   useMyBadgeRefundFlag,
@@ -117,6 +123,7 @@ export { useRoundTimer } from "./use-round-timer";
 export { useStableQuery } from "./use-stable-query";
 export type {
   LatestStandings,
+  MyAlertEvent,
   MyActiveMatch,
   MyCurrentMatch,
   MyMatchHistory,

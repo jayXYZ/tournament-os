@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 import { local } from "./local.mjs";
 import { prepare, table } from "./event.mjs";
-import { browse, print } from "./browser.mjs";
+import { browse, print, watchAlerts } from "./browser.mjs";
 import { checkSheet } from "./paper.mjs";
 
 const { rounds, registrations, publicResults } = api.tournaments;
@@ -400,21 +400,18 @@ async function hall(open, f, actor) {
   }
   await pending(second, 2, final);
   await sheets(final, "Round 2", true, "Bye");
-  // Count changes to the actual player live region, including any replay
-  // after the existing connection drops. This cannot test spoken output.
-  const status = alpha.locator("[role=status][aria-atomic=true].sr-only");
-  await status.evaluate((node) => {
-    window.observedStatus = node;
-    window.notices = [];
-    new MutationObserver(() => {
-      if (node.textContent) window.notices.push(node.textContent);
-    }).observe(node, { childList: true, subtree: true, characterData: true });
-  });
+  // Count the player's alerts, including any replay after the existing
+  // connection drops. This cannot test spoken output.
+  await alpha.evaluate(watchAlerts);
   await advance(ops, "Publish pairings");
   await released(2, final);
   await lockedAfterRelease(second, final);
   await sheets(final, "Round 2", false, "Bye");
-  await expect(status).toHaveText("", { timeout: 8000 });
+  await expect(
+    alpha
+      .locator("[role=status][aria-atomic=true].sr-only")
+      .filter({ hasText: "Round 2" }),
+  ).toHaveCount(0, { timeout: 8000 });
   await alpha.context().setOffline(true);
   await alpha.evaluate(() => window.disconnect());
   await alpha.waitForFunction(() => !window.connected());
@@ -426,8 +423,7 @@ async function hall(open, f, actor) {
   const discarded = await next();
   const original = await seats(discarded);
   await pending(discarded, 3, original);
-  assert(await status.evaluate((node) => node === window.observedStatus));
-  assert.deepEqual(await alpha.evaluate(() => window.notices), [
+  assert.deepEqual(await alpha.evaluate(() => window.announced), [
     "Round 2 · Table 140",
   ]);
   assert(table(original, 101));

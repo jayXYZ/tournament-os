@@ -17,6 +17,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
+      // Timers run on every toast, so one behind another could expire unread.
+      expand
+      visibleToasts={6}
       offset={{
         bottom: 'calc(var(--bottom-clearance) + 24px)',
         right: 'calc(var(--safe-right) + 24px)',
@@ -26,7 +29,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
         right: 'calc(max(var(--safe-left),var(--safe-right)) + 16px)',
         left: 'calc(max(var(--safe-left),var(--safe-right)) + 16px)',
       }}
-      className="toaster group"
+      // An open dialog turns the pointer off for the rest of the page. Toasts
+      // show above it, so they have to work there.
+      className="toaster group pointer-events-auto"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

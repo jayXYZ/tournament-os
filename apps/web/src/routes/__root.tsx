@@ -13,7 +13,10 @@ import type * as React from 'react'
 import type { ConvexReactClient } from 'convex/react'
 import { SafeAreaProvider } from '@/components/shared/safe-area'
 import { AccountSetup } from '@/components/account-setup'
+import { MatchSurfaceProvider } from '@/components/player-alerts/match-surface'
+import { PlayerAlerts } from '@/components/player-alerts/player-alerts'
 import { ThemeProvider } from '@/components/theme-provider'
+import { Toaster } from '@/components/ui/sonner'
 import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
 import appCss from '@/styles/app.css?url'
 
@@ -112,8 +115,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
           <SafeAreaProvider>
-            {children}
-            <AccountSetup />
+            <MatchSurfaceProvider>
+              {children}
+              <AccountSetup />
+              <PlayerAlerts />
+            </MatchSurfaceProvider>
+            {/* The app's only Toaster. A second would show each toast twice. */}
+            <Toaster />
           </SafeAreaProvider>
         </ThemeProvider>
         <TanStackRouterDevtools position="bottom-right" />

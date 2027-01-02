@@ -1,11 +1,33 @@
-import { useEffect, useState } from "react";
-import type { MyCurrentMatch } from "./types";
+import { useCallback, useEffect, useState } from "react";
+import type { MyActiveMatch, MyCurrentMatch } from "./types";
 
-// The live Player View is the sole foreground alert source. Foreground push
-// must not raise another banner. A remount, access gap or reconnect establishes
-// a baseline, never a backlog.
-export function usePairingAlert(
-  view: MyCurrentMatch | undefined,
+export const ALERT_MS = 6000;
+
+// The part of a Player View that alerts depend on. The website reads only this
+// much for each event (getMyAlerts). The phone passes its whole Player View.
+type AlertView = Pick<
+  MyCurrentMatch,
+  "myRegistrationId" | "myRegistrationStatus" | "alerts"
+> & {
+  tournament: Pick<MyCurrentMatch["tournament"], "lifecycle">;
+} & (
+    | {
+        kind: "match";
+        round: Pick<MyActiveMatch["round"], "roundNumber">;
+        match: Pick<
+          MyActiveMatch["match"],
+          "_id" | "tableNumber" | "matchStatus" | "alertsRetired"
+        >;
+        me: Pick<MyActiveMatch["me"], "isBye">;
+      }
+    | { kind: Exclude<MyCurrentMatch["kind"], "match"> | "waiting" }
+  );
+
+// The live view is the sole foreground alert source. Foreground push must not
+// raise another banner. A remount, access gap or reconnect establishes a
+// baseline, never a backlog. The caller dismisses the alert after its time.
+export function useLiveAlert(
+  view: AlertView | undefined,
   active: boolean,
   onMatch: boolean,
 ) {
@@ -103,7 +125,17 @@ export function usePairingAlert(
       (alert.kind !== "reminder" && alert.toast && onMatch))
   )
     setAlert(null);
+  const dismiss = useCallback(() => setAlert(null), []);
+  return { alert, dismiss };
+}
 
+// The same alert with its own six-second timer, for the phone's toast.
+export function usePairingAlert(
+  view: AlertView | undefined,
+  active: boolean,
+  onMatch: boolean,
+) {
+  const { alert, dismiss } = useLiveAlert(view, active, onMatch);
   // A timed dismissal must not remove the action while someone is using
   // it. Access loss, a result or a new assignment still takes precedence.
   const [focused, setFocused] = useState(false);
@@ -114,10 +146,10 @@ export function usePairingAlert(
   }
   useEffect(() => {
     if (!alert || focused || hovered) return;
-    const timer = setTimeout(() => setAlert(null), 6000);
+    const timer = setTimeout(dismiss, ALERT_MS);
     return () => clearTimeout(timer);
-  }, [alert, focused, hovered]);
-  return { alert, setFocused, setHovered, dismiss: () => setAlert(null) };
+  }, [alert, focused, hovered, dismiss]);
+  return { alert, setFocused, setHovered, dismiss };
 }
 
 // Keep an open score form mounted only through a reconnect for this seat.

@@ -3,7 +3,6 @@ import { AdminHeader, AdminSidebar } from './admin-sidebar'
 import { OrganizationProvider } from './organization-context'
 import type { ReactNode } from 'react'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
 export function AdminWorkspaceShell({
@@ -26,7 +25,6 @@ export function AdminWorkspaceShell({
               <AdminHeader />
               <div className="flex min-h-0 flex-1 flex-col">{children}</div>
             </SidebarInset>
-            <Toaster />
           </SidebarProvider>
         </OrganizationProvider>
       </TooltipProvider>
