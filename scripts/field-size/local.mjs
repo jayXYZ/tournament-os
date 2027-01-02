@@ -26,10 +26,10 @@ const issuer = "https://field.invalid";
 // seat earns, then the table it opens.
 export async function privateStandings(entrant, event) {
   const { getStandingsKey, getStandingsTable } = api.tournaments.player;
-  const key = await entrant.query(getStandingsKey, event);
-  return key === null
+  const grant = await entrant.query(getStandingsKey, event);
+  return grant === null
     ? null
-    : await entrant.query(getStandingsTable, { ...event, key });
+    : await entrant.query(getStandingsTable, { ...event, key: grant.key });
 }
 
 // Organizations start unreviewed and cannot publish openly. Rehearsals sign

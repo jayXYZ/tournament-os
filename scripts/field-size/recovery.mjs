@@ -168,7 +168,7 @@ export async function recovery({
     return next._id;
   }
   const removed = [];
-  // The standings each rewind took from the round it reopened.
+  // Every version of a round's standings a rewind replaced or took away.
   const retired = [];
   let drainAt;
   // At most 8,192 seats, including two full Swiss draws, the full
@@ -207,12 +207,14 @@ export async function recovery({
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
       retired.reduce((n, round) => n + round.standingsCount, 0),
-      retired.reduce(
-        (n, round) => n + Math.ceil(round.standingsCount / 128),
-        0,
-      ),
+      before[4],
       retired.length,
     ]);
+    // A round that stays completed can pass its histories to the new version.
+    const chunks = (rounds) =>
+      rounds.reduce((n, round) => n + Math.ceil(round.standingsCount / 128), 0);
+    assert(before[4] >= chunks(retired.filter((round) => round.reopened)));
+    assert(before[4] <= chunks(retired));
     console.log(
       "pending matches, seats, revisions, standings, histories, snapshots",
       before,
@@ -221,13 +223,13 @@ export async function recovery({
     assert.deepEqual(counts(), [0, 0, 0, 0, 0, 0]);
     console.log("cleanup verified");
   }
+  function currentStandings() {
+    const rows = pendingData?.("tournamentRounds", 64) ?? [];
+    return rows.filter((round) => round.standingsId);
+  }
   async function rewind(n) {
     await settle();
-    const reopened =
-      n > 1 &&
-      pendingData?.("tournamentRounds", 64).find(
-        (round) => round._id === roundIds[n - 2],
-      );
+    const before = currentStandings();
     const result = await attempt("rewind " + n, () =>
       owner.mutation(rounds.rewindLatestRound, event),
     );
@@ -246,7 +248,14 @@ export async function recovery({
       return false;
     }
     removed.push(history[n - 1]);
-    if (reopened) retired.push(reopened);
+    const after = new Map(
+      currentStandings().map((round) => [round._id, round.standingsId]),
+    );
+    for (const round of before)
+      if (after.get(round._id) !== round.standingsId)
+        retired.push({ ...round, reopened: !after.has(round._id) });
+    if (n > 1 && pendingData)
+      assert(retired.some((r) => r.reopened && r._id === roundIds[n - 2]));
     drainAt = Date.now() + 33000;
     assert.equal(result, roundIds[n - 2] ?? null);
     const state = await board();

@@ -583,7 +583,7 @@ done
   `--delay-cleanup` changes only the disposable schedules of
   `cleanupRewoundRows` and `drainStandings` from zero to 30 seconds. Draft
   seats keep their normal schedule. It checks that the removed rounds' rows
-  and every standings version a rewind retired still exist after
+  and every standings version a rewind replaced or retired still exist after
   regeneration or the second rewind, verifies their removal and rechecks
   replacement seats.
   Omit the flag to exercise normal scheduling.

@@ -10,6 +10,7 @@ import {
 } from "./paidEventOwner";
 import { deleteRoundTallies } from "./matchTally";
 import { MAX_ROUNDS, MAX_TOURNAMENT_PHASES } from "./phases";
+import { historyChunks } from "./standings";
 import { MAX_TICKET_TYPES_PER_CONVENTION } from "./ticketTypes";
 import { matchPlayers, roundMatches } from "./tournaments";
 
@@ -294,11 +295,10 @@ export async function deleteTournamentOperationalDataBatch(
     if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
       return false;
     }
-    const histories = await ctx.db
-      .query("standingsHistories")
-      .withIndex("by_snapshotId", (q) => q.eq("snapshotId", snapshot._id))
-      .take(16);
-    if (!(await drainPage(ctx, pass, "standingsHistories", histories, 16))) {
+    // All of them, so there is never another page.
+    const histories = await historyChunks(ctx, snapshot._id);
+    const page = Infinity;
+    if (!(await drainPage(ctx, pass, "standingsHistories", histories, page))) {
       return false;
     }
     if (pass.budget < 1) {

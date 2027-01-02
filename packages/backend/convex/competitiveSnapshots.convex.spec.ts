@@ -305,10 +305,12 @@ test("only an entrant gets the key to a private table, and it stops working once
   for (const viewer of [t, stranger])
     await expect(viewer.query(player.getStandingsKey, args)).rejects.toThrow();
 
-  const key = (await entrant.query(player.getStandingsKey, args))!;
+  const grant = (await entrant.query(player.getStandingsKey, args))!;
+  const { key } = grant;
+  expect(grant.roundNumber).toBe(1);
   expect(
     await t.withIdentity(playerIdentity(2)).query(player.getStandingsKey, args),
-  ).toBe(key);
+  ).toEqual(grant);
   const open = (with_: string) =>
     entrant.query(player.getStandingsTable, { ...args, key: with_ });
   const table = await open(key);
@@ -335,7 +337,7 @@ test("only an entrant gets the key to a private table, and it stops working once
     reason: "Private",
   });
   expect(await open(key)).toBeNull();
-  const next = (await t
+  const { key: next } = (await t
     .withIdentity(playerIdentity(3))
     .query(player.getStandingsKey, args))!;
   expect(next).not.toBe(key);

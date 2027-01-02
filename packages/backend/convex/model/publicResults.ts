@@ -340,7 +340,10 @@ export async function standingsKey(
   const snapshot =
     latest?.round.standingsId &&
     (await ctx.db.get("standingsSnapshots", latest.round.standingsId));
-  return snapshot ? snapshot.readKey : null;
+  // The round lets a client tell a newer table from one a rewind went back to.
+  return latest && snapshot
+    ? { key: snapshot.readKey, roundNumber: latest.round.roundNumber }
+    : null;
 }
 
 export async function standingsForKey(
@@ -349,7 +352,8 @@ export async function standingsForKey(
   key: string,
 ) {
   const tournament = await ctx.db.get("tournaments", tournamentId);
-  if (!tournament || (await standingsKey(ctx, tournament)) !== key) return null;
+  if (!tournament || (await standingsKey(ctx, tournament))?.key !== key)
+    return null;
   return await publicStandings(ctx, tournament);
 }
 

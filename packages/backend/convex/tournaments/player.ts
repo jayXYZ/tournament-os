@@ -112,7 +112,10 @@ export const getMyMatchHistory = query({
 // share getPublicStandings. Null until a round is released.
 export const getStandingsKey = query({
   args: { tournamentId: v.id("tournaments") },
-  returns: v.union(v.null(), v.string()),
+  returns: v.union(
+    v.null(),
+    v.object({ key: v.string(), roundNumber: v.number() }),
+  ),
   handler: async (ctx, args) => {
     const { tournament } = await requireRegisteredPlayer(
       ctx,

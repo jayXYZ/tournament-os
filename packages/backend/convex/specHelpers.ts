@@ -51,10 +51,10 @@ export async function privateStandings(
   args: { tournamentId: Id<"tournaments"> },
 ) {
   const { getStandingsKey, getStandingsTable } = api.tournaments.player;
-  const key = await viewer.query(getStandingsKey, args);
-  return key === null
+  const grant = await viewer.query(getStandingsKey, args);
+  return grant === null
     ? null
-    : await viewer.query(getStandingsTable, { ...args, key });
+    : await viewer.query(getStandingsTable, { ...args, key: grant.key });
 }
 
 // A round's stored standings in rank order, each with the history the next

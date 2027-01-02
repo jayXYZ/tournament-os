@@ -5854,7 +5854,8 @@ Queries and bytes do not depend on load. The limits are 4,096 queries and
 16 MiB read. The "after" column was measured at `082a4f8e3`, before review
 fixes. Approval was measured after them, with `--late --review-standings` on
 both revisions. The same run put the late rewind at 1,150 queries and pairing
-a round at 120, against 70 on the base. The rest is the tally and seating
+a round at 120, against 70 on the base. The cut to 1,025 came from a
+separate script, also after the fixes. The rest is the tally and seating
 rows each round now keeps.
 
 | Transaction at 2,048 players      | Queries before | Queries after | MB read before | MB read after |
@@ -5869,6 +5870,8 @@ rows each round now keeps.
 | Rewind a held round 3             |          1,096 |         1,130 |            4.1 |           4.9 |
 | Cut to Top 8                      |          2,111 |         2,116 |            3.8 |           3.4 |
 | Rewind the cut                    |          2,119 |         2,125 |            3.3 |           3.0 |
+| Cut to 1,025, with 1,023 byes     |          2,117 |         2,165 |            3.8 |           3.6 |
+| Rewind that cut                   |   not measured |         2,171 |   not measured |           2.6 |
 
 The cut and its rewind still patch every registration they eliminate or
 restore, in one transaction. A separate script measured two paths the runner
@@ -5895,8 +5898,9 @@ limit simulating the same round, and later runs at 256 and 1,024 passed. Check
 event.
 
 `--automatic-third --delay-cleanup` at 2,048 held 4,096 standings rows, 32
-histories and 2 snapshots from two rewinds, and all of them were gone after
-the delay. Of its 1,024 concurrent concessions, 15 exhausted their retries and
+histories and 2 snapshots from two rewinds. `--late --delay-cleanup` held 4,095
+rows, 32 histories and 2 snapshots from one. All of them were gone after the
+delay. Of the first run's 1,024 concurrent concessions, 15 exhausted their retries and
 were recovered serially.
 
 Headless Chromium passed the public results at 512 players, where a round

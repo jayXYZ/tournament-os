@@ -158,7 +158,11 @@ export type StandingHistory = Doc<"standingsHistories">["players"][number];
 
 const HISTORY_CHUNK = 128;
 
-function historyChunks(ctx: QueryCtx, snapshotId: Id<"standingsSnapshots">) {
+// All of them: a snapshot never has more players than an event can hold.
+export function historyChunks(
+  ctx: QueryCtx,
+  snapshotId: Id<"standingsSnapshots">,
+) {
   return ctx.db
     .query("standingsHistories")
     .withIndex("by_snapshotId", (q) => q.eq("snapshotId", snapshotId))

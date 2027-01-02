@@ -95,17 +95,17 @@ export function useLatestStandings({
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
   );
-  const key = useQuery(
+  const grant = useQuery(
     api.tournaments.player.getStandingsKey,
     open ? "skip" : args,
   );
   const keyed = useQuery(
     api.tournaments.player.getStandingsTable,
-    args !== "skip" && key ? { ...args, key } : "skip",
+    args !== "skip" && grant ? { ...args, key: grant.key } : "skip",
   );
   // The key is null until a round is released. The table is null once its key
   // is out of date, so that is loading too, until the next key arrives.
-  const restricted = key === null ? null : (keyed ?? undefined);
+  const restricted = grant === null ? null : (keyed ?? undefined);
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
   // loading until its page reports that and the other query takes over.
@@ -118,10 +118,16 @@ export function useLatestStandings({
     [table, own],
   );
   // Every change to a restricted table brings a new key. Show the last table
-  // while the next one loads, but only to a viewer who still holds a key.
-  const holder = !open && args !== "skip" && key ? tournament._id : null;
+  // while the next one loads, but only to a viewer who still holds a key. A
+  // key to an earlier round means a rewind has withdrawn the one on screen.
+  const holder = !open && args !== "skip" && grant ? tournament._id : null;
   const held = useRef({ holder, marked });
-  if (marked !== undefined || holder === null || held.current.holder !== holder)
+  if (
+    marked !== undefined ||
+    holder === null ||
+    held.current.holder !== holder ||
+    (held.current.marked?.roundNumber ?? 0) > (grant?.roundNumber ?? 0)
+  )
     held.current = { holder, marked };
   return held.current.marked;
 }
