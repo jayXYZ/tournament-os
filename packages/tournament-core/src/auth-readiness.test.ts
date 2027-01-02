@@ -131,8 +131,7 @@ it("Load more reaches a name match beyond the first 150 events", () => {
   let nextPage: () => void;
   function Probe() {
     const page = useEventPages(api.tournaments.lifecycle.listPublic, {
-      now: 1,
-      view: "upcoming",
+      today: 1,
       q: "EVENT 151",
     });
     nextPage = page.loadMore;
@@ -181,6 +180,25 @@ describe("identity query hooks", () => {
       name: "tournaments/registrations:getMyRegistration",
       args: { tournamentId },
     });
+  });
+
+  it("useMyTournaments skips for null filters", () => {
+    mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+    mocks.usePaginatedQuery.mockReturnValue({
+      results: [],
+      status: "LoadingFirstPage",
+      loadMore: vi.fn(),
+    });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const root = createRoot(document.createElement("div"));
+    const Probe = () => useMyTournaments(null).status;
+    try {
+      act(() => root.render(createElement(Probe)));
+      expect(mocks.usePaginatedQuery.mock.calls.at(-1)?.[1]).toBe("skip");
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("useMyTournaments waits for auth and follows empty windows", () => {

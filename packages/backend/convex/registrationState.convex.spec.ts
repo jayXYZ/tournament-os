@@ -534,23 +534,25 @@ describe("an upcoming event with registration closed", () => {
 
   test("public lists keep the event and say when registration opens", async () => {
     const { t, event, set } = await setup();
-    const listed = async (view: "upcoming" | "open") =>
+    const listed = async () =>
       (
         await t.query(lifecycle.listPublic, {
-          now: NOW,
-          view,
+          today: NOW,
           paginationOpts: { cursor: null, numItems: 10 },
         })
       ).page;
     await set({ opensAt: OPENS });
-    expect(await listed("upcoming")).toMatchObject([
+    expect(await listed()).toMatchObject([
       {
         _id: event.tournamentId,
         registration: "closed",
         registrationOpensAt: OPENS,
       },
     ]);
-    expect(await listed("open")).toEqual([]);
+    await set("open");
+    const [row] = await listed();
+    expect(row).toMatchObject({ registration: "open" });
+    expect(row.registrationOpensAt).toBeUndefined();
   });
 });
 

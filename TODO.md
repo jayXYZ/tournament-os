@@ -1283,8 +1283,8 @@ Keep event discovery separate from what visitors can see on the event page.
       measured match-player reads and verified one rename through rewind
       (#126). Hosted capacity and simultaneous renames remain unverified.
 - [x] Page schedule, organizer history and player entries beyond previous
-      caps. Distinguish upcoming events from open registration, including
-      convention door sales (#62, M4).
+      caps (#62, M4). The home page lists public events from today on until
+      they start, and each row's button says whether a player can join.
 - [ ] F17 · Save venues for reuse across independent and convention events.
   - [ ] Store name, structured address, IANA time zone and optional
         normalized place or coordinates. Show venue and labeled local time

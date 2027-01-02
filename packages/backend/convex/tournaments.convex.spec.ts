@@ -117,7 +117,7 @@ test("listPublic returns future public tournaments in start date order", async (
 
   const { page: tournaments } = await t.query(
     api.tournaments.lifecycle.listPublic,
-    { now, view: "upcoming", paginationOpts },
+    { today: now, paginationOpts },
   );
 
   expect(tournaments.map((tournament) => tournament._id)).toEqual([
@@ -133,12 +133,12 @@ test("listPublic returns future public tournaments in start date order", async (
     "Test Org",
   ]);
 
-  // The cutoff is the client's clock, not the server's: once the client
-  // reports a time past "Earlier Public"'s start, that event drops out
+  // The cutoff is the client's day, not the server's: once the client reports
+  // one that begins after "Earlier Public"'s start, that event drops out
   // without any write to the table.
   const { page: laterOn } = await t.query(
     api.tournaments.lifecycle.listPublic,
-    { view: "upcoming", paginationOpts, now: now + 100_000 },
+    { paginationOpts, today: now + 100_000 },
   );
   expect(laterOn.map((tournament) => tournament.name)).toEqual([
     "Later Public",
@@ -1100,9 +1100,8 @@ test("unlisted registration events are direct-link accessible but absent from di
   expect(
     (
       await t.query(api.tournaments.lifecycle.listPublic, {
-        view: "upcoming",
+        today: Date.now(),
         paginationOpts,
-        now: Date.now(),
       })
     ).page.some((tournament) => tournament._id === tournamentId),
   ).toBe(false);

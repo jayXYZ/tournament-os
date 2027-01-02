@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { useEventPages, useMyTournaments } from '@paper-pairings/core'
-import { RefreshCw } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
-import { ToggleGroup } from 'radix-ui'
 import type { TournamentTableSearchParams } from '@/components/tournaments'
 import { AccountMenu } from '@/components/shared/account-menu'
 import { SiteShell } from '@/components/shared/site-shell'
@@ -13,39 +11,49 @@ import {
   eventFilters,
   publicItems,
 } from '@/components/tournaments'
-import { Button } from '@/components/ui/button'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useAppAuth } from '@/lib/use-app-auth'
 
 export function PlayerHome({
   scheduleSearch,
-  view,
-  onViewChange,
   onScheduleSearchChange,
 }: {
   // Only the public schedule's toolbar is addressable from the URL; the
   // registered list shares the page and keeps its own state.
-  view: 'upcoming' | 'open'
-  onViewChange: (view: 'upcoming' | 'open') => void
   scheduleSearch: TournamentTableSearchParams
   onScheduleSearchChange: (next: TournamentTableSearchParams) => void
 }) {
   const { user } = useAppAuth()
   const [mySearch, setMySearch] = useState<TournamentTableSearchParams>({})
   const mine = eventFilters(mySearch, 'registered')
-  const myTournaments = useMyTournaments({
-    ...mine.datesAndName,
-    formats: mine.formats,
-    lifecycles: mine.lifecycles,
-  })
-  const clock = useClientClock()
-  // Changing now resets every cursor, including sparse search progress.
-  // Refresh on a new search (including browser navigation) or by request.
+  // The schedule's buttons follow every entry, whatever the toolbar hides, so
+  // filters get a query of their own.
+  const entries = useMyTournaments()
+  const isFiltered =
+    mine.formats.length > 0 ||
+    mine.lifecycles.length > 0 ||
+    Object.values(mine.datesAndName).some((value) => value !== undefined)
+  const filtered = useMyTournaments(
+    isFiltered
+      ? {
+          ...mine.datesAndName,
+          formats: mine.formats,
+          lifecycles: mine.lifecycles,
+        }
+      : null,
+  )
+  const myTournaments = isFiltered ? filtered : entries
+  const registrations = new Map(
+    // A search can find an entry on a page the full list hasn't loaded.
+    [...entries.results, ...filtered.results].map(
+      ({ registration, tournament }) => [tournament._id, registration],
+    ),
+  )
+  const now = useClientClock()
+  // Changes only at midnight, so the pages already loaded stay put.
+  const today = new Date(now).setHours(0, 0, 0, 0)
   const { datesAndName, formats } = eventFilters(scheduleSearch, 'public')
-  const key = JSON.stringify([view, datesAndName, formats])
-  const [snapshot, setSnapshot] = useState({ key, now: clock })
-  if (snapshot.key !== key) setSnapshot({ key, now: clock })
-  const schedule = { ...datesAndName, now: snapshot.now, view }
+  const schedule = { ...datesAndName, today }
   const tournaments = useEventPages(api.tournaments.lifecycle.listPublic, {
     ...schedule,
     formats,
@@ -96,65 +104,28 @@ export function PlayerHome({
       ) : null}
 
       <section className="flex min-w-0 flex-col gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              Event schedule
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {view === 'upcoming'
-                ? 'Public events that haven’t started yet.'
-                : 'Registration or badge sales are open, including at the door.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup.Root
-              type="single"
-              value={view}
-              aria-label="Event schedule"
-              onValueChange={(value) => {
-                if (value === 'open' || value === 'upcoming')
-                  onViewChange(value)
-              }}
-              className="inline-flex rounded-lg bg-muted p-1"
-            >
-              {(['upcoming', 'open'] as const).map((option) => (
-                <ToggleGroup.Item
-                  key={option}
-                  value={option}
-                  className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:focus-ring data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-2"
-                >
-                  {option === 'upcoming' ? 'Upcoming' : 'Open now'}
-                </ToggleGroup.Item>
-              ))}
-            </ToggleGroup.Root>
-            {clock !== snapshot.now && (
-              <Button
-                variant="outline"
-                size="icon"
-                title={
-                  'Refresh results from ' +
-                  new Date(snapshot.now).toLocaleString()
-                }
-                onClick={() => setSnapshot({ key, now: clock })}
-              >
-                <RefreshCw />
-                <span className="sr-only">
-                  Refresh results from {new Date(snapshot.now).toLocaleString()}
-                </span>
-              </Button>
-            )}
-          </div>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Event schedule
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Public events from today on that haven’t started yet.
+          </p>
         </div>
         <TournamentTable
           variant="public"
-          publicView={view}
-          now={clock}
-          items={publicItems(tournaments.results, onDemand.results)}
+          now={now}
+          items={publicItems(tournaments.results, onDemand.results).map(
+            (item) => ({
+              ...item,
+              registration: registrations.get(item.tournament._id),
+            }),
+          )}
           conventions={conventions.results.map((convention) => ({
             key: convention._id,
             organizationName: convention.organizationName,
             registeredCount: convention.registeredCount,
+            sales: convention.sales,
             convention,
           }))}
           search={scheduleSearch}

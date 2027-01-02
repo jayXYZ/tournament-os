@@ -135,8 +135,7 @@ test("convention directory and badge roster expose only the fields for each audi
   expect(
     (
       await t.query(api.conventions.lifecycle.listPublic, {
-        now: START,
-        view: "upcoming",
+        today: START,
         paginationOpts,
       })
     ).page,
@@ -153,6 +152,7 @@ test("convention directory and badge roster expose only the fields for each audi
       isTestEvent: false,
       organizationName: "Test Org",
       registeredCount: 1,
+      sales: [{ closesAt: END }],
     },
   ]);
   expect(

@@ -502,7 +502,7 @@ test("a copy with unchanged hours keeps which repeated hour it opens in", async 
   await expect(copyAt("2027-11-07T01:45:00.000")).rejects.toThrow("repeated");
 });
 
-test("a waiting event stays in upcoming listings until its last start", async () => {
+test("a waiting event is listed through the day of its last start", async () => {
   const { t, owner, organizationId } = await setup();
   const dated = await owner.mutation(lifecycle.createTournamentWithPhases, {
     organizationId,
@@ -513,23 +513,16 @@ test("a waiting event stays in upcoming listings until its last start", async ()
     phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
   });
   await owner.mutation(lifecycle.publishTournament, { tournamentId: dated });
-  const { page } = await t.query(lifecycle.listPublic, {
-    view: "upcoming",
-    now: Date.now(),
-    paginationOpts: { numItems: 10, cursor: null },
-  });
-  expect(page.map((row) => row.name)).toEqual(["Dated", "Pod"]);
-  // Open now means within its hours.
-  const openAt = async (now: number) =>
+  const listed = async (day: number) =>
     (
       await t.query(lifecycle.listPublic, {
-        view: "open",
-        now,
+        today: day,
         paginationOpts: { numItems: 10, cursor: null },
       })
     ).page.map((row) => row.name);
-  expect(await openAt(Date.now())).toContain("Pod");
-  expect(await openAt(today.opensAt - 1)).not.toContain("Pod");
+  expect(await listed(today.opensAt)).toEqual(["Dated", "Pod"]);
+  expect(await listed(today.closesAt)).toEqual(["Pod"]);
+  expect(await listed(today.closesAt + 1)).toEqual([]);
 });
 
 test("the on-demand list holds only events still waiting, named for their series", async () => {
@@ -544,14 +537,13 @@ test("the on-demand list holds only events still waiting, named for their series
     phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
   });
   const list = async (
-    args: { view?: "open"; from?: number; to?: number; city?: string } = {},
-    now = Date.now(),
+    args: { from?: number; to?: number; city?: string } = {},
+    day = today.opensAt,
   ) =>
     (
       await t.query(lifecycle.listPublicOnDemand, {
-        view: "upcoming",
         ...args,
-        now,
+        today: day,
         paginationOpts: { numItems: 10, cursor: null },
       })
     ).page;
@@ -569,21 +561,15 @@ test("the on-demand list holds only events still waiting, named for their series
   ]);
 
   // Each viewer's day it touches finds it, and no other.
-  expect(await list({ to: today.opensAt })).toHaveLength(0);
   const early = today.opensAt - 1;
+  expect(await list({ to: early })).toHaveLength(0);
   expect(await list({ to: early }, early)).toHaveLength(0);
   expect(await list({ to: today.opensAt }, early)).toHaveLength(1);
   expect(await list({ from: today.closesAt })).toHaveLength(1);
   expect(await list({ from: today.closesAt + 1 })).toHaveLength(0);
   expect(await list({}, today.closesAt + 1)).toHaveLength(0);
   expect(await list({ city: "Boston" })).toHaveLength(0);
-  // Open now means today.
-  expect(await list({ view: "open" })).toHaveLength(1);
-  expect(await list({ view: "open" }, early)).toHaveLength(0);
-  // Even under a day of the viewer's that is over, if the event began in it.
-  const noon = today.opensAt + 12 * 3_600_000;
-  expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
-  // Nor is one that only invited players can enter.
+  // One that only invited players can enter is left out.
   const { seriesId: listed } = await read();
   await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
   await rawSeed(t, "make the open session invitation only", async (ctx) => {
@@ -594,8 +580,7 @@ test("the on-demand list holds only events still waiting, named for their series
       .first();
     await ctx.db.patch("tournaments", open!._id, { inviteOnly: true });
   });
-  expect(await list({ view: "open" })).toHaveLength(0);
-  expect(await list()).toMatchObject([{ inviteOnly: true }]);
+  expect(await list()).toHaveLength(0);
 });
 
 test("a player's day filter finds an on-demand event that ends after it", async () => {

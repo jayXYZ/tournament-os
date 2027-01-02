@@ -676,12 +676,13 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       conventionId,
       organizationName: "Test Org",
       registeredCount: 4,
+      queueBusy: false,
+      registrationRequiresApproval: false,
     };
     const read = async (viewer: Pick<Convex, "query">) => ({
       schedule: (
         await viewer.query(api.tournaments.lifecycle.listPublic, {
-          now: startDate,
-          view: "upcoming",
+          today: startDate,
           paginationOpts: { cursor: null, numItems: 10 },
         })
       ).page,

@@ -82,6 +82,10 @@ in the schedule URL, selecting Standard and entering mixed-case Los Angeles
 with extra spaces left one first-page match. **Load more events** found
 the child with Sunday 10:30 pm PST and Monday 1:30 am EST.
 
+The schedule has since stopped listing invite-only events. The runner now
+checks that the child is missing, then turns Invite Only off and waits for it to
+appear before searching.
+
 This covers local client routes and synthetic data. Hosted authentication,
 server rendering, real payments, delivery and deployment remain unverified.
 Leave [phones and printed posters](pilot-device-checks.md#organizer-confirmation-and-venue-time)

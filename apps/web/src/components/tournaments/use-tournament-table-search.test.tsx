@@ -3,10 +3,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import {
-  parsePublicScheduleSearch,
-  parseTournamentTableSearch,
-} from './tournament-table-search'
+import { parseTournamentTableSearch } from './tournament-table-search'
 import {
   SEARCH_URL_WRITE_DELAY_MS,
   useTournamentTableSearch,
@@ -152,10 +149,10 @@ test('typing waits for a pause and a chip change carries the text with it', () =
   expect(writes).toHaveLength(2)
 })
 
-test('switching to Open now keeps text typed during the debounce', () => {
-  deliverUrl(parsePublicScheduleSearch({}))
+test('a navigation that leaves the filters alone keeps text typed during the debounce', () => {
+  deliverUrl(parseTournamentTableSearch({}))
   change(setChip('tournament', 'Cup'))
-  deliverUrl(parsePublicScheduleSearch({ view: 'open' }))
+  deliverUrl(parseTournamentTableSearch({}))
   expect(filterValue('tournament')).toBe('Cup')
   act(() => {
     vi.advanceTimersByTime(SEARCH_URL_WRITE_DELAY_MS)
