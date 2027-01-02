@@ -11,8 +11,8 @@ import {
   PaymentPendingCard,
   PaymentReturnAuthGate,
   PaymentReturnOutcome,
-  paymentReturnSearch,
 } from '@/components/shared/payment-return'
+import { paymentReturnSearch } from '@/components/shared/payment-return-search'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { useMyBadgeOrder } from '@/hooks/use-my-order'
 

@@ -731,6 +731,11 @@ if (replay) {
   answers['tournaments/rounds:listRoundStandings'] = replay.rows
   answers['tournaments/rounds:previewStandings'] = null
 }
+// The large-field timing supplies its own matches and standings.
+Object.assign(
+  answers,
+  (window as Window & { fieldAnswers?: Record<string, unknown> }).fieldAnswers,
+)
 
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined

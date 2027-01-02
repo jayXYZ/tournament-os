@@ -1,9 +1,6 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
-import {
-  useAuthedQueryArgs,
-  useLivePlayerWrite,
-  usePlayerNamesForm,
-} from "@paper-pairings/core";
+import { useAuthedQueryArgs, usePlayerNamesForm } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import type { PlayerNames } from "@paper-pairings/shared/player-name";
 import { useQuery } from "convex/react";
 import { useState } from "react";

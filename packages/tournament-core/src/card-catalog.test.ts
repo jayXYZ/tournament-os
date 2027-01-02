@@ -6,7 +6,7 @@ import { expect, test, vi } from "vitest";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { gzipSync, strToU8 } from "fflate";
-import { useCardCatalog } from "./hooks";
+import { useCardCatalog } from "./card-catalog";
 
 const { client, metadata } = vi.hoisted(() => ({
   client: { query: vi.fn() },
