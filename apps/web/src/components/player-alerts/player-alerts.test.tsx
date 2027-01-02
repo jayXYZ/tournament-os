@@ -313,6 +313,9 @@ test('the pointer holds a toast when its neighbor leaves or focus moves on', () 
   show(other, match)
   expect(toasts()).toHaveLength(2)
   point('pointerover', null, 'Friday Modern')
+  // Both stay. One leaving would slide the other out from under the pointer.
+  settle(20_000)
+  expect(toasts()).toHaveLength(2)
   show(match)
   settle()
   settle(20_000)
@@ -479,6 +482,32 @@ test('a withdrawn toast leaves no working button or focus hold behind', () => {
   render(<AlertToast alert={alert} />)
   expect(toasts()).toHaveLength(1)
   settle(6000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('new text restarts the six seconds, and cannot revive a finished alert', () => {
+  const alert: PlayerAlert = {
+    id: 'pairing/1',
+    kind: 'pairing',
+    text: 'Round 1 · Table 7',
+    action: { label: 'View match', run: vi.fn() },
+  }
+  render(<AlertToast alert={alert} />)
+  settle(5000)
+  render(<AlertToast alert={{ ...alert, text: 'Round 1 · Table 8' }} />)
+  settle(5000)
+  expect(toasts()).toEqual(['Round 1 · Table 8 | '])
+  // The time is up, but Sonner has not had a frame to act on it.
+  act(() => vi.advanceTimersByTime(700))
+  act(() =>
+    root.render(
+      <>
+        <AlertToast alert={{ ...alert, text: 'Round 1 · Table 9' }} />
+        <Toaster />
+      </>,
+    ),
+  )
   settle()
   expect(toasts()).toEqual([])
 })

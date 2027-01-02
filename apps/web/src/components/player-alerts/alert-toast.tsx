@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ALERT_MS } from '@paper-pairings/core'
 import { toast } from 'sonner'
 
@@ -81,10 +81,19 @@ export function AlertToast({
   const shown = live && !alert.announceOnly ? alert : null
   const spoken = live && alert.announceOnly ? alert : null
 
-  // The alert in use, which must not leave.
+  // The alert in use, which must not leave. The pointer holds it from any
+  // toast, because one leaving would move the others out from under it.
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)
+  // Sonner also reports toasts that were withdrawn. Those have lost the key.
+  const close = useCallback((key: string) => {
+    if (toastKey.current !== key) return
+    toastKey.current = null
+    setFocusedId(null)
+    setHoveredId(null)
+    latest.current.onClose?.()
+  }, [])
   const id = shown?.id
   useEffect(() => {
     if (id === undefined) return
@@ -99,7 +108,11 @@ export function AlertToast({
     const focus = (target: EventTarget | null) =>
       setFocusedId(inToast(target) ? id : null)
     const hover = (target: EventTarget | null) =>
-      setHoveredId(inToast(target) ? id : null)
+      setHoveredId(
+        target instanceof Element && target.closest('[data-sonner-toast]')
+          ? id
+          : null,
+      )
     document.addEventListener('focusin', (e) => focus(e.target), { signal })
     document.addEventListener('focusout', (e) => focus(e.relatedTarget), {
       signal,
@@ -128,14 +141,6 @@ export function AlertToast({
     const key = toastKey.current
     // No alert, or the player has closed this one.
     if (!key) return
-    // Sonner also reports toasts that were withdrawn. Those have lost the key.
-    const close = () => {
-      if (toastKey.current !== key) return
-      toastKey.current = null
-      setFocusedId(null)
-      setHoveredId(null)
-      latest.current.onClose?.()
-    }
     toast(text, {
       id: key,
       testId: key,
@@ -149,25 +154,30 @@ export function AlertToast({
           // A withdrawn toast can still be pressed while it animates out.
           if (toastKey.current !== key) return
           const { action } = latest.current
-          close()
+          close(key)
           action?.run()
         },
       },
-      onDismiss: close,
+      onDismiss: () => close(key),
     })
-  }, [id, text, detail, label, persist])
+  }, [id, text, detail, label, persist, close])
 
   // Not Sonner's timer. That one ignores the keyboard, runs under the pointer
   // once a neighboring toast leaves, and stops for good after a press that
-  // never ends.
+  // never ends. New text gets its own six seconds.
   useEffect(() => {
     if (id === undefined || held) return
     const timer = setTimeout(() => {
-      // No key once the player has closed it.
-      if (toastKey.current) toast.dismiss(toastKey.current)
+      const key = toastKey.current
+      // The player has closed it.
+      if (!key) return
+      // Sonner takes a frame or two to dismiss. Closing first stops an update
+      // in between from bringing the toast back.
+      close(key)
+      toast.dismiss(key)
     }, ALERT_MS)
     return () => clearTimeout(timer)
-  }, [id, held])
+  }, [id, text, detail, held, close])
 
   const spokenId = spoken?.id
   useEffect(() => {
