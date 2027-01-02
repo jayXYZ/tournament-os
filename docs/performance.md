@@ -802,7 +802,7 @@ which CI does not. `pnpm perf:web` passed on both.
 The server sent the schedule's empty toolbar and table, which then waited for
 data in the browser anyway. [The table](../apps/web/src/components/tournaments/tournament-table.tsx)
 is now a skeleton until its first answer. The other seven pages did not change
-size. Total client JS and CSS grew by 1,540 raw bytes and 930 gzip bytes.
+size. Total client JS and CSS grew by 1,565 raw bytes and 877 gzip bytes.
 
 ## Maintaining the checks
 

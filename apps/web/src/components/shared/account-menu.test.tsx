@@ -232,6 +232,21 @@ test('organizations are read only once someone reaches for the menu, without mov
   expect(items()).toBe(held)
 })
 
+test.each([
+  // React hears a pointer enter as a pointerover from outside.
+  ['pointing at the avatar', 'pointerover', false],
+  ['focusing the avatar', 'focusin', false],
+  ['a press with no hover or focus first', 'pointerdown', true],
+])('%s starts the organization reads', async (_, type, opens) => {
+  await render(casey)
+  const avatar = host.querySelector('button')!
+  await act(() => {
+    avatar.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+  })
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listMine')
+  expect(document.querySelector('[role=menu]') !== null).toBe(opens)
+})
+
 test.each(['organizations:listMine', 'organizations:listSuspended'])(
   'a member found by %s gets the workspace link',
   async (query) => {

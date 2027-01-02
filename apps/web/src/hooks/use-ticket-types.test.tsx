@@ -74,9 +74,12 @@ test.each([
   },
 )
 
-test('no convention skips the read', () => {
+test('no convention skips the read and the clock', () => {
   query.mockReturnValue(undefined)
   act(() => root.render(<Managed id={null} />))
   expect(query).toHaveBeenCalledWith('skip')
   expect(latest).toBeUndefined()
+  const renders = query.mock.calls.length
+  act(() => void vi.advanceTimersByTime(3 * MINUTE))
+  expect(query).toHaveBeenCalledTimes(renders)
 })

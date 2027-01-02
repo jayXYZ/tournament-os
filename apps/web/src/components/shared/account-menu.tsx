@@ -97,7 +97,9 @@ function SignedInMenu({
 
   return (
     <>
-      <DropdownMenu>
+      {/* Reaching for the avatar starts the reads early. Opening starts them
+          too, since a click can arrive with no hover or focus before it. */}
+      <DropdownMenu onOpenChange={(open) => open && setWanted(true)}>
         <DropdownMenuTrigger asChild>
           <Button
             ref={trigger}
