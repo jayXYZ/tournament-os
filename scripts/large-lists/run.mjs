@@ -110,10 +110,6 @@ async function checkMatches(browser) {
   await expect.poll(() => skipsRows(list)).toBe(true);
   await expectContiguous(list);
   await expectUnclipped(page);
-  // Past the width where the result moves up beside the names.
-  await page.setViewportSize({ ...VIEWPORT, width: 660 });
-  await expectUnclipped(page);
-  await page.setViewportSize(VIEWPORT);
   const height = () => page.evaluate(() => document.body.scrollHeight);
   const before = await height();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
@@ -139,6 +135,10 @@ async function checkMatches(browser) {
   await expect(rows).toContainText("Player 1500");
   await page.getByRole("searchbox").fill("");
   await expect(rows).toHaveCount(SIZE / 2);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // Past the width where the result moves up beside the names.
+  await page.setViewportSize({ ...VIEWPORT, width: 660 });
+  await expectUnclipped(page);
   return page;
 }
 
