@@ -40,16 +40,42 @@ npm/npx/yarn/bun are denied in this repo; always use pnpm.
   public function adapters beside it. Seed backend `*.convex.spec.ts` tests
   through `specHelpers.ts`.
 
+## Pull request sizing
+
+Scope PRs before writing code, not after a branch is finished:
+
+- **One concern per PR.** Split unrelated fixes or subsystems into separate PRs.
+  If the PR summary needs a table of independent fixes, the scope is too wide.
+- **Limit workspace spread.** Keep `packages/backend`, `apps/web`, and
+  `apps/native` in separate PRs unless a schema or API change forces them to
+  land together.
+- **Split check.** If a branch crosses roughly 800 changed production lines or
+  20 production files, split it before calling council. If a single schema or
+  contract change forces a larger diff, state why and give reviewers a short map
+  separating high-risk files from mechanical caller and test updates.
+
 ## Before opening a pull request
 
 Orchestrators must complete a review with the `council` skill before opening
-any PR, even when the user doesn't explicitly request a review. Unless the
-user specifies otherwise, use **Opus, Astra, and Neon**, each with **high**
-reasoning effort. This lineup overrides the skill's three-provider rule.
+a PR, even when the user doesn't explicitly request one. Unless the user
+specifies otherwise, use **Opus, Astra, and Neon**, each with **high**
+reasoning effort. If a required reviewer is unavailable, report the blocker and keep the PR unopened.
 
-If a reviewer is unavailable, report the blocker and keep the PR unopened.
-After applying fixes, request a fresh review as the skill directs. Include
-each round's scores in the PR description.
+These rules override `council`'s default loop:
+
+- **Small-PR fast path.** Skip council for docs-only PRs and single-file config
+  or CI edits with no runtime logic. For isolated single-file production fixes
+  under 50 lines outside schema, auth, payments, and competitive rules, use one
+  high-effort reviewer from that lineup instead of three.
+- **Zero-blocker stop rule.** Stop once a round reports zero blocking findings,
+  meaning no bugs, regressions, security issues, or broken invariants. You may
+  apply minor nits afterward without running another round, and note those edits
+  in the PR description.
+- **Post-review conflict merges.** If merging `main` after council requires
+  nontrivial conflict resolution in production code, run a targeted review with
+  the council on the merge diff before merging.
+
+Include each round's scores in the PR description.
 
 ## Project status: pre-production
 
