@@ -233,6 +233,21 @@ test("a deadline passes again after the clock steps back", () => {
   expect(passed).toBe(true);
 });
 
+test("a reader that joins after the clock jumps ahead ticks on time", () => {
+  const minute = createElement(Probe, { key: 1 });
+  act(() => root.render([minute]));
+  vi.setSystemTime(T0 + MINUTE);
+  let second: number | undefined;
+  function Second() {
+    second = useClientClock(clock, { resolutionMs: 1000 });
+    return null;
+  }
+  act(() => root.render([minute, createElement(Second, { key: 2 })]));
+  expect(second).toBe(T0 + MINUTE);
+  advance(1001);
+  expect(second).toBe(T0 + MINUTE + 1000);
+});
+
 test("a deadline re-renders once, when it passes", () => {
   let passed: boolean | undefined;
   function Deadline() {

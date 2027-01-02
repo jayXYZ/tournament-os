@@ -33,32 +33,24 @@ export function createClock(host: ClockHost): Clock {
   };
   const subscribers = new Set<Subscriber>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let armedFor = Infinity;
   let stop: (() => void) | undefined;
 
+  // Measures the delay afresh each time, as the clock may have been corrected
+  // since the last one. A moment already past comes round at once.
   function arm() {
+    clearTimeout(timer);
     const due = host.isVisible()
       ? Math.min(...Array.from(subscribers, (subscriber) => subscriber.due))
       : Infinity;
-    if (timer !== undefined && due === armedFor) return;
-    disarm();
     if (due === Infinity) return;
-    armedFor = due;
     // A hair past the instant, in case the platform rounds the delay down.
     const delay = Math.min(due - Date.now() + 1, MAX_DELAY_MS);
     timer = setTimeout(refresh, delay);
   }
 
-  function disarm() {
-    clearTimeout(timer);
-    timer = undefined;
-  }
-
   // A clock correction can leave the timer early or move the time back, and a
-  // subscriber may have rendered since. So each one rereads the time. Always
-  // measure the delay again, because a suspended app's timer stood still.
+  // subscriber may have rendered since. So each one rereads the time.
   function refresh() {
-    disarm();
     const at = Date.now();
     for (const subscriber of [...subscribers]) {
       subscriber.due = subscriber.nextChange(at);

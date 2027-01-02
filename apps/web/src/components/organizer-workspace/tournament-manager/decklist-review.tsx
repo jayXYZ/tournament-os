@@ -233,7 +233,7 @@ export function DecklistReview({
           // Radix returns focus only to its own trigger. Let this scroll, as a
           // live update can have moved the row. If it has left the list, focus
           // goes to the page instead.
-          opener.focus()
+          if (document.activeElement === document.body) opener.focus()
           restoreDialogFocus(event)
         }}
       >
