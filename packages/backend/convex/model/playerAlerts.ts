@@ -104,11 +104,9 @@ async function alertEvent(
   };
   if (tournament.lifecycle === "upcoming") return { ...base, kind: "waiting" };
 
-  const { settings, effective } = await choices(ctx, user._id, tournament._id);
+  const { effective } = await choices(ctx, user._id, tournament._id);
   const alerts = {
     inApp: effective.inApp,
-    zone: settings.zone,
-    quiet: settings.quiet,
     clockStarted: false,
     reminder: false,
   };

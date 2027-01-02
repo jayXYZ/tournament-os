@@ -56,7 +56,6 @@ export const setAlert = mutation({
     ownerId: v.optional(ownerId),
     alert: notice,
     on: v.boolean(),
-    zone: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

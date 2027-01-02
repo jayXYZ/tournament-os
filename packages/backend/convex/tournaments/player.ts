@@ -52,7 +52,7 @@ export const getMyCurrentMatch = query({
       args.tournamentId,
     );
     const view = await currentMatchForPlayer(ctx, tournament, registration);
-    const { settings, effective, configured, limits } = await choices(
+    const { effective, configured, limits } = await choices(
       ctx,
       user._id,
       tournament._id,
@@ -69,8 +69,6 @@ export const getMyCurrentMatch = query({
       ...view,
       alerts: {
         inApp: effective.inApp,
-        zone: settings.zone,
-        quiet: settings.quiet,
         clockStarted: !!round?.clockStarted,
         reminder: !!match && reminderIsDue(tournament, match, registration._id),
       },

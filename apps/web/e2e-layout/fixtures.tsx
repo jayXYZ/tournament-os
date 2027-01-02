@@ -402,8 +402,6 @@ const answers: Record<string, unknown> = {
     settings: {
       enabled: false,
       detailed: false,
-      zone: 'America/New_York',
-      quiet: null,
       inApp: { tournament: true, pairing: true, round: false, reminder: false },
       push: { tournament: true, pairing: true, round: false, reminder: false },
     },

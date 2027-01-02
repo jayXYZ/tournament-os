@@ -1396,8 +1396,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
         the organizer's offset. Suppress them for paused clocks, empty tables,
         reported or adjudicated matches, cancellations and rewinds. Allow
         one reminder per player, match and channel across schedule changes.
-  - [x] Apply account preferences, event overrides, time zone and quiet hours
-        to optional notices. Keep live status and reporting available after opt-out.
+  - [x] Apply account preferences and event overrides to optional notices.
+        Keep live status and reporting available after opt-out.
 
 ## 8. Event-day outputs and client parity
 

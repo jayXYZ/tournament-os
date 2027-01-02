@@ -216,7 +216,7 @@ test("event notification edits survive a gap and refusal but end at loss of acce
   const all = { pairing: true, round: true, reminder: true, tournament: true };
   mocks.settings.mockReturnValue({
     configured: true,
-    settings: { zone: "UTC", enabled: true, inApp: all, push: all },
+    settings: { enabled: true, inApp: all, push: all },
   });
   show();
   const toggle = () =>
@@ -383,7 +383,7 @@ test("a failed device list leaves account preferences intact and distinguishes p
     };
     const settings = {
       configured: true,
-      settings: { zone: "UTC", enabled: true, inApp: all, push: all },
+      settings: { enabled: true, inApp: all, push: all },
     };
     const devices = vi.fn().mockImplementation(() => {
       throw new Error("private device diagnostic");

@@ -1,4 +1,4 @@
-import { choices, preferred, quietAt, retire, liveEnvironment } from "./push";
+import { choices, preferred, retire, liveEnvironment } from "./push";
 import { schedule } from "./reminders";
 import { resultsAudience } from "./publication";
 import type { Infer } from "convex/values";
@@ -144,16 +144,8 @@ async function enqueue(
       return;
   } else {
     if (registration.participationStatus !== "active") return;
-    const {
-      settings,
-      effective: { push },
-    } = await choices(ctx, userId, tournament._id);
-    if (
-      (!push[notice] && !(combined && push.tournament)) ||
-      quietAt(settings, event.occurredAt) ||
-      quietAt(settings, Date.now())
-    )
-      return;
+    const { push } = (await choices(ctx, userId, tournament._id)).effective;
+    if (!push[notice] && !(combined && push.tournament)) return;
   }
   const roundId = round._id;
   const existing = await ctx.db
@@ -322,15 +314,13 @@ export async function checkDeadline(
       continue;
     const user = (await ctx.db.get("participants", reg.participantId))?.userId;
     if (!user) continue;
-    const { effective, settings } = await choices(ctx, user, tournament._id);
+    const { effective } = await choices(ctx, user, tournament._id);
     if (
       !recipients.some((row) => row.registrationId === reg._id) &&
-      effective.inApp.reminder &&
-      !quietAt(settings, Date.now()) &&
-      !quietAt(settings, plan.due)
+      effective.inApp.reminder
     )
       recipients.push({ registrationId: reg._id, schedule: plan.key });
-    if (effective.push.reminder && !quietAt(settings, plan.due)) {
+    if (effective.push.reminder) {
       const ready = await enqueue(
         ctx,
         tournament,
@@ -668,12 +658,7 @@ async function check(
     settings,
     effective: { push },
   } = await choices(ctx, d.userId, d.ownerId);
-  if (
-    (!push[d.notice] && !(d.combined && push.tournament)) ||
-    quietAt(settings, Date.now()) ||
-    quietAt(settings, event.occurredAt)
-  )
-    return "preferences";
+  if (!push[d.notice] && !(d.combined && push.tournament)) return "preferences";
   let body = "Tournament started.";
   if (d.notice === "tournament" && view.kind === "pairings_pending")
     body += " Waiting for pairings.";

@@ -39,8 +39,6 @@ vi.mock('@paper-pairings/core', async (original) => ({
 const inApp = { tournament: true, pairing: true, round: true, reminder: true }
 const alerts = {
   inApp,
-  zone: 'UTC',
-  quiet: null as { from: string; to: string } | null,
   clockStarted: false,
   reminder: false,
 }
@@ -254,7 +252,7 @@ test('a result, a rewind and a muted category withdraw the toast', () => {
   }
 })
 
-test('muted categories and quiet hours show nothing', () => {
+test('muted categories show nothing', () => {
   const muted = {
     ...alerts,
     inApp: { ...inApp, tournament: false, pairing: false },
@@ -264,10 +262,6 @@ test('muted categories and quiet hours show nothing', () => {
   expect(toasts()).toEqual([])
   show({ ...match, alerts: { ...muted, clockStarted: true } })
   expect(toasts()).toHaveLength(1)
-  const quiet = { ...alerts, quiet: { from: '18:00', to: '08:00' } }
-  show({ ...held, alerts: quiet })
-  show({ ...match, alerts: quiet })
-  expect(toasts()).toEqual([])
 })
 
 test('a toast lasts six seconds, and longer under the pointer or focus', () => {

@@ -361,8 +361,6 @@ async function publication(ctx, open) {
       settings: {
         enabled,
         detailed: false,
-        zone: "UTC",
-        quiet: null,
         inApp: channels,
         push: channels,
       },

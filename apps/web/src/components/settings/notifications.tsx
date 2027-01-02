@@ -17,8 +17,7 @@ const alerts = [
 ] as const
 
 // The website shows alerts on any page while it is open. Push and its lock
-// screen preview belong to the phone. Quiet hours silence these alerts too but
-// are also set there, so here they are only mentioned.
+// screen preview belong to the phone.
 export function AccountNotifications() {
   return (
     <SettingsSection
@@ -74,18 +73,11 @@ function AlertSwitches({ ownerId }: { ownerId?: NotificationOwner }) {
                 ownerId,
                 alert,
                 on,
-                zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
               })
             }
           />
         )
       })}
-      {settings.quiet && (
-        <p className="text-sm text-muted-foreground">
-          Quiet hours from {settings.quiet.from} to {settings.quiet.to} (
-          {settings.zone}) silence these too. Change them in the mobile app.
-        </p>
-      )}
     </>
   )
 }

@@ -3,7 +3,7 @@ import { deliverySlots, pushBatchSize } from "./model/delivery";
 import { MAX_TOURNAMENT_PLAYERS } from "./model/registrations";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { defaults, quietAt } from "./model/push";
+import { defaults } from "./model/push";
 import { message, send, sendBatch, receipt } from "./model/pushProvider";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
@@ -336,24 +336,13 @@ test("held start, release and first timer are distinct and defaults narrow per e
   expect((await player.query(push.settings, args))?.limits).toBeUndefined();
 });
 
-test("quiet hours include both DST folds and skip the spring gap, with a fresh check at dispatch", async () => {
-  const quiet = {
-    ...settings,
-    zone: "America/New_York",
-    quiet: { from: "22:30", to: "02:30" },
-  };
-  for (const hour of ["05", "06"])
-    expect(quietAt(quiet, Date.parse(`2026-11-01T${hour}:30:00Z`))).toBe(true);
-  expect(quietAt(quiet, Date.parse("2026-03-08T07:00:00Z"))).toBe(false);
+test("push turned off after a worker claims the send stops it", async () => {
   const { player, t, optIn, start, claim } = await fixture();
-  await expect(
-    player.mutation(push.save, { settings: { ...settings, zone: "invalid" } }),
-  ).rejects.toThrow("IANA");
   await optIn();
   await start();
   const lease = await claim();
   await player.mutation(push.save, {
-    settings: { ...settings, quiet: { from: "14:59", to: "16:00" } },
+    settings: { ...settings, enabled: false },
   });
   expect(await t.mutation(jobs.begin, lease)).toBeNull();
 });
@@ -912,14 +901,8 @@ test("clock observation precedes first-time settings opt-in", async () => {
 
 test("one web alert changes alone, whatever the phone saved since", async () => {
   const { player, t, event } = await fixture();
-  const zone = "Europe/Paris";
   const account = async () => (await player.query(push.settings, {}))!.settings;
-  // A browser zone the server doesn't know cannot block the first save.
-  await player.mutation(push.setAlert, {
-    alert: "round",
-    on: true,
-    zone: "Etc/Unknown",
-  });
+  await player.mutation(push.setAlert, { alert: "round", on: true });
   expect(await account()).toEqual({
     ...defaults,
     inApp: { ...defaults.inApp, round: true },
@@ -927,11 +910,9 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   const phone = {
     ...settings,
     detailed: true,
-    zone: "America/New_York",
-    quiet: { from: "22:00", to: "08:00" },
   };
   await player.mutation(push.save, { settings: phone });
-  await player.mutation(push.setAlert, { alert: "pairing", on: false, zone });
+  await player.mutation(push.setAlert, { alert: "pairing", on: false });
   expect(await account()).toEqual({
     ...phone,
     inApp: { ...all, pairing: false },
@@ -941,7 +922,7 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   const limits = async () =>
     (await player.query(push.settings, { ownerId }))?.limits;
   const setAlert = (on: boolean) =>
-    player.mutation(push.setAlert, { ownerId, alert: "round", on, zone });
+    player.mutation(push.setAlert, { ownerId, alert: "round", on });
   await setAlert(false);
   expect(await limits()).toEqual({
     inApp: { ...all, round: false },
@@ -960,7 +941,7 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   await expect(
     t
       .withIdentity(playerIdentity(9))
-      .mutation(push.setAlert, { ownerId, alert: "round", on: false, zone }),
+      .mutation(push.setAlert, { ownerId, alert: "round", on: false }),
   ).rejects.toThrow();
 });
 

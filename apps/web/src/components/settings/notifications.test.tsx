@@ -29,8 +29,6 @@ const push = { tournament: true, pairing: false, round: true, reminder: false }
 const settings = {
   enabled: true,
   detailed: true,
-  zone: 'Europe/Paris',
-  quiet: { from: '22:00', to: '08:00' },
   inApp,
   push,
 }
@@ -58,8 +56,6 @@ const click = (index: number) =>
     return Promise.resolve()
   })
 
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-
 test('each account alert saves alone on click and keeps its focus', async () => {
   mocks.data.mockReturnValue({ configured: true, settings })
   const saves: Array<() => void> = []
@@ -68,15 +64,14 @@ test('each account alert saves alone on click and keeps its focus', async () => 
   )
   act(() => root.render(<AccountNotifications />))
   expect(states()).toEqual([true, true, false, false])
-  expect(document.body.textContent).toContain('from 22:00 to 08:00')
   switches()[2].focus()
   await click(2)
   // A second click waits for the first. Another switch does not.
   await click(2)
   await click(0)
   expect(mocks.write.mock.calls).toEqual([
-    ['push:setAlert', { alert: 'round', on: true, zone }],
-    ['push:setAlert', { alert: 'tournament', on: false, zone }],
+    ['push:setAlert', { alert: 'round', on: true }],
+    ['push:setAlert', { alert: 'tournament', on: false }],
   ])
   expect(states()).toEqual([false, true, true, false])
   expect(document.activeElement).toBe(switches()[2])
@@ -118,7 +113,6 @@ test('an event can only mute what the account allows', async () => {
     ownerId,
     alert: 'pairing',
     on: false,
-    zone,
   })
   const limits = { inApp: { ...inApp, tournament: false }, push }
   mocks.data.mockReturnValue({ configured: true, settings, limits })

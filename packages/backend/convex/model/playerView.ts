@@ -1,4 +1,4 @@
-import { categories, preferences } from "../pushValues";
+import { categories } from "../pushValues";
 import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -38,8 +38,6 @@ import {
 
 export const alertSettings = v.object({
   inApp: categories,
-  quiet: preferences.fields.quiet,
-  zone: v.string(),
   clockStarted: v.boolean(),
   reminder: v.boolean(),
 });
