@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({ organization: vi.fn(), pages: vi.fn() }))
 vi.mock('./organization-context', () => ({
   useOrganization: mocks.organization,
 }))
-vi.mock('@paper-pairings/core', () => ({ useEventPages: mocks.pages }))
+vi.mock('@paper-pairings/core', () => ({
+  createClock: vi.fn(),
+  useEventPages: mocks.pages,
+}))
 vi.mock('./create-convention-dialog', () => ({
   CreateConventionDialog: () => null,
 }))

@@ -4,7 +4,10 @@ import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventStart } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
+import type { FunctionReturnType } from "convex/server";
+import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import { useRouter } from "expo-router";
+import { memo, useCallback } from "react";
 import { ControlSymbol } from "@/components/control-symbol";
 import {
   ActivityIndicator,
@@ -30,27 +33,30 @@ import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
   usePublishTabTournament();
-  const { live, scope } = usePlayerConnection();
+  const { live, session, status } = usePlayerConnection();
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      {live ? (
-        <RetryBoundary key={scope}>
-          <HomeContent />
+      {!live && <ConnectionStatus />}
+      {/* Mount while the server is still confirming the session, so the list
+          loads alongside that check. It draws nothing until live. */}
+      {(live || (session !== null && status === "checking")) && (
+        <RetryBoundary key={session} hideFallback={!live}>
+          <HomeContent live={live} />
         </RetryBoundary>
-      ) : (
-        <ConnectionStatus />
       )}
     </SafeAreaView>
   );
 }
 
-function HomeContent() {
+function HomeContent({ live }: { live: boolean }) {
   // The shared viewer auth gate (see @paper-pairings/core auth-readiness.ts):
   // the list below reads authed queries, so it mounts only once Convex has
   // verified the viewer, and every other state gets its own screen.
   const tabInset = useTabScrollInset();
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
+
+  if (!live && viewer !== "ready") return null;
 
   if (viewer === "pending") {
     return (
@@ -141,6 +147,7 @@ function HomeContent() {
   );
   return (
     <RetryBoundary
+      hideFallback={!live}
       fallback={(retry) => (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -156,16 +163,76 @@ function HomeContent() {
         </ScrollView>
       )}
     >
-      {header}
-      <TournamentList openScanner={openScanner} />
+      {live && header}
+      <TournamentList live={live} openScanner={openScanner} />
     </RetryBoundary>
   );
 }
 
-function TournamentList({ openScanner }: { openScanner: () => void }) {
+type Registered = FunctionReturnType<
+  typeof api.tournaments.registrations.listMyTournaments
+>["page"][number];
+const registeredKey = (item: Registered) => item.tournament._id;
+
+const TournamentCard = memo(function TournamentCard({
+  item,
+  open,
+}: {
+  item: Registered;
+  open: (code: string) => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      onPress={() => open(item.tournament.publicCode)}
+    >
+      <Text style={styles.cardTitle}>{item.tournament.name}</Text>
+      <Text style={styles.cardOrg}>{formatEventStart(item.tournament)}</Text>
+      {item.tournament.venue && (
+        <Text style={styles.cardOrg}>{formatVenue(item.tournament.venue)}</Text>
+      )}
+      {item.organizationName ? (
+        <Text style={styles.cardOrg}>{item.organizationName}</Text>
+      ) : null}
+      {item.organizerReviewed ? null : (
+        <Text style={styles.cardOrg}>Unreviewed organizer</Text>
+      )}
+      <Badge tone="outline" style={styles.cardStatus}>
+        {item.suspended
+          ? "Suspended"
+          : item.tournament.lifecycle === "in_progress"
+            ? "In progress"
+            : "Upcoming"}
+      </Badge>
+    </Pressable>
+  );
+});
+
+function TournamentList({
+  live,
+  openScanner,
+}: {
+  live: boolean;
+  openScanner: () => void;
+}) {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const { results: tournaments, status, loadMore } = useMyTournaments();
+  const open = useCallback(
+    (code: string) =>
+      // Routes carry the public code, not the Convex id, so links
+      // are interchangeable with the web app's player pages.
+      router.push({ pathname: "/tournaments/[code]", params: { code } }),
+    [router],
+  );
+  const renderCard = useCallback(
+    ({ item }: { item: Registered }) => (
+      <TournamentCard item={item} open={open} />
+    ),
+    [open],
+  );
+  if (!live) return null;
   return status === "LoadingFirstPage" ? (
     <View style={styles.centered}>
       <ActivityIndicator
@@ -177,7 +244,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
     <FlatList
       contentInsetAdjustmentBehavior="automatic"
       data={tournaments}
-      keyExtractor={(item) => item.tournament._id}
+      keyExtractor={registeredKey}
       contentContainerStyle={[styles.list, { paddingBottom: 24 + tabInset }]}
       ListFooterComponent={
         status === "CanLoadMore" ? (
@@ -208,43 +275,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
           </Text>
         ) : undefined
       }
-      renderItem={({ item }) => (
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-          onPress={() =>
-            // Routes carry the public code, not the Convex id, so links
-            // are interchangeable with the web app's player pages.
-            router.push({
-              pathname: "/tournaments/[code]",
-              params: { code: item.tournament.publicCode },
-            })
-          }
-        >
-          <Text style={styles.cardTitle}>{item.tournament.name}</Text>
-          <Text style={styles.cardOrg}>
-            {formatEventStart(item.tournament)}
-          </Text>
-          {item.tournament.venue && (
-            <Text style={styles.cardOrg}>
-              {formatVenue(item.tournament.venue)}
-            </Text>
-          )}
-          {item.organizationName ? (
-            <Text style={styles.cardOrg}>{item.organizationName}</Text>
-          ) : null}
-          {item.organizerReviewed ? null : (
-            <Text style={styles.cardOrg}>Unreviewed organizer</Text>
-          )}
-          <Badge tone="outline" style={styles.cardStatus}>
-            {item.suspended
-              ? "Suspended"
-              : item.tournament.lifecycle === "in_progress"
-                ? "In progress"
-                : "Upcoming"}
-          </Badge>
-        </Pressable>
-      )}
+      renderItem={renderCard}
     />
   );
 }

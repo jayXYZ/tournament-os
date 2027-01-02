@@ -76,11 +76,10 @@ import {
   registrationNameStamp,
   organizerPlayerName,
   registrationWaitlistEffect,
-  hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
   admissionOpen,
-  registrationOpen,
+  takingEntries,
 } from "./registrations";
 import { requireOnDemandOpen } from "./onDemand";
 import {
@@ -339,9 +338,7 @@ export async function reinstateRefusals(
     : null;
   return await Promise.all(
     registrations.map(async ({ _id }, index) =>
-      draft &&
-      returning[index] &&
-      !(await draftSeatFor(ctx, draft.draftId, _id))
+      draft && returning[index] && !(await draftSeatFor(ctx, draft.draft, _id))
         ? draft.refusal
         : null,
     ),
@@ -432,7 +429,7 @@ export async function cancelEntry(
     updatedAt: now,
   });
   if (cancelEffect === "release") {
-    await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, -1);
     await requestPromotion(ctx, tournament);
   }
   await logAuditEvent(ctx, {
@@ -497,7 +494,7 @@ export async function restoreEntry(
   requireOnDemandOpen(tournament);
   await requireOwnEntries(ctx, tournament);
   await requireOnePlace(ctx, tournament, registration.participantId, "staff");
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (
     tournament.registrationFields &&
     filingVersion !== (registration.factVersion ?? 0)
@@ -558,7 +555,7 @@ export async function restoreEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -607,7 +604,7 @@ export async function approveEntry(
   requireOnDemandOpen(tournament);
   await requireOwnEntries(ctx, tournament);
   await requireOnePlace(ctx, tournament, registration.participantId, "staff");
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (approveEffect === "rejected") {
     // A pending approval never sends an intake object. Reversing rejection
     // must be deliberate even when both fields can be left blank.
@@ -643,7 +640,10 @@ export async function approveEntry(
     registration.entryStatus === "pending" && !registration.awaitingReview;
   if (awaitingPayment) {
     const order = await openOrderForRegistration(ctx, registration._id);
-    if (tournament.automaticWaitlist && !currentOffer(tournament, order, now))
+    if (
+      tournament.automaticWaitlist &&
+      !(await currentOffer(ctx, tournament, order, now))
+    )
       throw userError("This payment offer expired.");
     if (payable && order) return;
   }
@@ -694,7 +694,7 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -737,7 +737,7 @@ export async function rejectEntry(
     updatedAt: now,
   });
   if (rejectEffect === "remove") {
-    await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, -1);
     await requestPromotion(ctx, tournament);
   }
   await logAuditEvent(ctx, {
@@ -1051,7 +1051,7 @@ export async function registerEntry(
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
   if (
-    !registrationOpen(tournament) ||
+    !takingEntries(tournament) ||
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&
@@ -1072,7 +1072,7 @@ export async function registerEntry(
   if (
     currentOrder &&
     tournament.automaticWaitlist &&
-    !currentOffer(tournament, currentOrder, now)
+    !(await currentOffer(ctx, tournament, currentOrder, now))
   )
     throw userError("This payment offer expired.");
   // Without the automatic waitlist, direct paid entry uses the Checkout action
@@ -1104,7 +1104,8 @@ export async function registerEntry(
 
   // Approval never disappears at capacity. Only an organizer can place
   // an application on the automatic queue, authorizing later admission.
-  if (!tournament.automaticWaitlist) requireCapacityAvailable(tournament);
+  if (!tournament.automaticWaitlist)
+    await requireCapacityAvailable(ctx, tournament);
   const requiresApproval = tournament.registrationRequiresApproval;
   const waiting = !requiresApproval && (await queueBusy(ctx, tournament));
   await acceptPersonal(ctx, invitation, user._id);
@@ -1166,7 +1167,7 @@ export async function registerEntry(
     return registrationId;
   }
   if (!requiresApproval && !waiting) {
-    await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   }
   // The registrant is the player: labelled from the stamp the row was just
   // written with, without reading the row back.
@@ -1283,7 +1284,7 @@ async function requireEnrollmentOpen(
   }
   requireOnDemandOpen(tournament);
   await requireOwnEntries(ctx, tournament);
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (await queueMoving(ctx, tournament))
     throw userError("Players are waiting. Allow the queue to advance first.");
 }
@@ -1310,6 +1311,7 @@ export async function seatEnrolledEntry(
     tiebreakKey: string;
     answers?: RegistrationAnswers;
     by: "email" | "name";
+    deferSeatCount?: boolean;
     late?: {
       reason: string;
       missed: NonNullable<Doc<"tournamentRegistrations">["lateEntry"]>;
@@ -1366,7 +1368,8 @@ export async function seatEnrolledEntry(
       registrationId,
     });
   }
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  if (!args.deferSeatCount)
+    await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   const player =
     existing && !args.late
       ? auditPlayerRef(existing)
@@ -1428,6 +1431,7 @@ export async function canReenrollByEmail(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  hasRoom: boolean,
   queueBlocked: boolean,
 ) {
   if (
@@ -1435,7 +1439,7 @@ export async function canReenrollByEmail(
     !admissionOpen(tournament) ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
-    !hasCapacityAvailable(tournament)
+    !hasRoom
   )
     return false;
   const participant = await ctx.db.get(
@@ -1459,12 +1463,14 @@ export async function canReenrollByEmail(
 export function canRestoreEntry(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  // hasSeats in model/seats.ts.
+  hasRoom: boolean,
   queueBlocked: boolean,
 ) {
   return (
     !requiresEmailReview(tournament) &&
     !queueBlocked &&
-    hasCapacityAvailable(tournament) &&
+    hasRoom &&
     registrationReinstateEffect(tournament.lifecycle, registration) ===
       "restore"
   );
@@ -1506,12 +1512,15 @@ export async function enrollPlayerByEmail(
     answers,
     email: rawEmail,
     expectedRevision,
+    deferSeatCount,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     email: string;
     expectedRevision?: string;
+    // The CSV import counts all its seats once, after the last.
+    deferSeatCount?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const email = requireEnrollmentEmail(rawEmail);
@@ -1554,6 +1563,7 @@ export async function enrollPlayerByEmail(
     nameStamp: registrationNameStamp({ email }),
     tiebreakKey: String(participant._id),
     by: "email",
+    deferSeatCount,
   });
   if (emailKey)
     await ctx.db.insert("rosterEnrollmentEmails", {
@@ -1610,11 +1620,13 @@ export async function addGuest(
     actor,
     answers,
     displayName: rawDisplayName,
+    deferSeatCount,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     displayName: string;
+    deferSeatCount?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const displayName = requireEnrollmentName(rawDisplayName);
@@ -1632,6 +1644,7 @@ export async function addGuest(
     nameStamp: registrationNameStamp({ name: displayName }),
     tiebreakKey: String(participant._id),
     by: "name",
+    deferSeatCount,
   });
 }
 

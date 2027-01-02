@@ -236,8 +236,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
   await player.mutation(api.push.save, {
     settings: {
       ...defaults,
-      zone: "America/New_York",
-      quiet: { from: "22:00", to: "08:00" },
       inApp: all,
     },
   });
@@ -251,8 +249,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
   );
   expect((await observe()).alerts).toEqual({
     inApp: all,
-    zone: "America/New_York",
-    quiet: { from: "22:00", to: "08:00" },
     clockStarted: false,
     reminder: false,
   });
@@ -262,7 +258,7 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
     clockStarted: true,
     reminder: false,
   });
-  // The clock plus two minutes: 11:02 in New York, outside quiet hours.
+  // The clock plus two minutes.
   vi.setSystemTime(now + 180000);
   await t.mutation(internal.outbox.checkDeadline, { matchId: match._id });
   expect((await observe()).alerts).toMatchObject({ reminder: true });
@@ -270,7 +266,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
     ownerId: event.tournamentId,
     alert: "pairing",
     on: false,
-    zone: "UTC",
   });
   expect((await observe()).alerts?.inApp).toEqual({ ...all, pairing: false });
 });
@@ -317,4 +312,27 @@ test("every event the viewer is playing in is listed", async () => {
   const names = async () =>
     (await player.query(query, {})).map((event) => event.tournament.name);
   expect(await names()).toEqual(["Friday Modern", "Sunday Draft"]);
+});
+
+test("cancelled and dropped entries never crowd out the events being played", async () => {
+  const { t, player, registrationIds } = await fixture();
+  await rawSeed(t, "more finished entries than one read takes", async (ctx) => {
+    const { _id, _creationTime, ...entry } = (await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ))!;
+    for (let i = 0; i < 70; i++)
+      await ctx.db.insert("tournamentRegistrations", {
+        ...entry,
+        // Sooner than the one being played, so they would be read first.
+        tournamentStartDate: 1 + i,
+        ...(i % 2
+          ? { entryStatus: "cancelled" }
+          : { participationStatus: "dropped" }),
+      });
+  });
+  const found = await player.query(query, {});
+  expect(found.map((event) => event.myRegistrationId)).toEqual([
+    registrationIds[0],
+  ]);
 });

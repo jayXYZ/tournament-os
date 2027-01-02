@@ -7,12 +7,15 @@ import {
   rawSeed,
   seedOrganizer,
   specPublicCode,
+  patchTournament,
+  seedSeatsTaken,
 } from "./specHelpers";
 import { syncTicketWindow } from "./model/ticketTypes";
 import { createConvexTest } from "./specHelpers.runtime";
+import { setDetailsMarkdown } from "./model/eventDetails";
 
 const paginationOpts = { cursor: null, numItems: 25 };
-const upcoming = { now: 1, view: "upcoming", paginationOpts } as const;
+const upcoming = { today: 1, paginationOpts };
 async function fixture() {
   const t = createConvexTest();
   const { organizationId, userId } = await seedOrganizer(t);
@@ -22,9 +25,7 @@ async function fixture() {
     visibility: "public",
     isTestEvent: false,
     playerCapacity: 32,
-    confirmedRegistrationCount: 0,
     updatedAt: 1,
-    detailsMarkdown: "Long details",
   } as const;
   const tournament = {
     ...base,
@@ -87,7 +88,6 @@ test("the 101st public event is discoverable by date and format", async () => {
     await t.query(api.conventions.lifecycle.listPublic, dates),
   ]) {
     expect(result.page.map((row) => row.name)).toEqual(["Event 101"]);
-    expect(result.page[0]).not.toHaveProperty("detailsMarkdown");
     expect(result.page[0]).not.toHaveProperty("createdBy");
   }
   let cursor: string | null = null;
@@ -162,11 +162,11 @@ test("a running entry remains reachable behind more than 200 newer completions",
   expect(after.isDone).toBe(true);
 });
 
-test("open registration survives the start time, respecting publication, ticket windows and capacity", async () => {
+test("a schedule holds the day's events until they start, and conventions until they end", async () => {
   const { t, tournament, convention } = await fixture();
   await rawSeed(
     t,
-    "Exercise precise sale boundaries and every publication state at the same clock",
+    "Exercise every publication state, and sales the client judges by its clock",
     async (ctx) => {
       for (const [index, name] of [
         "Door",
@@ -195,7 +195,6 @@ test("open registration survives the start time, respecting publication, ticket 
             : name === "Cancelled"
               ? { lifecycle: "cancelled" as const }
               : name === "Ended" && { lifecycle: "completed" as const }),
-          confirmedRegistrationCount: name === "Full" ? 32 : 0,
         };
         const conventionId = await ctx.db.insert("conventions", {
           ...convention,
@@ -207,11 +206,18 @@ test("open registration survives the start time, respecting publication, ticket 
           priceCents: 0,
           sortOrder: 1,
           capacity: 1,
-          confirmedCount: name === "Sold out" ? 1 : 0,
           saleStartDate: name === "Future" ? 201 : 100,
           saleEndDate: name === "Expired" ? 199 : undefined,
           updatedAt: 1,
         });
+        if (name === "Full")
+          await seedSeatsTaken(
+            ctx,
+            { _id: conventionId, playerCapacity: 32 },
+            32,
+          );
+        if (name === "Sold out")
+          await seedSeatsTaken(ctx, { _id: ticketTypeId, capacity: 1 }, 1);
         await syncTicketWindow(ctx, conventionId, ticketTypeId);
         if (name === "Sold out" || name === "Expired") continue;
         await ctx.db.insert("tournaments", { ...tournament, ...event });
@@ -226,41 +232,112 @@ test("open registration survives the start time, respecting publication, ticket 
       }
     },
   );
-  const open = { ...upcoming, view: "open", now: 200 } as const;
-  const future = { ...upcoming, now: 200 };
-  expect(
-    (await t.query(api.conventions.lifecycle.listPublic, future)).page.map(
-      (row) => row.name,
-    ),
-  ).toEqual(["Future"]);
-  expect(
-    (await t.query(api.tournaments.lifecycle.listPublic, future)).page.map(
-      (row) => row.name,
-    ),
-  ).toEqual(["Future"]);
-  const tournaments = await t.query(api.tournaments.lifecycle.listPublic, open);
+  const names = async (today: number) =>
+    (
+      await t.query(api.tournaments.lifecycle.listPublic, {
+        ...upcoming,
+        today,
+      })
+    ).page.map((row) => row.name);
+  // A full event stays for its waitlist. Each leaves after its own day.
+  const tournaments = await t.query(api.tournaments.lifecycle.listPublic, {
+    ...upcoming,
+    today: 100,
+  });
   expect(tournaments.page.map((row) => row.name)).toEqual([
     "Door",
+    "Full",
     "Standalone",
     "Future",
   ]);
-  expect(tournaments.page[1].conventionId).toBeUndefined();
+  expect(tournaments.page[2].conventionId).toBeUndefined();
+  expect(await names(101)).toEqual(["Future"]);
   const parent = await t.query(api.conventions.lifecycle.getPublicConvention, {
     publicCode: specPublicCode(0),
   });
   expect(parent?.convention.name).toBe("Door");
   expect(parent?.convention).not.toHaveProperty("availableTicketWindows");
-  const conventions = await t.query(api.conventions.lifecycle.listPublic, open);
-  expect(conventions.page.map((row) => row.name)).toEqual(["Door"]);
-  expect(
+  const conventions = async (today: number, dates = {}) =>
     (
-      await t.query(api.conventions.lifecycle.listPublic, { ...open, now: 500 })
-    ).page.map((row) => row.name),
-  ).toEqual(["Door", "Future"]);
+      await t.query(api.conventions.lifecycle.listPublic, {
+        ...upcoming,
+        ...dates,
+        today,
+      })
+    ).page.map(({ name, sales }) => [name, sales]);
+  const all = [
+    ["Door", [{ opensAt: 100, closesAt: 500 }]],
+    ["Future", [{ opensAt: 201, closesAt: 500 }]],
+    ["Expired", [{ opensAt: 100, closesAt: 199 }]],
+    ["Sold out", []],
+    ["Full", [{ opensAt: 100, closesAt: 500 }]],
+  ];
+  expect(await conventions(500)).toEqual(all);
+  expect(await conventions(501)).toEqual([]);
+  // Dates describe the start, before today or after it.
+  expect(await conventions(200, { to: 299 })).toEqual(
+    all.filter(([name]) => name !== "Future"),
+  );
+  expect(await conventions(200, { from: 200 })).toEqual([all[1]]);
+});
+
+test("a schedule leaves out invite-only events and says how a new entry would join", async () => {
+  const { t, tournament, convention } = await fixture();
+  await rawSeed(t, "Waitlists with seats confirmed or offered", async (ctx) => {
+    for (const [index, { taken, openOffers, ...event }] of [
+      { name: "Open", automaticWaitlist: true, openOffers: 1 },
+      { name: "Offered", automaticWaitlist: true, openOffers: 2 },
+      { name: "No waitlist", taken: 32 },
+      { name: "Invited", inviteOnly: true },
+      // Closed registration doesn't take an event off the list.
+      {
+        name: "Closed",
+        registration: "closed" as const,
+        registrationOpensAt: 90,
+      },
+    ].entries()) {
+      const id = await ctx.db.insert("tournaments", {
+        ...tournament,
+        ...event,
+        publicCode: specPublicCode(index),
+        startDate: 100 + index,
+      });
+      await patchTournament(ctx, id, {
+        confirmedRegistrationCount: taken ?? 30,
+        openOffers,
+      });
+    }
+    await ctx.db.insert("conventions", {
+      ...convention,
+      name: "By approval",
+      publicCode: specPublicCode(100),
+      startDate: 100,
+      registrationRequiresApproval: true,
+    });
+  });
+  const conventions = await t.query(
+    api.conventions.lifecycle.listPublic,
+    upcoming,
+  );
+  expect(conventions.page).toMatchObject([
+    { name: "By approval", registrationRequiresApproval: true },
+  ]);
+  const { page } = await t.query(
+    api.tournaments.lifecycle.listPublic,
+    upcoming,
+  );
   expect(
-    (await t.query(api.conventions.lifecycle.listPublic, { ...open, now: 501 }))
-      .page,
-  ).toEqual([]);
+    page.map((row) => [row.name, row.automaticWaitlist, row.queueBusy]),
+  ).toEqual([
+    ["Open", true, false],
+    ["Offered", true, true],
+    ["No waitlist", undefined, false],
+    ["Closed", undefined, false],
+  ]);
+  expect(page[3]).toMatchObject({
+    registration: "closed",
+    registrationOpensAt: 90,
+  });
 });
 
 test("convention history pages past 200, with membership and lifecycle enforced", async () => {
@@ -396,7 +473,6 @@ test("a full page of open conventions fits the transaction budget even with larg
           lifecycle: "registration",
           isTestEvent: false,
           playerCapacity: 100,
-          confirmedRegistrationCount: 0,
           updatedAt: 1,
           name: "Con " + i,
           startDate: 1,
@@ -413,7 +489,6 @@ test("a full page of open conventions fits the transaction budget even with larg
             sortOrder: j,
             priceCents: 0,
             description: "x".repeat(12 * 1024),
-            confirmedCount: 0,
             updatedAt: 1,
           });
           availableTicketWindows.push({ ticketTypeId });
@@ -425,8 +500,7 @@ test("a full page of open conventions fits the transaction budget even with larg
     );
   }
   const result = await t.query(api.conventions.lifecycle.listPublic, {
-    view: "open",
-    now: 200,
+    today: 200,
     paginationOpts: { cursor: null, numItems: 25 },
   });
   expect(result.page).toHaveLength(25);
@@ -450,7 +524,6 @@ test("player date searches follow a reschedule before the last batch of registra
           registration: "open",
           isTestEvent: false,
           playerCapacity: 1024,
-          confirmedRegistrationCount: 0,
           updatedAt: 1,
           name: "Rescheduled event",
           startDate: 1,
@@ -501,7 +574,7 @@ test("player date searches follow a reschedule before the last batch of registra
   }
 });
 
-test("open conventions follow ticket creation, edits, sellout, release and deletion", async () => {
+test("listed badge sales follow ticket creation, edits, sellout, release and deletion", async () => {
   const { t, organizer, organizationId } = await fixture();
   const now = Date.now();
   const conventionId = await organizer.mutation(
@@ -517,26 +590,25 @@ test("open conventions follow ticket creation, edits, sellout, release and delet
   await organizer.mutation(api.conventions.lifecycle.publishConvention, {
     conventionId,
   });
-  const open = async () =>
+  const sales = async () =>
     (
       await t.query(api.conventions.lifecycle.listPublic, {
-        view: "open",
-        now,
+        today: now,
         paginationOpts,
       })
-    ).page.map((row) => row._id);
+    ).page.flatMap((row) => row.sales.map(({ opensAt }) => opensAt));
   const [pass] = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now },
+    { conventionId },
   );
-  expect(await open()).toEqual([conventionId]);
+  expect(await sales()).toEqual([undefined]);
   await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {
     ticketTypeId: pass._id,
     name: "Later",
     priceCents: 0,
     saleStartDate: now + 30000,
   });
-  expect(await open()).toEqual([]);
+  expect(await sales()).toEqual([now + 30000]);
   const create = () =>
     organizer.mutation(api.conventions.ticketTypes.createTicketType, {
       conventionId,
@@ -545,21 +617,21 @@ test("open conventions follow ticket creation, edits, sellout, release and delet
       capacity: 1,
     });
   const ticketTypeId = await create();
-  expect(await open()).toEqual([conventionId]);
+  expect(await sales()).toEqual([now + 30000, undefined]);
   await organizer.mutation(api.conventions.ticketTypes.deleteTicketType, {
     ticketTypeId,
   });
-  expect(await open()).toEqual([]);
+  expect(await sales()).toEqual([now + 30000]);
   const replacement = await create();
   await organizer.mutation(
     api.conventions.registrations.registerSelfForConvention,
     { conventionId, ticketTypeId: replacement },
   );
-  expect(await open()).toEqual([]);
+  expect(await sales()).toEqual([now + 30000]);
   await organizer.mutation(api.conventions.registrations.cancelMyBadge, {
     conventionId,
   });
-  expect(await open()).toEqual([conventionId]);
+  expect(await sales()).toEqual([now + 30000, undefined]);
 });
 
 test("a full page of public children fits the read budget with maximum-size parents", async () => {
@@ -573,11 +645,9 @@ test("a full page of public children fits the read budget with maximum-size pare
     visibility: "public",
     isTestEvent: false,
     playerCapacity: 32,
-    confirmedRegistrationCount: 0,
     updatedAt: 1,
     name,
     startDate: 1,
-    detailsMarkdown,
   } as const;
   for (let i = 0; i < 25; i++) {
     await rawSeed(t, "One maximum-size parent per tournament", async (ctx) => {
@@ -591,7 +661,7 @@ test("a full page of public children fits the read budget with maximum-size pare
         availableTicketWindows: [],
         badgeRequiredForChildEvents: false,
       });
-      await ctx.db.insert("tournaments", {
+      const tournamentId = await ctx.db.insert("tournaments", {
         ...base,
         lifecycle: "upcoming",
         registration: "open",
@@ -605,11 +675,12 @@ test("a full page of public children fits the read budget with maximum-size pare
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
       });
+      for (const id of [conventionId, tournamentId])
+        await setDetailsMarkdown(ctx, id, detailsMarkdown);
     });
   }
   const result = await t.query(api.tournaments.lifecycle.listPublic, {
-    view: "upcoming",
-    now: 1,
+    today: 1,
     paginationOpts: { cursor: null, numItems: 25 },
   });
   expect(result.page).toHaveLength(25);
@@ -676,8 +747,10 @@ test("event and organization create and edit paths bound discovery names", async
 
 test("impossible date ranges and overlong name searches terminate without walking pages", async () => {
   const { t } = await fixture();
+  expect(
+    await t.query(api.tournaments.lifecycle.listPublic, { ...upcoming, to: 0 }),
+  ).toEqual({ page: [], continueCursor: "", isDone: true });
   for (const args of [
-    { ...upcoming, to: 0 },
     { ...upcoming, from: 20, to: 10 },
     { ...upcoming, q: "x".repeat(401) },
   ]) {
@@ -937,12 +1010,12 @@ test("city searches include active door sales and respect organization lifecycle
       conventionId: id,
     });
   const query = { city: "NEW york", from: 100, to: 110, paginationOpts };
-  const open = { ...query, view: "open", now: 200 } as const;
+  const open = { ...query, today: 200 };
   expect(
     (await t.query(conventions.listPublic, open)).page.map((row) => row._id),
   ).toEqual([conventionId]);
   expect(
-    (await t.query(conventions.listPublic, { ...open, now: 301 })).page,
+    (await t.query(conventions.listPublic, { ...open, today: 301 })).page,
   ).toEqual([]);
   expect(
     (

@@ -32,13 +32,15 @@ export const getPublicMatches = query({
     inviteCode: v.optional(v.string()),
     // Omitted for the default (latest released) round.
     roundId: v.optional(v.id("tournamentRounds")),
+    // Omitted for the whole round (tournamentMatches.slice).
+    slice: v.optional(v.number()),
   },
   returns: v.union(v.null(), publicMatchesValidator),
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
     if (!access?.publication.pairings) return null;
     const { tournament } = access;
-    return await publicRoundMatches(ctx, tournament, args.roundId);
+    return await publicRoundMatches(ctx, tournament, args.roundId, args.slice);
   },
 });
 

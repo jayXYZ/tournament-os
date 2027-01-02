@@ -1,3 +1,6 @@
+// Decklist cards and player writes have their own entry points,
+// @paper-pairings/core/card-catalog and /player-writes. They carry gzip,
+// hashing, IndexedDB and HTTP client code that few pages need.
 export {
   useNotificationSettings,
   type NotificationOwner,
@@ -8,19 +11,17 @@ export {
   usePairingAlert,
   useMatchDuringReconnect,
 } from "./pairing-alert";
-export { createPreviewCache } from "./card-preview";
 export {
-  useLiveEntryCheckout,
-  useLivePlayerWrite,
-  useDropSelf,
-  useReportResult,
-  useSubmitMyDecklist,
-} from "./player-writes";
+  isEnded,
+  standingsAreFinal,
+  useKeptResult,
+  useSettledQuery,
+} from "./use-settled-query";
+export { useMyAlerts } from "./my-alerts";
 export {
   useCancelMyRegistration,
   useFeePreview,
   useLatestStandings,
-  useMyAlerts,
   useMyBadge,
   useMyBadgeOrder,
   useMyBadgeRefundFlag,
@@ -28,7 +29,6 @@ export {
   useMyDecklist,
   useMyDecklistStatus,
   usePreviousDecklists,
-  useCardCatalog,
   useCatalogClock,
   useDeckClock,
   useStaffDecklist,
@@ -70,8 +70,11 @@ export {
   CLIENT_CLOCK_RESOLUTION_MS,
   roundedClock,
   useClientClock,
+  useHasPassed,
 } from "./client-clock";
-export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
+export type { ClientClockOptions } from "./client-clock";
+export { createClock } from "./clock";
+export type { Clock, ClockHost } from "./clock";
 export {
   decklistSharingLabel,
   scheduleWarningText,
@@ -133,7 +136,6 @@ export {
   type PlayerNamesForm,
 } from "./player-names";
 export { useRoundTimer } from "./use-round-timer";
-export { useStableQuery } from "./use-stable-query";
 export type {
   LatestStandings,
   MyAlertEvent,

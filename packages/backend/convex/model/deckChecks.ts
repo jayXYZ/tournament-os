@@ -95,7 +95,7 @@ export async function checkDeckPairing(
   return entries;
 }
 
-// Only read the bucket for the declared card. An unavailable catalog or an
+// Only read the declared card. An unavailable catalog or an
 // unrecognized name must never hide the declaration or the other seat.
 async function companionInfo(ctx: QueryCtx, name: string) {
   const catalog = await catalogFor(ctx, [], name);

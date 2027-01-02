@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { capture } from "./outbox";
-import { deliverySlots, retryAt } from "./model/delivery";
+import { deliverySlots, leaseMs, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
 import { participationCounts } from "./model/participation";
 import {
@@ -11,8 +11,10 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
 const { rounds, timer } = api.tournaments;
 const jobs = internal.outbox;
@@ -105,7 +107,7 @@ test("publication is the only pairing consumer, five minutes before the first cl
   ).rejects.toThrow("not been published");
   await organizer.mutation(rounds.publishPairings, { roundId });
   await organizer.mutation(rounds.publishPairings, { roundId });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await deliveries()).toHaveLength(3);
   for (const d of await deliveries())
     expect(d).toMatchObject({
@@ -127,7 +129,7 @@ test("publication is the only pairing consumer, five minutes before the first cl
     durationMs: 50 * 60_000,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
   ).toMatchObject({ startedAt: now, endsAt: now + 50 * 60_000 });
   expect(
     (await t.query(jobs.diagnostics, { now: now + 60_000 })).oldestPageAgeMs,
@@ -235,7 +237,7 @@ test("interrupted pages resume with the original audience and no double claim", 
   await t.mutation(jobs.sweep, {});
   await Promise.all([t.mutation(jobs.pump, {}), t.mutation(jobs.pump, {})]);
   expect(await attempts()).toHaveLength((await deliveries()).length);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect((await deliveries()).map((d) => d.registrationId).sort()).toEqual(
     registrationIds.slice(0, 35).sort(),
   );
@@ -262,7 +264,7 @@ test("concurrent pumps respect the push limit and refill released slots", async 
   expect((await deliveries()).filter((d) => d.state === "ready")).toHaveLength(
     2,
   );
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await attempts()).toHaveLength(count);
   expect(
     (await deliveries()).filter((d) => d.state === "accepted"),
@@ -339,7 +341,7 @@ test("a rewound round cannot send its retry to the replacement table", async () 
   await t.run((ctx) =>
     ctx.db.patch("tournamentMatches", match!._id, { tableNumber: 12 }),
   );
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await deliveries()).toMatchObject([
     { roundId, state: "suppressed", suppression: "assignment" },
     { roundId: replacement, state: "accepted" },
@@ -378,7 +380,7 @@ test("the shared result revision retires both seats, corrections keep their actu
     playerTwoGameWins: 1,
     note: "private correction",
   });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect((await deliveries()).map((d) => d.suppression)).toEqual([
     "finished",
     "finished",
@@ -440,7 +442,7 @@ test("the temporary retry budget honors provider delays and stops at expiry", as
   await configure(0, "temporary", 20_000);
   await configure(1, "temporary", 75_000);
   await start();
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   const log = await attempts();
   expect(log).toHaveLength(3);
   const retry = log.find((a) => a.retryAt !== undefined)!;
@@ -500,7 +502,7 @@ test("a definite refusal can be retried under live gates and cleanup fences late
   await organizer.mutation(api.tournaments.lifecycle.deleteTournament, {
     tournamentId,
   });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   await t.action(jobs.dispatch, lease);
   for (const read of [events, deliveries, pages, attempts])
     expect(await read()).toEqual([]);
@@ -518,7 +520,7 @@ test("capture records one adjusted deadline, never a reminder after a report or 
   } = await fixture(4);
   await configure(0);
   const roundId = await start();
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   const matches = await organizer.query(rounds.listRoundPairings, { roundId });
   const matchId = matches[0].match._id;
   const other = matches[1];
@@ -557,7 +559,7 @@ test("capture records one adjusted deadline, never a reminder after a report or 
     false,
   );
   vi.setSystemTime(deadline);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   await t.mutation(jobs.checkDeadline, { matchId });
   const due = (await events()).filter((e) => e.fact.kind === "reminder_due");
   expect(due).toMatchObject([{ fact: { matchId, deadline } }]);
@@ -600,7 +602,7 @@ test("a guest who claims after release receives no backlog, even before fan-out 
     enabled: true,
     response: "accepted",
   });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await deliveries()).toMatchObject([
     { registrationId: registrationIds[0], state: "accepted" },
   ]);
@@ -662,7 +664,7 @@ test.each([true, false])(
     if (!beforeFanOut)
       await t.mutation(jobs.fanOut, { id: (await pages())[0]._id });
     await organizerReinstate(organizer, registrationId);
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await drainDeliveries(t);
     if (beforeFanOut) expect(await deliveries()).toEqual([]);
     else
       expect(await deliveries()).toMatchObject([
@@ -713,7 +715,7 @@ test("a capacity cut and rewind fit the transaction budget with one fact per cha
       });
       await ctx.db.insert("roundStandings", { ...standing, rank, playerId });
     }
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       playerCapacity: 2048,
       confirmedRegistrationCount: 2048,
     });
@@ -744,9 +746,169 @@ test("the recovery sweep never leases expired work again", async () => {
   await claim();
   vi.setSystemTime((await deliveries())[0].expiresAt);
   await t.mutation(jobs.sweep, {});
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await deliveries()).toMatchObject([
     { state: "suppressed", suppression: "expired", attempt: 1 },
   ]);
   expect(await attempts()).toMatchObject([{ outcome: "abandoned" }]);
+});
+
+const loseWorker = (t: ReturnType<typeof createConvexTest>) =>
+  t.run(async (ctx) => {
+    const queued = await ctx.db.system.query("_scheduled_functions").take(20);
+    for (const row of queued)
+      if (row.name.endsWith("dispatchPush"))
+        await ctx.scheduler.cancel(row._id);
+  });
+
+test("a lost worker's alert goes out again without waiting for the sweep", async () => {
+  const { t, configure, start, claim, deliveries, attempts } = await fixture();
+  await configure(0);
+  await start();
+  const leasedAt = Date.now();
+  await claim();
+  await loseWorker(t);
+  await drainDeliveries(t);
+  expect(await attempts()).toMatchObject([
+    { outcome: "abandoned" },
+    { outcome: "accepted" },
+  ]);
+  const [delivery] = await deliveries();
+  expect(delivery).toMatchObject({ state: "accepted", attempt: 2 });
+  // As soon as the lease ends, to beat the alert's one-minute life.
+  const resent = (await attempts())[1].startedAt - leasedAt;
+  expect(resent).toBeGreaterThanOrEqual(leaseMs);
+  expect(resent).toBeLessThan(leaseMs + 1000);
+});
+
+test("a worker lost after its handoff frees its slot without the sweep", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
+  await start();
+  const leasedAt = Date.now();
+  const lease = await claim();
+  await loseWorker(t);
+  vi.advanceTimersByTime(leaseMs - 1000);
+  await t.mutation(jobs.begin, lease);
+  // The handoff renewed the lease, so it outlives its first end.
+  vi.advanceTimersByTime(leaseMs - 1000);
+  await t.finishInProgressScheduledFunctions();
+  expect(await deliveries()).toMatchObject([{ state: "sending" }]);
+  await drainDeliveries(t);
+  expect(await deliveries()).toMatchObject([{ state: "parked", attempt: 1 }]);
+  expect(Date.now() - leasedAt).toBeLessThan(2 * leaseMs + 1000);
+});
+
+const watches = (t: ReturnType<typeof createConvexTest>) =>
+  t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+      ({ name, state }) =>
+        name.endsWith("outbox:watch") && state.kind === "pending",
+    ),
+  );
+
+test("one watch covers every lease in a release, and ends with them", async () => {
+  const { t, configure, start, pages, deliveries } = await fixture(40);
+  for (let i = 0; i < 40; i++) await configure(i);
+  await start();
+  const [{ _id }] = await pages();
+  for (const leased of [32, 40]) {
+    await t.mutation(jobs.fanOut, { id: _id });
+    await t.mutation(jobs.pump, { channel: "push" });
+    const rows = await deliveries();
+    expect(rows.filter((d) => d.state === "leased")).toHaveLength(leased);
+    // A large release runs hundreds of pumps, which must not add one each.
+    expect(await watches(t)).toHaveLength(1);
+  }
+  await drainDeliveries(t);
+  for (const d of await deliveries()) expect(d.state).toBe("accepted");
+  expect(await watches(t)).toEqual([]);
+  const recorded = t.run((ctx) => ctx.db.query("deliveryWatches").collect());
+  expect(await recorded).toEqual([]);
+});
+
+test("a channel that empties and fills again keeps its one watch", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
+  await start();
+  const lease = await claim();
+  await loseWorker(t);
+  await t.mutation(jobs.begin, lease);
+  await t.mutation(jobs.finish, { ...lease, response: "accepted" });
+  const [first] = await watches(t);
+
+  vi.advanceTimersByTime(10_000);
+  await t.finishInProgressScheduledFunctions();
+  await t.run((ctx) =>
+    ctx.db.patch("deliveries", lease.id, { state: "ready", dueAt: Date.now() }),
+  );
+  await t.mutation(jobs.pump, { channel: "push" });
+  await loseWorker(t);
+  expect(await watches(t)).toEqual([first]);
+
+  // It finds the new lease, and comes back just as that one ends.
+  vi.advanceTimersByTime(first.scheduledTime - Date.now());
+  await t.finishInProgressScheduledFunctions();
+  const [held] = await deliveries();
+  expect(held).toMatchObject({ state: "leased", attempt: 2 });
+  expect(await watches(t)).toMatchObject([{ scheduledTime: held.dueAt }]);
+  vi.advanceTimersByTime(held.dueAt! - Date.now());
+  await t.finishInProgressScheduledFunctions();
+  expect((await deliveries())[0].attempt).toBe(3);
+  expect(await watches(t)).toHaveLength(1);
+});
+
+test("a pump that reclaims a lease before its watch leaves one watch", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
+  await start();
+  await claim();
+  await loseWorker(t);
+  const [old] = await watches(t);
+  vi.setSystemTime(old.scheduledTime);
+  await t.mutation(jobs.pump, { channel: "push" });
+  await loseWorker(t);
+  const [held] = await deliveries();
+  expect(held).toMatchObject({ state: "leased", attempt: 2 });
+  // The old one still runs, late, and sets nothing.
+  await t.mutation(jobs.watch, old.args[0]);
+  await t.run((ctx) => ctx.scheduler.cancel(old._id));
+  expect(await watches(t)).toMatchObject([{ scheduledTime: held.dueAt }]);
+});
+
+test("diagnostics sample both channels together, newest failure first", async () => {
+  const { t, configure, start, claim, deliveries, tournamentId } =
+    await fixture();
+  await configure(0);
+  await start();
+  await claim();
+  const [{ _id, _creationTime, ...push }] = await deliveries();
+  const ids = await t.run(async (ctx) => {
+    const inserted = [];
+    for (let i = 0; i < 12; i++)
+      inserted.push(
+        await ctx.db.insert(
+          "deliveries",
+          i % 2
+            ? { ...push, state: "failed", dueAt: undefined }
+            : {
+                ownerId: tournamentId,
+                eventId: push.eventId,
+                channel: "email",
+                mode: "capture",
+                state: "failed",
+                handoffs: 1,
+                attempt: 1,
+                expiresAt: Date.now(),
+              },
+        ),
+      );
+    return inserted;
+  });
+  const { samples } = await t.query(jobs.diagnostics, { now: Date.now() });
+  expect(samples.map(({ channel, state }) => `${channel} ${state}`)).toEqual([
+    "push leased",
+    ...Array<string[]>(5).fill(["push failed", "email failed"]).flat(),
+  ]);
+  expect(samples.slice(1).map(({ id }) => id)).toEqual(ids.slice(2).reverse());
 });

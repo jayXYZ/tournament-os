@@ -130,11 +130,7 @@ export async function missCheckIn(
     missedCheckIn: { session: session.name, held: held !== null },
   });
   if (held) await releaseHold(ctx, held, entry);
-  await adjustConfirmedRegistrationCount(
-    ctx,
-    (await ctx.db.get("tournaments", session._id))!,
-    -1,
-  );
+  await adjustConfirmedRegistrationCount(ctx, session, -1);
   await returnToLine(ctx, session, entry._id);
 }
 

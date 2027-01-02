@@ -29,6 +29,8 @@ import {
   rawSeed,
   rejection,
   seedOrganizer,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1013,7 +1015,8 @@ test("a player's own re-entry drops the enrollment's fee exemption", async () =>
     { tournamentId, email: playerIdentity(1).email },
   );
   const player = t.withIdentity(playerIdentity(1));
-  // Cancelling is an authenticated action, so it claims the entry first.
+  // The app's sign-in claims the entry before the player can see it.
+  await player.mutation(api.users.upsertMe, {});
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
@@ -1513,7 +1516,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     t,
     "a Claim collision: the account's own entry in an event the guest is also entered in, which no public write files beside a guest carrying the account's email",
     async (ctx) => {
-      const tournament = (await ctx.db.get("tournaments", shared))!;
+      const tournament = (await tournamentState(ctx, shared))!;
       const participantId = await insertLinkedParticipant(ctx, userId);
       const now = Date.now();
       const registrationId = await ctx.db.insert("tournamentRegistrations", {
@@ -1528,7 +1531,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
         tiebreakRandom: 1,
         updatedAt: now,
       });
-      await ctx.db.patch("tournaments", shared, {
+      await patchTournament(ctx, shared, {
         confirmedRegistrationCount: tournament.confirmedRegistrationCount + 1,
       });
       return registrationId;
@@ -1918,7 +1921,7 @@ async function confirmedCount(
   tournamentId: Id<"tournaments">,
 ): Promise<number> {
   const tournament = await t.run(
-    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+    async (ctx) => await tournamentState(ctx, tournamentId),
   );
   if (!tournament) {
     throw new Error("Tournament not found");

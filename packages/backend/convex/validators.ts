@@ -399,6 +399,8 @@ export const tournamentCreationArgs = {
   onDemand: v.optional(onDemandHoursValidator),
   // On demand only: keep opening sessions (CONTEXT.md "Series").
   repeats: v.optional(v.boolean()),
+  // When registration closes by itself. Scheduled events only.
+  registrationClosesAt: v.optional(v.number()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
@@ -457,6 +459,19 @@ export const tournamentRoundStatusValidator = v.union(
   v.literal("cancelled"),
 );
 
+// One shard of a round's progress (schema.ts matchTallies). Every count is of
+// matches.
+export const matchTallyFields = {
+  matches: v.number(),
+  byes: v.number(),
+  // No result yet. A bye has one from pairing time.
+  outstanding: v.number(),
+  // Of those, the tables staff marked empty.
+  empty: v.number(),
+  // Carrying a result somebody entered (matchHasEnteredResult).
+  entered: v.number(),
+};
+
 // No "confirmed" status: a Reported Result counts immediately and there is
 // no opponent-confirmation step (see CONTEXT.md); disputes resolve through
 // organizer override.
@@ -475,6 +490,12 @@ export const decklistExceptionValidator = v.union(
 export const decklistStatus = v.union(
   v.literal("legal"),
   v.literal("illegal"),
+  v.literal("unverified"),
+);
+// Mirrors reviewFlags in shared/decklist-legality.
+export const reviewFlagValidator = v.union(
+  v.literal("cards"),
+  v.literal("size"),
   v.literal("unverified"),
 );
 export const decklistVerdict = v.object({
@@ -508,6 +529,16 @@ export const decklistCheck = decklistVerdict.extend({
       side: v.number(),
     }),
   ),
+});
+
+// A catalog row as stored. nameKey is cardNameKey(name).
+export const cardEntry = v.object({
+  nameKey: v.string(),
+  name: v.string(),
+  legality: v.string(),
+  limit: v.number(),
+  canonical: v.optional(v.string()),
+  companionRestriction: v.optional(v.string()),
 });
 
 // Keep submitted spelling. Resolve identity separately for legality.

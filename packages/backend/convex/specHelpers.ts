@@ -12,10 +12,14 @@ import { markOwnRow } from "@paper-pairings/shared/standings";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { registrationForOrder } from "./model/paidEvents";
-import { nextUserPublicCode } from "./model/users";
-import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
+import { tournamentClock, type TournamentClock } from "./model/clock";
+import { detailsMarkdown } from "./model/eventDetails";
+import { mintUserPublicCode, PUBLIC_CODE_LENGTH } from "./model/publicCodes";
+import { deleteSeats, resizeSeats, seatsTaken } from "./model/seats";
+import { standingsHistory, standingsInRankOrder } from "./model/standings";
+import { changeWaitlist, waitlistState } from "./model/waitlistState";
 import type schema from "./schema";
 
 // Resolves to whatever `call` rejected with, so a refused mutation runs once
@@ -31,15 +35,132 @@ export async function rejection(call: Promise<unknown>): Promise<unknown> {
   );
 }
 
+// A tournament with the counts, waitlist, clock and details stored beside it.
+export async function tournamentState(ctx: QueryCtx, id: Id<"tournaments">) {
+  const tournament = await ctx.db.get("tournaments", id);
+  return (
+    tournament && {
+      ...(await waitlistState(ctx, tournament)),
+      ...(await tournamentClock(ctx, id)),
+      ...tournament,
+      confirmedRegistrationCount: await seatsTaken(ctx, id),
+      detailsMarkdown: await detailsMarkdown(ctx, id),
+    }
+  );
+}
+
+type TournamentPatch = Partial<
+  Omit<Doc<"tournaments">, "_id" | "_creationTime">
+> &
+  Partial<Parameters<Parameters<typeof changeWaitlist>[2]>[0]> &
+  Partial<TournamentClock> & { confirmedRegistrationCount?: number };
+
+// For rawSeed: patches the tournament and whatever is stored beside it.
+export async function patchTournament(
+  ctx: MutationCtx,
+  id: Id<"tournaments">,
+  patch: TournamentPatch,
+) {
+  const {
+    confirmedRegistrationCount,
+    lastTicket,
+    closedThrough,
+    openOffers,
+    offerGeneration,
+    roundTimer,
+    reminderClock,
+    progressionRevision,
+    ...fields
+  } = patch;
+  await ctx.db.patch("tournaments", id, fields);
+  const queue = defined({
+    lastTicket,
+    closedThrough,
+    openOffers,
+    offerGeneration,
+  });
+  if (Object.keys(queue).length) await changeWaitlist(ctx, id, () => queue);
+  const clock = defined({ roundTimer, reminderClock, progressionRevision });
+  if (Object.keys(clock).length) {
+    const row = await ctx.db
+      .query("tournamentClocks")
+      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", id))
+      .unique();
+    if (!row) throw new Error("No clock has run in this tournament");
+    await ctx.db.patch("tournamentClocks", row._id, clock);
+  }
+  if (confirmedRegistrationCount !== undefined)
+    await seedSeatsTaken(
+      ctx,
+      (await ctx.db.get("tournaments", id))!,
+      confirmedRegistrationCount,
+    );
+}
+
+function defined<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+// For rawSeed: seats taken by no one in particular.
+export async function seedSeatsTaken(
+  ctx: MutationCtx,
+  owner: Parameters<typeof resizeSeats>[1],
+  taken: number,
+) {
+  await deleteSeats(ctx, owner._id);
+  await ctx.db.insert("seatCounts", { ownerId: owner._id, shard: 0, taken });
+  await resizeSeats(ctx, owner);
+}
+
 // The standings an entrant sees, joined the way the apps join them
 // (useLatestStandings): the table, then the viewer's own place marked on it.
 export async function playerStandings(
   viewer: Pick<TestConvex<typeof schema>, "query">,
   args: { tournamentId: Id<"tournaments"> },
 ) {
-  const { getLatestStandings, getMyStanding } = api.tournaments.player;
-  const table = await viewer.query(getLatestStandings, args);
-  return markOwnRow(table, await viewer.query(getMyStanding, args));
+  const table = await privateStandings(viewer, args);
+  return markOwnRow(
+    table,
+    await viewer.query(api.tournaments.player.getMyStanding, args),
+  );
+}
+
+// The table alone, read the way an entrant reads one that isn't public.
+export async function privateStandings(
+  viewer: Pick<TestConvex<typeof schema>, "query">,
+  args: { tournamentId: Id<"tournaments"> },
+) {
+  const { getStandingsKey, getStandingsTable } = api.tournaments.player;
+  const grant = await viewer.query(getStandingsKey, args);
+  return grant === null
+    ? null
+    : await viewer.query(getStandingsTable, { ...args, key: grant.key });
+}
+
+// A round's stored standings in rank order, each with the history the next
+// round folds from.
+export async function storedStandings(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+) {
+  const round = await ctx.db.get("tournamentRounds", roundId);
+  if (!round) return [];
+  const histories = await standingsHistory(ctx, round);
+  return (await standingsInRankOrder(ctx, round)).map((row) => ({
+    ...row,
+    ...histories.get(row.playerId)!,
+  }));
+}
+
+export async function storedStanding(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const rows = await storedStandings(ctx, roundId);
+  return rows.find((row) => row.playerId === playerId) ?? null;
 }
 
 // The labeled escape hatch for fixture state the public mutations cannot
@@ -112,9 +233,8 @@ export function playerIdentity(playerNumber: number) {
 }
 
 // Seeds the organizer user, with an owned active organization, that every
-// suite starts from. By default the organizer's code comes from the allocator
-// upsertUser numbers accounts from (1 in a fresh test), so accounts later
-// created through upsertMe or registerSelf never share it. Suites that also
+// suite starts from. By default the organizer's code is a random one, as
+// upsertUser gives an account. Suites that also
 // seed players by hand pass a publicCode above their players' range so the
 // manually assigned codes never collide.
 export async function seedOrganizer(
@@ -125,7 +245,7 @@ export async function seedOrganizer(
     const now = Date.now();
     const userId = await ctx.db.insert("users", {
       tokenIdentifier: organizerIdentity.tokenIdentifier,
-      publicCode: publicCode ?? (await nextUserPublicCode(ctx, now)),
+      publicCode: publicCode ?? (await mintUserPublicCode(ctx)),
       email: organizerIdentity.email,
       name: organizerIdentity.name,
       updatedAt: now,

@@ -19,7 +19,7 @@ import {
 
 import type { Editor } from '@tiptap/react'
 import type { FormEvent } from 'react'
-import { markdownProseClasses } from '@/components/shared/markdown-content'
+import { markdownProseClasses } from '@/components/shared/markdown-prose'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -28,6 +28,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import './markdown-editor.css'
 
 // WYSIWYG editor whose value in and out is a markdown string, so the stored
 // content stays portable and renders anywhere (see markdown-content.tsx).

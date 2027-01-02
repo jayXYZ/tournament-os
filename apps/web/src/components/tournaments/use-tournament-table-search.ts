@@ -67,8 +67,8 @@ export function useTournamentTableSearch({
       pendingWrites.current = [...inFlight]
       return
     }
-    // Switching Upcoming/Open now changes the URL but leaves the table
-    // filters alone. Keep any text still waiting for its debounce.
+    // A navigation can leave the table's filters alone. Keep any text still
+    // waiting for its debounce.
     if (previous && sameTournamentTableSearch(previous, search)) return
     pendingWrites.current = []
     // Text typed before the URL changed under the table would otherwise

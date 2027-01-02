@@ -33,6 +33,14 @@ const line = vi.hoisted(() => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useMyEntryOrder: (id: string | null) => (id ? line.order : undefined),
+  useMySeat: (id: string | null) => (id ? line.seat : undefined),
+  useMissedCheckIn: (id: string | null) => (id ? line.missed : undefined),
+  useSeriesPage: () =>
+    line.page ? { state: "ready", page: line.page } : { state: "loading" },
+  useFeePreview: () => null,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -40,12 +48,6 @@ vi.mock("@paper-pairings/core", async (original) => ({
         return register(args);
       return line.write(name, args);
     },
-  useMyEntryOrder: (id: string | null) => (id ? line.order : undefined),
-  useMySeat: (id: string | null) => (id ? line.seat : undefined),
-  useMissedCheckIn: (id: string | null) => (id ? line.missed : undefined),
-  useSeriesPage: () =>
-    line.page ? { state: "ready", page: line.page } : { state: "loading" },
-  useFeePreview: () => null,
 }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -140,6 +142,17 @@ test("staff viewing a private event need a live invite to register", () => {
     render({ ...event, joinAccess: { invited: true, canClaim: false } })
       ?.textContent,
   ).toBe("Register for this event");
+});
+
+test("the event says when registration closes", () => {
+  render(event);
+  expect(document.body.textContent).not.toContain("Registration closes");
+  const registrationClosesAt = Date.UTC(2099, 2, 6, 18);
+  render({
+    ...event,
+    tournament: { ...event.tournament, registrationClosesAt },
+  });
+  expect(document.body.textContent).toMatch(/Registration closes.*Mar.* 6/);
 });
 
 test("an on-demand event waits until it opens, then takes entries", () => {

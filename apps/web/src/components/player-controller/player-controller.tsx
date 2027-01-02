@@ -9,7 +9,6 @@ import {
   useMyCurrentMatch,
   useMyDecklistStatus,
   useMySeat,
-  useRoundTimer,
 } from '@paper-pairings/core'
 import {
   ChevronRight,
@@ -38,7 +37,7 @@ import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useClientClock, useRoundTimer } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
@@ -150,6 +149,13 @@ function ControllerReady({
     useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const seat = useMySeat(event.tournament.forming ? typedTournamentId : null)
+  // A player who drops or is eliminated can enter another session while this
+  // one is still being played.
+  const findAnother =
+    (currentMatch?.myRegistrationStatus === 'dropped' ||
+      currentMatch?.myRegistrationStatus === 'eliminated' ||
+      event.tournament.lifecycle === 'completed') &&
+    event.series
   const [tab, setTab] = useState<ControllerTab>('match')
   // Tabs the player has opened at least once. Below `lg` a panel mounts only
   // after its tab is first visited, so a phone parked on the Match tab holds
@@ -346,21 +352,7 @@ function ControllerReady({
                   currentMatch={currentMatch}
                   live={isWebSocketConnected && view !== undefined}
                 />
-                {/* A player who drops or is eliminated can enter another
-                    session while this one is still being played. */}
-                {event.series &&
-                  (currentMatch?.myRegistrationStatus === 'dropped' ||
-                    currentMatch?.myRegistrationStatus === 'eliminated' ||
-                    event.tournament.lifecycle === 'completed') && (
-                    <Link
-                      to="/series/$code"
-                      params={{ code: event.series.publicCode }}
-                      search={{ invite: event.series.inviteCode }}
-                      className={buttonVariants({ variant: 'outline' })}
-                    >
-                      Find another session
-                    </Link>
-                  )}
+                {findAnother && <FindAnotherSession series={findAnother} />}
               </section>
             ) : null}
             {panelMounted('more') ? (
@@ -369,6 +361,13 @@ function ControllerReady({
                 aria-label="Tournament options"
                 className={tab === 'more' ? undefined : 'hidden lg:flex'}
               >
+                {/* Where they just dropped. Wide screens show both panels. */}
+                {findAnother && (
+                  <FindAnotherSession
+                    series={findAnother}
+                    className="lg:hidden"
+                  />
+                )}
                 {event.publication.decklists?.canView && (
                   <div>
                     <PublicDecklists publicCode={publicCode} />
@@ -402,15 +401,30 @@ function ControllerReady({
   )
 }
 
+function FindAnotherSession({
+  series,
+  className,
+}: {
+  series: NonNullable<PlayerTournamentEvent['series']>
+  className?: string
+}) {
+  return (
+    <Link
+      to="/series/$code"
+      params={{ code: series.publicCode }}
+      search={{ invite: series.inviteCode }}
+      className={cn(buttonVariants({ variant: 'outline' }), className)}
+    >
+      Find another session
+    </Link>
+  )
+}
+
 // The page's only ticking round-timer state. Keeping the useRoundTimer call
-// (and its 500ms setNow interval) inside this provider instead of
-// ControllerReady means a tick re-renders just the provider — and, because
-// ControllerReady hands it an unchanged `children` element, React bails out
-// of the whole layout subtree and re-renders only the LiveTimerPill context
-// consumers in the two status slots. F12's one-interval property still holds:
-// this is the /play subtree's single useRoundTimer, mounted once around the
-// confirmed-entry layout; the earlier states render no status slot and no
-// provider, so no timer state ticks there at all.
+// inside this provider instead of ControllerReady means a tick re-renders just
+// the provider. ControllerReady hands it an unchanged `children` element, so
+// React bails out of the whole layout subtree and re-renders only the
+// LiveTimerPill context consumers in the two status slots.
 const RoundTimerContext = createContext<ReturnType<
   typeof useRoundTimer
 > | null>(null)

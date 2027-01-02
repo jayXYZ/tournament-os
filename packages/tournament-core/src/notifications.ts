@@ -26,12 +26,7 @@ export function useNotificationSettings(
   const [busy, setBusy] = useState(false);
   const [message, show] = useState("");
   if (!data) return data;
-  const account = {
-    ...data.settings,
-    zone: data.configured
-      ? data.settings.zone
-      : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  };
+  const account = data.settings;
   const settings =
     draft ??
     (ownerId

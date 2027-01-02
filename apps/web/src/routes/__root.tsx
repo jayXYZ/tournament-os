@@ -127,7 +127,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <Toaster />
           </SafeAreaProvider>
         </ThemeProvider>
-        <TanStackRouterDevtools position="bottom-right" />
+        {import.meta.env.DEV && (
+          <TanStackRouterDevtools position="bottom-right" />
+        )}
         <Scripts />
       </body>
     </html>

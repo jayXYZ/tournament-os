@@ -10,8 +10,10 @@ import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 const drop = vi.hoisted(() => vi.fn())
 vi.mock('@paper-pairings/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
-  useDropSelf: () => drop,
   useMyMatchHistory: () => [],
+}))
+vi.mock('@paper-pairings/core/player-writes', () => ({
+  useDropSelf: () => drop,
 }))
 vi.mock('@/components/settings/notifications', () => ({
   EventNotifications: () => null,

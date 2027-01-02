@@ -1,6 +1,6 @@
 import { formatVenue, normalizeCity } from '@paper-pairings/shared'
 import * as React from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useHydrated, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDownUp,
   CalendarDays,
@@ -15,6 +15,8 @@ import {
   onDemandHours,
   onDemandRegistration,
   onDemandStartLabel,
+  registrationOpening,
+  registrationStatus,
   startsWithin,
   unstartedOnDemandHours,
 } from '@paper-pairings/shared/event-start'
@@ -86,7 +88,12 @@ export type TournamentTableTournament = Pick<
   | 'isTestEvent'
   | 'conventionId'
 > &
-  Partial<Pick<Doc<'tournaments'>, 'inviteOnly'>>
+  Partial<
+    Pick<
+      Doc<'tournaments'>,
+      'inviteOnly' | 'automaticWaitlist' | 'registrationRequiresApproval'
+    >
+  > & { queueBusy?: boolean }
 
 export type TournamentTableItem = {
   key: string
@@ -95,7 +102,11 @@ export type TournamentTableItem = {
   organizerReviewed?: boolean
   suspended?: boolean
   registeredCount?: number
-  registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
+  // The viewer's own entry, where the list knows it.
+  registration?: Pick<
+    Doc<'tournamentRegistrations'>,
+    'entryStatus' | 'awaitingReview'
+  >
   tournament: TournamentTableTournament
   // The Series the event is a session of, in lists that group by it.
   series?: { publicCode: string; name: string }
@@ -143,12 +154,17 @@ export type TournamentTableConvention = {
     | 'venue'
     | 'playerCapacity'
     | 'isTestEvent'
-  >
+  > &
+    Partial<Pick<Doc<'conventions'>, 'registrationRequiresApproval'>>
+  // When badges with places left are on sale. Only the main schedule asks.
+  sales?: Array<{ opensAt?: number; closesAt: number }>
 }
 
 type EventFields = TournamentTableItem & {
   // On demand, and open.
   startsAnyTime?: boolean
+  // What a public list offers at its clock.
+  action?: PublicAction
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
 // Several sessions of one Series. The row carries the details of the one a
@@ -162,6 +178,8 @@ type EventRow = TournamentRow | SeriesRow
 type ConventionRow = {
   kind: 'convention'
   events: Array<EventRow>
+  // What a public list offers at its clock.
+  action?: PublicAction
 } & TournamentTableConvention
 type TournamentTableRow = EventRow | ConventionRow
 
@@ -173,7 +191,6 @@ export function TournamentTable({
   search,
   onSearchChange,
   paging,
-  publicView,
   now = 0,
   hasUnloadedItems = false,
 }: {
@@ -190,12 +207,13 @@ export function TournamentTable({
   // state itself.
   search?: TournamentTableSearchParams
   onSearchChange?: (next: TournamentTableSearchParams) => void
-  // Server-paged searches keep the toolbar mounted across empty and
-  // loading windows, including while a debounced search has focus.
+  // Until the first answer arrives the table is only a skeleton, which keeps
+  // its toolbar and headers out of server-rendered pages. After that,
+  // server-paged searches keep the toolbar mounted across empty and loading
+  // windows, including while a debounced search has focus.
   paging?: EventPaging
-  publicView?: 'upcoming' | 'open'
-  // The public list's clock: on-demand events that are open go first,
-  // and a series is shown by its next session.
+  // The public list's clock: on-demand events that are open go first, a
+  // series is shown by its next session, and an action waits for its opening.
   now?: number
   // Set while `items` is the loaded prefix of a paginated list with pages
   // still to come. The toolbar filters on the client, so it is withheld
@@ -223,11 +241,18 @@ export function TournamentTable({
   )
   const hasParents = !!rows?.some(({ kind }) => kind !== 'tournament')
   const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped, publicView),
-    [variant, grouped, publicView],
+    () => buildTournamentColumns(variant, grouped),
+    [variant, grouped],
   )
 
-  if (rows === undefined) {
+  const answered =
+    paging?.status !== 'LoadingFirstPage' ||
+    !!items?.length ||
+    !!conventions?.length
+  const [everAnswered, setEverAnswered] = React.useState(answered)
+  if (answered && !everAnswered) setEverAnswered(true)
+
+  if (rows === undefined || !(answered || everAnswered)) {
     return (
       <TournamentSection title={title} description={loadingCopy[variant]}>
         <TableLoadingSkeleton rows={variant === 'registered' ? 2 : 3} />
@@ -255,9 +280,7 @@ export function TournamentTable({
       if (isManage) return 'No tournaments or conventions yet.'
       if (variant === 'registered')
         return 'You are not registered for any ongoing or upcoming events.'
-      return publicView === 'open'
-        ? 'No events are open for registration right now.'
-        : 'No upcoming events.'
+      return 'No events scheduled.'
     }
     return grouped
       ? 'No events match these filters.'
@@ -318,9 +341,9 @@ export function TournamentTable({
             return <EventSort table={table} manage={isManage} />
           }
           // Status only means something where more than one lifecycle can
-          // appear: the public schedule is registration-only by the time it
-          // reaches the client. Start date waits under "More filters" since
-          // most visits never narrow by it.
+          // appear: the public schedule only holds events that haven't
+          // started. Start date waits under "More filters" since most visits
+          // never narrow by it.
           const filters: Array<DataTableFilterDef> = []
           if (variant !== 'public') {
             filters.push({
@@ -447,7 +470,10 @@ function buildPublicRows(
         (!city || normalizeCity(tournament.venue?.city ?? '') === city) &&
         startsWithin(tournament, datesAndName),
     ),
-    conventions,
+    conventions.map((entry) => ({
+      ...entry,
+      action: conventionAction(entry, now),
+    })),
     (events, conventionId) => groupSessions(events, conventionId, now),
     compareStarts,
   )
@@ -455,7 +481,7 @@ function buildPublicRows(
 
 function nestRows(
   items: Array<TournamentTableItem>,
-  conventions: Array<TournamentTableConvention>,
+  conventions: Array<TournamentTableConvention & Pick<ConventionRow, 'action'>>,
   toRows: (
     items: Array<TournamentTableItem>,
     conventionId?: string,
@@ -494,6 +520,7 @@ function groupSessions(
         item.tournament.registration === 'open' &&
         onDemandHours(item.tournament) !== null &&
         onDemandRegistration(item.tournament, now) === 'open',
+      action: tournamentAction(item, now),
       ...item,
     }
     const code = item.series?.publicCode
@@ -518,14 +545,18 @@ function groupSessions(
   return rows
 }
 
-// The session a player would want: the soonest still to come, with room for
-// anyone if any has, or else the latest to start.
+// The session a player would want: the soonest from today on that hasn't
+// started, with room for anyone if any has, or else the latest to start. One
+// running late still takes players.
 function nextSession(sessions: Array<TournamentRow>, now: number) {
+  const today = new Date(now).setHours(0, 0, 0, 0)
   const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
     tournament.lifecycle === 'upcoming' &&
-    startsWithin(tournament, { from: now })
+    onDemandRegistration(tournament, now) !== 'over' &&
+    startsWithin(tournament, { from: today })
       ? tournament.registration === 'open' &&
         registeredCount < entryLimit(tournament) &&
+        !tournament.queueBusy &&
         !tournament.inviteOnly
         ? 0
         : 1
@@ -671,7 +702,6 @@ function TournamentTableEmpty({
 function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
-  publicView?: 'upcoming' | 'open',
 ): Array<DataTableColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
 
@@ -826,104 +856,184 @@ function buildTournamentColumns(
         )
       },
     },
-    {
+  )
+
+  // The main schedule holds only events that haven't started, so the action
+  // says all a status would.
+  if (variant !== 'public' || !grouped) {
+    columns.push({
       id: 'status',
-      // A public schedule has no status filter, only the label to sort by.
       accessorFn: (row) =>
-        publicView
-          ? publicStatus(row, publicView)
-          : row.kind !== 'convention'
-            ? row.tournament.lifecycle
-            : // The filter's "Upcoming" covers a convention's live run.
-              row.convention.lifecycle === 'registration'
-              ? 'upcoming'
-              : row.convention.lifecycle,
+        row.kind !== 'convention'
+          ? row.tournament.lifecycle
+          : // The filter's "Upcoming" covers a convention's live run.
+            row.convention.lifecycle === 'registration'
+            ? 'upcoming'
+            : row.convention.lifecycle,
       filterFn: oneOfFilter,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
       cell: ({ row }) => {
         const item = row.original
+        if (item.kind === 'convention')
+          return (
+            <TournamentLifecycleBadge
+              lifecycle={item.convention.lifecycle}
+              suspended={item.suspended}
+            />
+          )
+        const { tournament, suspended } = item
         // A player's list names a scheduled opening. Staff see it in the event.
-        const view =
-          publicView ??
-          (variant === 'public' &&
-          !item.suspended &&
-          item.kind !== 'convention' &&
-          item.tournament.registration === 'closed' &&
-          item.tournament.registrationOpensAt !== undefined
-            ? 'upcoming'
-            : undefined)
-        return view ? (
-          <Badge variant="outline">{publicStatus(item, view)}</Badge>
-        ) : item.kind === 'convention' ? (
-          <TournamentLifecycleBadge
-            lifecycle={item.convention.lifecycle}
-            suspended={item.suspended}
-          />
+        return variant === 'public' &&
+          !suspended &&
+          tournament.registration === 'closed' &&
+          tournament.registrationOpensAt !== undefined ? (
+          <Badge variant="outline">
+            {opensLabel(tournament, tournament.registrationOpensAt)}
+          </Badge>
         ) : (
           <TournamentStatusBadge
-            tournament={item.tournament}
-            suspended={item.suspended}
+            tournament={tournament}
+            suspended={suspended}
           />
         )
       },
-    },
-    {
-      id: 'actions',
-      // The manage row is itself the link, so its trailing cell is only a
-      // chevron (still a real link, for keyboards and screen readers); the
-      // other variants offer a verb because their rows do not navigate.
-      header: () =>
-        variant === 'manage' ? <span className="sr-only">Open</span> : 'Action',
-      enableSorting: false,
-      meta: { className: 'text-right' },
-      cell: ({ row }) =>
-        row.original.kind === 'convention' ? (
-          <ConventionTableAction
-            publicCode={row.original.convention.publicCode}
-            variant={variant}
-          />
-        ) : row.original.kind === 'series' ? (
-          <Button asChild type="button" variant="outline">
-            <Link
-              to="/series/$code"
-              params={{ code: row.original.series.publicCode }}
-            >
-              View sessions
-            </Link>
-          </Button>
-        ) : (
-          <TournamentTableAction
-            publicCode={row.original.tournament.publicCode}
-            tournament={row.original.tournament}
-            entryStatus={row.original.registration?.entryStatus}
-            variant={variant}
-          />
-        ),
-    },
-  )
+    })
+  }
+
+  columns.push({
+    id: 'actions',
+    // The manage row is itself the link, so its trailing cell is only a
+    // chevron (still a real link, for keyboards and screen readers); the
+    // other variants offer a verb because their rows do not navigate.
+    header: () =>
+      variant === 'manage' ? <span className="sr-only">Open</span> : 'Action',
+    enableSorting: false,
+    meta: { className: 'text-right' },
+    cell: ({ row }) =>
+      row.original.kind === 'convention' ? (
+        <ConventionTableAction row={row.original} variant={variant} />
+      ) : row.original.kind === 'series' ? (
+        <Button asChild type="button" variant="outline">
+          <Link
+            to="/series/$code"
+            params={{ code: row.original.series.publicCode }}
+          >
+            View sessions
+          </Link>
+        </Button>
+      ) : (
+        <TournamentTableAction
+          row={row.original}
+          variant={variant}
+          // A convention's page doesn't load the viewer's entries, so it
+          // can't tell who has already joined.
+          action={(grouped && row.original.action) || viewDetails}
+        />
+      ),
+  })
 
   return columns
 }
 
-function publicStatus(row: TournamentTableRow, view: 'upcoming' | 'open') {
-  if (view === 'open')
-    return row.kind === 'convention'
-      ? 'Badges on sale'
-      : 'Open for registration'
-  if (row.kind !== 'convention' && row.tournament.registration === 'closed') {
-    const { registrationOpensAt, timeZone } = row.tournament
-    return registrationOpensAt === undefined
-      ? 'Registration closed'
-      : `Registration opens ${formatTournamentDateShort(registrationOpensAt, timeZone)}`
+// What a public row's link offers. Each leads to the event's page, which
+// takes the registration and has the last word on it.
+type PublicAction = { label: string; joins?: boolean }
+
+const viewDetails: PublicAction = { label: 'View details' }
+
+function joinAction(event: {
+  registrationRequiresApproval?: boolean
+  onDemand?: object
+}): PublicAction {
+  return {
+    label: event.registrationRequiresApproval
+      ? 'Request to register'
+      : event.onDemand
+        ? 'Join the line'
+        : 'Register',
+    joins: true,
   }
-  return row.kind !== 'convention' &&
-    startsAnyTime(row) &&
-    !row.tournament.inviteOnly &&
-    (row.registeredCount ?? 0) < entryLimit(row.tournament)
-    ? 'Open now'
-    : 'Upcoming'
+}
+
+function opensLabel(
+  { timeZone }: Pick<TournamentTableTournament, 'timeZone'>,
+  opensAt: number,
+) {
+  return `Registration opens ${formatTournamentDateShort(opensAt, timeZone)}`
+}
+
+function tournamentAction(
+  { tournament, registeredCount = 0 }: TournamentTableItem,
+  now: number,
+): PublicAction {
+  if (tournament.lifecycle !== 'upcoming' || tournament.inviteOnly)
+    return viewDetails
+  const opensAt = registrationOpening(tournament, now)
+  if (opensAt !== null) return { label: opensLabel(tournament, opensAt) }
+  if (registrationStatus(tournament, now) === 'closed')
+    return { label: 'Registration closed' }
+  const full = registeredCount >= entryLimit(tournament)
+  if (full && !tournament.automaticWaitlist) return { label: 'Full' }
+  // An organizer places each applicant, even once the event is full.
+  return !tournament.registrationRequiresApproval &&
+    (full || tournament.queueBusy)
+    ? { label: 'Join waitlist' }
+    : joinAction(tournament)
+}
+
+function conventionAction(
+  { convention, registeredCount = 0, sales }: TournamentTableConvention,
+  now: number,
+): PublicAction {
+  if (!sales) return viewDetails
+  // A badge type leaves the list with its last place. With none held, there
+  // were no types to sell.
+  if (
+    registeredCount >= convention.playerCapacity ||
+    (!sales.length && registeredCount > 0)
+  )
+    return { label: 'Sold out' }
+  if (
+    sales.some(
+      ({ opensAt = -Infinity, closesAt }) => opensAt <= now && now <= closesAt,
+    )
+  )
+    return joinAction(convention)
+  const next = Math.min(
+    ...sales.flatMap(({ opensAt }) =>
+      opensAt !== undefined && opensAt > now ? [opensAt] : [],
+    ),
+  )
+  return Number.isFinite(next)
+    ? {
+        label: `Badges on sale ${formatTournamentDateShort(next, convention.timeZone)}`,
+      }
+    : viewDetails
+}
+
+function PublicActionButton({
+  action,
+  event,
+  children,
+}: {
+  action: PublicAction
+  event: string
+  children: React.ReactElement
+}) {
+  return (
+    <Button
+      asChild
+      type="button"
+      variant={action.joins ? 'default' : 'outline'}
+      // One that names a date wraps rather than widen the column.
+      className="h-auto min-h-8 w-max max-w-52 py-1.5 text-center whitespace-normal"
+      aria-label={`${action.label}: ${event}`}
+    >
+      {React.cloneElement(children, undefined, action.label)}
+    </Button>
+  )
 }
 
 // Both the paged query and the client filter use the viewer's day boundaries.
@@ -940,10 +1050,12 @@ function TournamentStartCell({
   const local =
     onDemandStartLabel({ ...tournament, timeZone: undefined }, 'short') ??
     formatTournamentDateShort(startDate)
+  // The server can't know the viewer's zone, so the first render leaves it out.
+  const hydrated = useHydrated()
   // Hours that cross midnight name two days, so they wrap.
   return (
     <div className={cn(tournament.onDemand && 'max-w-64 whitespace-normal')}>
-      {venue === local ? (
+      {venue === local || !hydrated ? (
         venue
       ) : (
         <>
@@ -1074,11 +1186,14 @@ function TournamentNameCell({
       >
         <p className="font-medium text-foreground">{tournament.name}</p>
         {tournament.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
-        {/* Only the registered variant carries a registration; an entry
-            still under organizer review is flagged so the listing never
-            reads as a held seat. */}
+        {/* An entry awaiting review or payment is flagged so the listing
+            never reads as a held seat. */}
         {registration?.entryStatus === 'pending' ? (
-          <Badge variant="outline">Pending approval</Badge>
+          <Badge variant="outline">
+            {registration.awaitingReview
+              ? 'Pending approval'
+              : 'Payment needed'}
+          </Badge>
         ) : registration?.entryStatus === 'waitlisted' ? (
           <Badge variant="outline">Waitlisted</Badge>
         ) : null}
@@ -1198,12 +1313,13 @@ function RowChevronLink({
 }
 
 function ConventionTableAction({
-  publicCode,
+  row,
   variant,
 }: {
-  publicCode: string
+  row: ConventionRow
   variant: TournamentTableVariant
 }) {
+  const { name, publicCode } = row.convention
   if (variant === 'manage') {
     return (
       <RowChevronLink label="Manage convention">
@@ -1216,28 +1332,26 @@ function ConventionTableAction({
   }
 
   return (
-    <Button asChild type="button" variant="outline">
+    <PublicActionButton action={row.action ?? viewDetails} event={name}>
       <Link
         to="/conventions/$conventionId"
         params={{ conventionId: publicCode }}
-      >
-        View details
-      </Link>
-    </Button>
+      />
+    </PublicActionButton>
   )
 }
 
 function TournamentTableAction({
-  publicCode,
-  tournament,
-  entryStatus,
+  row,
   variant,
+  action,
 }: {
-  publicCode: string
-  tournament: TournamentTableTournament
-  entryStatus?: Doc<'tournamentRegistrations'>['entryStatus']
+  row: TournamentRow
   variant: TournamentTableVariant
+  action: PublicAction
 }) {
+  const { registration, tournament } = row
+  const { publicCode } = tournament
   if (variant === 'manage') {
     return (
       <RowChevronLink label="Manage tournament">
@@ -1249,11 +1363,19 @@ function TournamentTableAction({
     )
   }
 
-  if (variant === 'registered') {
-    // The player view admits confirmed entries only.
-    if (entryStatus === 'confirmed' && tournament.lifecycle === 'in_progress') {
+  if (variant === 'registered' || registration) {
+    // The player view admits confirmed entries only, to events with play.
+    if (
+      registration?.entryStatus === 'confirmed' &&
+      tournament.format !== 'registration only'
+    ) {
       return (
-        <Button asChild type="button" variant="brand">
+        <Button
+          asChild
+          type="button"
+          variant="brand"
+          aria-label={`Open my player view: ${tournament.name}`}
+        >
           <Link
             to="/tournaments/$tournamentId/play"
             params={{ tournamentId: publicCode }}
@@ -1266,7 +1388,12 @@ function TournamentTableAction({
     }
 
     return (
-      <Button asChild type="button" variant="outline">
+      <Button
+        asChild
+        type="button"
+        variant="outline"
+        aria-label={`View event: ${tournament.name}`}
+      >
         <Link
           to="/tournaments/$tournamentId"
           params={{ tournamentId: publicCode }}
@@ -1279,14 +1406,12 @@ function TournamentTableAction({
   }
 
   return (
-    <Button asChild type="button" variant="outline">
+    <PublicActionButton action={action} event={tournament.name}>
       <Link
         to="/tournaments/$tournamentId"
         params={{ tournamentId: publicCode }}
-      >
-        View details
-      </Link>
-    </Button>
+      />
+    </PublicActionButton>
   )
 }
 
@@ -1305,10 +1430,11 @@ function ConventionStartCell({
 }) {
   const { startDate, endDate, timeZone } = convention
   const local = formatTournamentDateShort(startDate)
+  const hydrated = useHydrated()
   return (
     <div className="max-w-72 whitespace-normal">
       {formatConventionDateRange(startDate, endDate, timeZone)}
-      {local !== formatTournamentDateShort(startDate, timeZone) && (
+      {hydrated && local !== formatTournamentDateShort(startDate, timeZone) && (
         <span className="block text-xs text-muted-foreground">
           Your time · {local}
         </span>

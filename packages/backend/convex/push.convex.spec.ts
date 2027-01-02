@@ -1,11 +1,12 @@
 import { adjudicate } from "./adjudicationFixtures.runtime";
+import * as clocks from "./model/clock";
 import { deliverySlots, pushBatchSize } from "./model/delivery";
 import { MAX_TOURNAMENT_PLAYERS } from "./model/registrations";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { defaults, quietAt } from "./model/push";
+import { defaults } from "./model/push";
 import { message, send, sendBatch, receipt } from "./model/pushProvider";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 import {
   matchForPlayer,
   organizerDrop,
@@ -67,7 +68,7 @@ async function fixture(autoPublishPairings = true, playerCount = 2) {
     staff.mutation(timer.startTimer, { ...event, durationMs: 60000 });
   const schedule = (minutes: number | null) =>
     staff.mutation(push.schedule, { ...event, minutes });
-  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const drain = () => drainDeliveries(t);
   const deliveries = () =>
     t.run(async (ctx) =>
       (await ctx.db.query("deliveries").take(100)).map((d) => {
@@ -337,24 +338,13 @@ test("held start, release and first timer are distinct and defaults narrow per e
   expect((await player.query(push.settings, args))?.limits).toBeUndefined();
 });
 
-test("quiet hours include both DST folds and skip the spring gap, with a fresh check at dispatch", async () => {
-  const quiet = {
-    ...settings,
-    zone: "America/New_York",
-    quiet: { from: "22:30", to: "02:30" },
-  };
-  for (const hour of ["05", "06"])
-    expect(quietAt(quiet, Date.parse(`2026-11-01T${hour}:30:00Z`))).toBe(true);
-  expect(quietAt(quiet, Date.parse("2026-03-08T07:00:00Z"))).toBe(false);
+test("push turned off after a worker claims the send stops it", async () => {
   const { player, t, optIn, start, claim } = await fixture();
-  await expect(
-    player.mutation(push.save, { settings: { ...settings, zone: "invalid" } }),
-  ).rejects.toThrow("IANA");
   await optIn();
   await start();
   const lease = await claim();
   await player.mutation(push.save, {
-    settings: { ...settings, quiet: { from: "14:59", to: "16:00" } },
+    settings: { ...settings, enabled: false },
   });
   expect(await t.mutation(jobs.begin, lease)).toBeNull();
 });
@@ -376,6 +366,30 @@ async function timed() {
     (await f.deliveries()).filter((d) => d.notice === "reminder");
   return { ...f, roundId, matchId, check, reminders };
 }
+// Until the match is reported, the clock decides whether a reminder holds.
+test("alerts stop following the clock once the result is in", async () => {
+  const { player, matchId, check, reminders } = await timed();
+  vi.setSystemTime(now + 180_000);
+  await check();
+  expect(await reminders()).toHaveLength(2);
+  const clockRead = vi.spyOn(clocks, "tournamentClock");
+  const alerts = () => player.query(api.tournaments.player.getMyAlerts, {});
+  try {
+    expect(await alerts()).toMatchObject([{ alerts: { reminder: true } }]);
+    expect(clockRead).toHaveBeenCalled();
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId,
+      myGameWins: 2,
+      opponentGameWins: 0,
+    });
+    clockRead.mockClear();
+    expect(await alerts()).toMatchObject([{ alerts: { reminder: false } }]);
+    expect(clockRead).not.toHaveBeenCalled();
+  } finally {
+    clockRead.mockRestore();
+  }
+});
+
 test("15:00 + five minutes + two minutes, pause, reopen and single delivery after restart", async () => {
   const {
     t,
@@ -913,14 +927,8 @@ test("clock observation precedes first-time settings opt-in", async () => {
 
 test("one web alert changes alone, whatever the phone saved since", async () => {
   const { player, t, event } = await fixture();
-  const zone = "Europe/Paris";
   const account = async () => (await player.query(push.settings, {}))!.settings;
-  // A browser zone the server doesn't know cannot block the first save.
-  await player.mutation(push.setAlert, {
-    alert: "round",
-    on: true,
-    zone: "Etc/Unknown",
-  });
+  await player.mutation(push.setAlert, { alert: "round", on: true });
   expect(await account()).toEqual({
     ...defaults,
     inApp: { ...defaults.inApp, round: true },
@@ -928,11 +936,9 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   const phone = {
     ...settings,
     detailed: true,
-    zone: "America/New_York",
-    quiet: { from: "22:00", to: "08:00" },
   };
   await player.mutation(push.save, { settings: phone });
-  await player.mutation(push.setAlert, { alert: "pairing", on: false, zone });
+  await player.mutation(push.setAlert, { alert: "pairing", on: false });
   expect(await account()).toEqual({
     ...phone,
     inApp: { ...all, pairing: false },
@@ -942,7 +948,7 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   const limits = async () =>
     (await player.query(push.settings, { ownerId }))?.limits;
   const setAlert = (on: boolean) =>
-    player.mutation(push.setAlert, { ownerId, alert: "round", on, zone });
+    player.mutation(push.setAlert, { ownerId, alert: "round", on });
   await setAlert(false);
   expect(await limits()).toEqual({
     inApp: { ...all, round: false },
@@ -961,7 +967,7 @@ test("one web alert changes alone, whatever the phone saved since", async () => 
   await expect(
     t
       .withIdentity(playerIdentity(9))
-      .mutation(push.setAlert, { ownerId, alert: "round", on: false, zone }),
+      .mutation(push.setAlert, { ownerId, alert: "round", on: false }),
   ).rejects.toThrow();
 });
 
@@ -1297,11 +1303,10 @@ test("each new deadline asks again, and a check-in or the settings stop it", asy
   });
 });
 
-test("a check-in push follows the start switch and quiet hours", async () => {
+test("a check-in push follows the start switch", async () => {
   for (const changes of [
     { push: { ...all, tournament: false } },
     { enabled: false },
-    { quiet: { from: "00:00", to: "23:59" } },
   ]) {
     const { join, optIn, asked, seat } = await lineFixture();
     await optIn(changes);

@@ -115,7 +115,6 @@ test('players join a line, check in, and replace a no-show', async ({
     .getByRole('button', { name: 'Drop', exact: true })
     .click()
   await expect(cy.getByRole('alertdialog')).toBeHidden()
-  await cy.getByRole('button', { name: 'Match', exact: true }).press('Enter')
   await cy.getByRole('link', { name: 'Find another session' }).click()
   await cy.waitForURL('**/series/**')
   await join(cy).click()

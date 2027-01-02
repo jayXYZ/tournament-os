@@ -56,6 +56,7 @@ import {
   scheduleOnDemandHours,
 } from "../model/onDemand";
 import {
+  deleteTournamentDocument,
   deleteTournamentOperationalDataBatch,
   eraseRosterEmails,
 } from "../model/deletion";
@@ -82,7 +83,11 @@ import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
   closedRegistration,
   openScheduledRegistration as openScheduledRegistrationTransition,
-  requireOpensBeforeStart,
+  closeScheduledRegistration as closeScheduledRegistrationTransition,
+  editedClosing,
+  requireRegistrationTimes,
+  scheduleClosing,
+  settleClosing,
   setRegistration as setRegistrationModel,
 } from "../model/registrationState";
 import {
@@ -127,7 +132,11 @@ import {
   eventSummaryFields,
   managedPhase,
   storedDoc,
+  managedTournamentView,
 } from "../model/views";
+import { resizeSeats, seatsTaken } from "../model/seats";
+import { detailsMarkdown, setDetailsMarkdown } from "../model/eventDetails";
+import { reviseProgression } from "../model/clock";
 
 export const listPublic = query({
   args: { ...tournamentSearch.fields, ...publicWindow },
@@ -219,18 +228,19 @@ async function tournamentDetails(
     "organizations",
     tournament.organizationId,
   );
+  const registeredCount = await seatsTaken(ctx, tournament._id);
 
   return {
     tournament: {
-      ...publicTournamentView(tournament, publication.pairings),
+      ...(await publicTournamentView(ctx, tournament, publication.pairings)),
       ...(tournament.automaticWaitlist
-        ? { queueBusy: await queueBusy(ctx, tournament) }
+        ? { queueBusy: await queueBusy(ctx, tournament, registeredCount) }
         : {}),
     },
     publication,
     ...playerFacingOrganizer(organization),
     series: await linkToSeries(ctx, tournament, inviteCode),
-    registeredCount: tournament.confirmedRegistrationCount,
+    registeredCount,
     joinAccess: {
       invited: access.invited,
       ...(await guestJoinAccess(ctx, tournament, access.viewer)),
@@ -248,7 +258,18 @@ export const getManagedTournament = query({
     if (!found || !(await canOpenWorkspace(ctx, found.organizationId))) {
       return null;
     }
-    return { tournament: project(managedTournament, found) };
+    return { tournament: await managedTournamentView(ctx, found) };
+  },
+});
+
+// For the organizer's editor. Kept out of the manager's other queries, which
+// rerun as players register.
+export const getDetailsMarkdown = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { tournamentId }) => {
+    await requireOrganizerAccess(ctx, tournamentId);
+    return (await detailsMarkdown(ctx, tournamentId)) ?? null;
   },
 });
 
@@ -280,7 +301,7 @@ export const getTournamentSetup = query({
       .unique();
 
     return {
-      tournament: project(managedTournament, tournament),
+      tournament: await managedTournamentView(ctx, tournament),
       phases: phases.map((phase) => project(managedPhase, phase)),
       testConfig: testConfig && project(managedTestConfig, testConfig),
     };
@@ -386,6 +407,7 @@ export const createTournamentWithPhases = mutation({
       startDate: args.startDate,
       onDemand: args.onDemand,
       repeats: args.repeats,
+      registrationClosesAt: args.registrationClosesAt,
       timeZone: args.timeZone,
       venue: args.venue,
       playerCapacity: args.playerCapacity,
@@ -428,13 +450,20 @@ export const updateTournamentSetup = mutation({
     // deadline pairs with the fee: null clears it, a timestamp sets it.
     entryFeeCents: v.optional(v.number()),
     refundDeadline: v.optional(v.union(v.number(), v.null())),
+    // When registration closes by itself. null turns it off.
+    registrationClosesAt: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament, user } = await requireOrganizerAccess(
+    const { tournament: found, user } = await requireOrganizerAccess(
       ctx,
       args.tournamentId,
     );
+    // Moving a time that has passed never keeps registration open.
+    const tournament =
+      args.registrationClosesAt === undefined
+        ? found
+        : await settleClosing(ctx, found);
     requirePreStartEditable(tournament);
     if (
       args.format !== undefined ||
@@ -499,7 +528,6 @@ export const updateTournamentSetup = mutation({
       }
       if (startDate !== tournament.startDate) {
         patch.startDate = startDate;
-        requireOpensBeforeStart({ ...tournament, startDate });
         // Every registration carries a denormalized copy of the start date (it
         // orders player history pages), so a reschedule must rewrite them all —
         // hence the unchanged-date guard above, which keeps unrelated settings
@@ -530,6 +558,14 @@ export const updateTournamentSetup = mutation({
         );
       patch.checkInMinutes = validCheckInMinutes(args.checkInMinutes);
     }
+    if (args.registrationClosesAt !== undefined)
+      patch.registrationClosesAt = editedClosing(
+        tournament,
+        { ...tournament, ...patch },
+        args.registrationClosesAt,
+      );
+    if (patch.startDate !== undefined || "registrationClosesAt" in patch)
+      requireRegistrationTimes({ ...tournament, ...patch });
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (tournament.onDemand || tournament.formingFrom)
@@ -537,7 +573,7 @@ export const updateTournamentSetup = mutation({
       // A line holds more players than one session does.
       if (
         !tournament.onDemand &&
-        playerCapacity < tournament.confirmedRegistrationCount
+        playerCapacity < (await seatsTaken(ctx, tournament._id))
       ) {
         throw userError(
           "Player capacity cannot be lower than the confirmed registration count",
@@ -659,6 +695,17 @@ export const updateTournamentSetup = mutation({
 
     await checkSeriesEdit(ctx, tournament, { ...tournament, ...patch });
     await ctx.db.patch("tournaments", args.tournamentId, patch);
+    if (
+      patch.playerCapacity !== undefined &&
+      patch.playerCapacity !== tournament.playerCapacity
+    )
+      await resizeSeats(ctx, { ...tournament, ...patch });
+    if (
+      tournament.lifecycle === "upcoming" &&
+      "registrationClosesAt" in patch &&
+      patch.registrationClosesAt !== tournament.registrationClosesAt
+    )
+      await scheduleClosing(ctx, tournament._id, patch);
     // A new size can fill a session, or make room in one.
     await requestSeating(ctx, { ...tournament, ...patch });
     return args.tournamentId;
@@ -764,9 +811,9 @@ export const updatePairingsAutoPublish = mutation({
     }
     await ctx.db.patch("tournaments", tournament._id, {
       autoPublishPairings: args.autoPublishPairings,
-      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: Date.now(),
     });
+    await reviseProgression(ctx, tournament._id);
     return tournament._id;
   },
 });
@@ -786,10 +833,11 @@ export const updateTournamentDetails = mutation({
     if (tournament.lifecycle === "cancelled") {
       throw userError("Tournament has been cancelled");
     }
-    await ctx.db.patch("tournaments", args.tournamentId, {
-      detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
-      updatedAt: Date.now(),
-    });
+    await setDetailsMarkdown(
+      ctx,
+      args.tournamentId,
+      validDetailsMarkdown(args.detailsMarkdown),
+    );
     return args.tournamentId;
   },
 });
@@ -826,10 +874,7 @@ export const updateTournamentPhases = mutation({
       now,
     );
     // A phase can change format or round count without changing its id.
-    await ctx.db.patch("tournaments", args.tournamentId, {
-      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-      updatedAt: now,
-    });
+    await reviseProgression(ctx, args.tournamentId);
     // Removing the Player Meeting can release a full on-demand session.
     await requestSeating(ctx, tournament);
     return orderedPhaseIds;
@@ -867,6 +912,15 @@ export const openScheduledRegistration = internalMutation({
   returns: v.null(),
   handler: async (ctx, { tournamentId, opensAt }) => {
     await openScheduledRegistrationTransition(ctx, tournamentId, opensAt);
+    return null;
+  },
+});
+
+export const closeScheduledRegistration = internalMutation({
+  args: { tournamentId: v.id("tournaments"), closesAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, closesAt }) => {
+    await closeScheduledRegistrationTransition(ctx, tournamentId, closesAt);
     return null;
   },
 });
@@ -941,7 +995,7 @@ export const deleteTournament = mutation({
     // Small tournaments clear within one transaction; larger ones continue in
     // self-rescheduled batches to stay within transaction limits.
     if (await deleteTournamentOperationalDataBatch(ctx, args.tournamentId)) {
-      await ctx.db.delete("tournaments", args.tournamentId);
+      await deleteTournamentDocument(ctx, args.tournamentId);
       await deleteEmptySeries(ctx, tournament.seriesId);
     } else {
       await ctx.scheduler.runAfter(
@@ -972,7 +1026,7 @@ export const continueDeleteTournament = internalMutation({
       );
       return null;
     }
-    await ctx.db.delete("tournaments", args.tournamentId);
+    await deleteTournamentDocument(ctx, args.tournamentId);
     await deleteEmptySeries(ctx, tournament.seriesId);
     return null;
   },

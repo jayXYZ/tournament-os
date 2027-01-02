@@ -146,8 +146,11 @@ export function state({ query }: Sandbox, event: EventFixture) {
     if (orders.length !== 1) throw new Error("Expected one checkout order");
     const [order] = orders;
     const event = await ctx.db.get(order.${field});
+    const seats = await ctx.db.query("seatCounts")
+      .withIndex("by_ownerId_and_shard", q => q.eq("ownerId",event._id)).collect();
     return {order, registration:await ctx.db.get(order.registrationId),
-      count:event.confirmedRegistrationCount, lifecycle:event.lifecycle};
+      count:seats.reduce((sum, {taken}) => sum + taken, 0),
+      lifecycle:event.lifecycle};
   `)
 }
 

@@ -1,27 +1,32 @@
-import { Fragment, useEffect, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Fragment, useSyncExternalStore } from 'react'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
   mutationErrorMessage,
   useCheckInSelf,
   useLiveAlert,
   useMyAlerts,
 } from '@paper-pairings/core'
-import { useConvexConnectionState } from 'convex/react'
 import { toast } from 'sonner'
 import { AlertToast } from './alert-toast'
 import { useMatchSurface } from './match-surface'
 import { useSeatCardSeen } from './seat-surface'
 import type { MyAlertEvent } from '@paper-pairings/core'
+import { useConnectionState } from '@/hooks/use-connection-state'
 import { useAppAuth } from '@/lib/use-app-auth'
 
 /**
  * Every alert a signed-in player sees on the website, mounted once at the
- * root. To add one, write a component that subscribes to its own state and
- * returns an <AlertToast>, then render it here.
+ * root. The organizer workspace shows and reads none: an organizer running an
+ * event changes the very state these follow. To add one, write a component
+ * that subscribes to its own state and returns an <AlertToast>, then render it
+ * here.
  */
 export function PlayerAlerts() {
   const { userId } = useAppAuth()
-  if (!userId) return null
+  const organizing = useLocation({
+    select: ({ pathname }) => /^\/admin(\/|$)/i.test(pathname),
+  })
+  if (!userId || organizing) return null
   return (
     <Fragment key={userId}>
       <PlayingAlerts />
@@ -32,11 +37,13 @@ export function PlayerAlerts() {
 // Start, pairings, round clock and missing result, for each event the player
 // is in.
 function PlayingAlerts() {
-  const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
+  const { connectionCount, isWebSocketConnected } = useConnectionState()
   const visible = useTabVisible()
-  // A hidden tab stops listening. Coming back sets a new baseline, as a
-  // reconnect does, so nothing it missed is replayed.
-  const events = useMyAlerts(visible ? Math.max(1, connectionCount) : null)
+  // A hidden tab keeps listening but shows nothing, so coming back needs no
+  // new read and replays nothing it missed. Only a new connection asks again:
+  // Convex still holds the result from before the gap, and starting from that
+  // would make everything since look new.
+  const events = useMyAlerts(connectionCount)
   return events?.map((event) => (
     <Fragment key={event.myRegistrationId}>
       <EventAlert event={event} active={visible && isWebSocketConnected} />
@@ -90,8 +97,7 @@ function EventAlert({
 
 // An on-demand event gave the player a seat. Unlike the others this is no
 // passing notice: it stays until they check in, lose the seat or close it, and
-// a page opened later still shows it. Quiet hours don't apply, since the
-// player is waiting for it.
+// a page opened later still shows it.
 function SeatAlert({
   event,
   due,
@@ -141,14 +147,16 @@ function formatClock(at: number) {
   }).format(at)
 }
 
+// Whether the tab is in view.
 function useTabVisible() {
-  const [visible, setVisible] = useState(
-    () => typeof document !== 'undefined' && !document.hidden,
+  return useSyncExternalStore(
+    onVisibilityChange,
+    () => !document.hidden,
+    () => false,
   )
-  useEffect(() => {
-    const update = () => setVisible(!document.hidden)
-    document.addEventListener('visibilitychange', update)
-    return () => document.removeEventListener('visibilitychange', update)
-  }, [])
-  return visible
+}
+
+function onVisibilityChange(update: () => void) {
+  document.addEventListener('visibilitychange', update)
+  return () => document.removeEventListener('visibilitychange', update)
 }

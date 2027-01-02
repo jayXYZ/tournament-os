@@ -13,6 +13,7 @@ import {
   reviewReinstatement,
   seedOrganizer,
   playerStandings,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -347,6 +348,7 @@ test("a copy takes policy only and terminal events hide answers before archive c
     revision,
     date: "2027-03-08",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
   expect(
@@ -795,11 +797,10 @@ test.each([false, true])(
       revision,
       date: "2027-03-08",
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     });
-    const draft = await t.run((ctx) =>
-      ctx.db.get("tournaments", copy.tournamentId),
-    );
+    const draft = await t.run((ctx) => tournamentState(ctx, copy.tournamentId));
     expect(draft).toMatchObject({
       registrationFields: required,
       confirmedRegistrationCount: 0,
@@ -1398,7 +1399,7 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     expect(await player.query(privacy.mine, target)).toEqual(filing);
 
     // Keep within the enrollment bucket and file cap. Swiss seat cleanup
-    // is deferred above 512 players. Snapshots are retained above 1,024.
+    // is deferred above 512 players.
     for (let base = 1; base <= 1023; base += 100) {
       await vi.advanceTimersByTimeAsync(11 * 60000);
       await importRows(

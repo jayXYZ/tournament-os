@@ -1,12 +1,10 @@
-import {
-  useConvexConnectionState,
-  useQuery_experimental as useObservation,
-} from 'convex/react'
+import { useQuery_experimental as useObservation } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type {
   PlayerTournamentEvent,
   ViewerAuthGate,
 } from '@paper-pairings/core'
+import { useConnectionState } from '@/hooks/use-connection-state'
 import { useAppAuth } from '@/lib/use-app-auth'
 
 // Convex can retain the last event across a gap. Wait for an observation
@@ -17,7 +15,7 @@ export function useLiveConvention(
   viewer: ViewerAuthGate,
 ) {
   const { userId } = useAppAuth()
-  const { isWebSocketConnected, connectionCount } = useConvexConnectionState()
+  const { isWebSocketConnected, connectionCount } = useConnectionState()
   const expected =
     viewer === 'signedOut' ? null : viewer === 'ready' ? userId : undefined
   const result = useObservation({

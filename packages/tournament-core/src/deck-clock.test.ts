@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useDeckClock } from "./hooks";
-import type { SubscribeToWake } from "./client-clock";
+import { createClock } from "./clock";
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({ useQuery: query }));
@@ -19,15 +19,18 @@ const expires = released + reviewAfter;
 const lastMinute = expires - 27_000;
 
 let wake: Set<() => void>;
-const subscribeToWake: SubscribeToWake = (refresh) => {
-  wake.add(refresh);
-  return () => wake.delete(refresh);
-};
+const clock = createClock({
+  isVisible: () => true,
+  subscribe: (onChange) => {
+    wake.add(onChange);
+    return () => wake.delete(onChange);
+  },
+});
 let latest: number;
 let renders: number;
 function Probe({ at, enabled }: { at: number; enabled?: boolean }) {
   renders += 1;
-  latest = useDeckClock(at, { enabled, subscribeToWake });
+  latest = useDeckClock(clock, at, { enabled });
   return null;
 }
 let root: Root;
@@ -106,12 +109,33 @@ test("a timer left early by a clock correction waits out the remainder", () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("re-rendering keeps the timer and wake listener in place", () => {
+  vi.setSystemTime(expires - 1000);
+  const subscribe = vi.spyOn(clock, "subscribe");
+  render(lastMinute);
+  render(lastMinute);
+  render(lastMinute);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  subscribe.mockRestore();
+});
+
 test("a clock stepped back after the boundary crosses it again on time", () => {
   vi.setSystemTime(expires + 200);
   render(lastMinute);
   expect(latest).toBe(expires);
   vi.setSystemTime(expires - 300);
   render(lastMinute);
+  expect(latest).toBe(lastMinute);
+  advance(301);
+  expect(latest).toBe(expires);
+});
+
+test("a wake notices a clock stepped back after the boundary", () => {
+  vi.setSystemTime(expires + 200);
+  render(lastMinute);
+  expect(latest).toBe(expires);
+  vi.setSystemTime(expires - 300);
+  act(() => wake.forEach((refresh) => refresh()));
   expect(latest).toBe(lastMinute);
   advance(301);
   expect(latest).toBe(expires);

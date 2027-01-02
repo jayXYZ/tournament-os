@@ -18,7 +18,10 @@ import {
 import {
   adjustConfirmedRegistrationCount,
   registrationOpen,
+  takingEntries,
 } from "./registrations";
+import { hasSeats } from "./seats";
+import { changeWaitlist, waitlistState } from "./waitlistState";
 
 type Tournament = Doc<"tournaments">;
 type Registration = Doc<"tournamentRegistrations">;
@@ -65,7 +68,8 @@ export async function configureAdmission(
 
 // An open order can outlive its deadline or registration period until
 // scheduled cleanup runs. Re-check before charging that offer.
-export function currentOffer(
+export async function currentOffer(
+  ctx: QueryCtx,
   t: Tournament,
   order: Doc<"paymentOrders"> | null,
   now: number,
@@ -73,20 +77,28 @@ export function currentOffer(
   return (
     order?.offerExpiresAt !== undefined &&
     order.offerExpiresAt > now &&
-    order.offerGeneration === (t.offerGeneration ?? 0)
+    order.offerGeneration === (await waitlistState(ctx, t)).offerGeneration
   );
 }
 
 // Offers pace admission, never increment the seat count. Only the payment
-// webhook can convert a payable offer into a confirmed registration.
-export function roomForOffer(t: Tournament) {
-  return t.confirmedRegistrationCount + (t.openOffers ?? 0) < t.playerCapacity;
+// webhook can convert a payable offer into a confirmed registration. A caller
+// that has the exact count passes it.
+export async function roomForOffer(
+  ctx: QueryCtx,
+  t: Tournament,
+  taken?: number,
+) {
+  const { openOffers } = await waitlistState(ctx, t);
+  if (taken !== undefined) return taken + openOffers < t.playerCapacity;
+  return await hasSeats(ctx, t, openOffers + 1);
 }
-export function nextWaiting(ctx: QueryCtx, t: Tournament) {
-  return ctx.db
+export async function nextWaiting(ctx: QueryCtx, t: Tournament) {
+  const { closedThrough } = await waitlistState(ctx, t);
+  return await ctx.db
     .query("tournamentRegistrations")
     .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
-      q.eq("tournamentId", t._id).gt("waitlistTicket", t.closedThrough ?? 0),
+      q.eq("tournamentId", t._id).gt("waitlistTicket", closedThrough),
     )
     .first();
 }
@@ -101,9 +113,10 @@ export async function queueMoving(ctx: QueryCtx, t: Tournament) {
   );
 }
 // As queueMoving, or the seats left are already offered for payment.
-export async function queueBusy(ctx: QueryCtx, t: Tournament) {
+export async function queueBusy(ctx: QueryCtx, t: Tournament, taken?: number) {
   return (
-    !!t.automaticWaitlist && (!roomForOffer(t) || (await queueMoving(ctx, t)))
+    !!t.automaticWaitlist &&
+    (!(await roomForOffer(ctx, t, taken)) || (await queueMoving(ctx, t)))
   );
 }
 // Whether a reviewed application can wait in line: the event is full, or others
@@ -111,13 +124,14 @@ export async function queueBusy(ctx: QueryCtx, t: Tournament) {
 export async function canQueue(ctx: QueryCtx, t: Tournament) {
   return (
     !!t.automaticWaitlist &&
-    (!roomForOffer(t) || (await nextWaiting(ctx, t)) !== null)
+    (!(await roomForOffer(ctx, t)) || (await nextWaiting(ctx, t)) !== null)
   );
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
-  const ticket = (t.lastTicket ?? 0) + 1;
-  await ctx.db.patch("tournaments", t._id, { lastTicket: ticket });
-  return ticket;
+  const { lastTicket } = await changeWaitlist(ctx, t._id, (state) => ({
+    lastTicket: state.lastTicket + 1,
+  }));
+  return lastTicket;
 }
 export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
   if (t.automaticWaitlist && t.lifecycle === "upcoming")
@@ -130,10 +144,10 @@ export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
 
 export async function closeWaiting(ctx: MutationCtx, t: Tournament) {
   if (!t.automaticWaitlist) return;
-  await ctx.db.patch("tournaments", t._id, {
-    closedThrough: t.lastTicket ?? 0,
-    offerGeneration: (t.offerGeneration ?? 0) + 1,
-  });
+  await changeWaitlist(ctx, t._id, ({ lastTicket, offerGeneration }) => ({
+    closedThrough: lastTicket,
+    offerGeneration: offerGeneration + 1,
+  }));
   await requestPromotion(ctx, t);
 }
 
@@ -164,13 +178,13 @@ export async function advanceWaitlist(
     )
     .first();
   if (!row) return;
-  if (row.waitlistTicket! <= (t.closedThrough ?? 0)) {
+  if (row.waitlistTicket! <= (await waitlistState(ctx, t)).closedThrough) {
     await expireWaiting(ctx, row);
   } else {
     if (
       // Paused until registration opens again.
-      !registrationOpen(t) ||
-      !roomForOffer(t) ||
+      !takingEntries(t) ||
+      !(await roomForOffer(ctx, t)) ||
       !(await mayActAlone(ctx, t))
     )
       return;
@@ -211,7 +225,7 @@ export async function advanceWaitlist(
           participationStatus: "active",
           tournamentStartDate: t.startDate,
         });
-        await adjustConfirmedRegistrationCount(ctx, t, 1, Date.now());
+        await adjustConfirmedRegistrationCount(ctx, t, 1);
       }
     }
   }

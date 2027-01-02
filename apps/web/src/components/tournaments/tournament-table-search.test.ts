@@ -3,7 +3,6 @@ import {
   ALL_STATUSES,
   columnFiltersFromSearch,
   eventFilters,
-  parsePublicScheduleSearch,
   parseTournamentTableSearch,
   searchFromColumnFilters,
   settleTournamentTableSearch,
@@ -181,11 +180,4 @@ describe('searchFromColumnFilters', () => {
     })
     expect(searchFromColumnFilters([], 'public').status).toBeUndefined()
   })
-})
-
-test('the public schedule restores Open now and drops unknown views', () => {
-  expect(
-    parsePublicScheduleSearch({ view: 'open', format: 'draft' }),
-  ).toMatchObject({ view: 'open', format: 'draft' })
-  expect(parsePublicScheduleSearch({ view: 'bogus' }).view).toBeUndefined()
 })

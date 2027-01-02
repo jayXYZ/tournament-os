@@ -16,25 +16,29 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 const state = vi.hoisted(() => {
   const answers: {
     standings: unknown
-    matches: (args: { roundId?: string }) => unknown
+    matches: (args: { roundId?: string; slice?: number }) => unknown
     calls: Array<{ name: string; args: unknown }>
   } = { standings: undefined, matches: () => undefined, calls: [] }
   return answers
 })
 
-vi.mock('convex/react', () => ({
-  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
-    const name = getFunctionName(query)
-    state.calls.push({ name, args })
-    if (name === 'tournaments/publicResults:getPublicStandings') {
-      return state.standings
-    }
-    if (name === 'tournaments/publicResults:getPublicMatches') {
-      return state.matches(args as { roundId?: string })
-    }
-    throw new Error(`Unexpected query ${name}`)
-  },
-}))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+      const name = getFunctionName(query)
+      state.calls.push({ name, args })
+      if (name === 'tournaments/publicResults:getPublicStandings') {
+        return state.standings
+      }
+      if (name === 'tournaments/publicResults:getPublicMatches') {
+        return state.matches(args as { roundId?: string; slice?: number })
+      }
+      throw new Error(`Unexpected query ${name}`)
+    },
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 
 const { TournamentPublicResults } = await import('./tournament-public-results')
 
@@ -73,6 +77,7 @@ function matchesFor(selected: number, roundCount = 2) {
       roundStatus: selected < roundCount ? 'completed' : 'in_progress',
       phaseOrder: 1,
       phaseType: 'swiss',
+      slices: 1,
     },
     matches: [
       {
@@ -185,9 +190,23 @@ const clean = (value: string) => value.replace(/\s+/g, ' ').trim()
 const text = () => clean(container.textContent)
 
 function rows() {
-  return Array.from(container.querySelectorAll('li')).map((item) =>
+  return Array.from(container.querySelectorAll('[role=listitem]')).map((item) =>
     clean(item.textContent),
   )
+}
+
+function search(value: string) {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Find a player"]',
+  )!
+  act(() => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 }
 
 function button(label: string) {
@@ -208,6 +227,102 @@ describe('before the event starts', () => {
   })
 })
 
+describe('a finished event', () => {
+  const asked = (name: string) =>
+    state.calls.filter((call) => call.name.endsWith(name)).at(-1)?.args
+
+  test.each(['completed', 'cancelled'] as const)(
+    'that is %s reads its standings once',
+    (lifecycle) => {
+      const publication = {
+        pairings: false,
+        standings: true,
+        standingsOpen: true,
+      }
+      state.standings = standings
+      render('in_progress', publication)
+      render('in_progress', publication)
+      expect(asked('getPublicStandings')).toMatchObject({
+        publicCode: '7K3M9Q',
+      })
+      render(lifecycle, publication)
+      render(lifecycle, publication)
+      expect(asked('getPublicStandings')).toBe('skip')
+      expect(text()).toContain('Brook')
+    },
+  )
+
+  test('reads each round of matches once', () => {
+    const publication = {
+      pairings: true,
+      standings: false,
+      standingsOpen: false,
+    }
+    state.matches = (args) =>
+      (args as unknown) === 'skip'
+        ? undefined
+        : matchesFor(args.roundId === roundId(1) ? 1 : 2)
+    render('completed', publication)
+    render('completed', publication)
+    expect(asked('getPublicMatches')).toBe('skip')
+    expect(text()).toContain('2 of 2 rounds')
+    act(() => button('Previous round').click())
+    expect(
+      state.calls.filter(
+        ({ args }) => (args as { roundId?: string }).roundId === roundId(1),
+      ),
+    ).not.toHaveLength(0)
+    expect(asked('getPublicMatches')).toBe('skip')
+    expect(text()).toContain('1 of 2 rounds')
+  })
+
+  test('keeps a round that loads in parts only once all of it is there', () => {
+    const publication = {
+      pairings: true,
+      standings: false,
+      standingsOpen: false,
+    }
+    const whole = matchesFor(2)
+    const [ada, cal, eve] = whole.matches
+    const sliced = { ...whole, round: { ...whole.round, slices: 2 } }
+    let second: unknown
+    state.matches = (args) =>
+      (args as unknown) === 'skip'
+        ? undefined
+        : args.slice === 0
+          ? { ...sliced, matches: [ada] }
+          : second
+    render('completed', publication)
+    render('completed', publication)
+    expect(rows()).toEqual([])
+    expect(asked('getPublicMatches')).toMatchObject({ slice: 1 })
+
+    second = { ...sliced, phases: [], matches: [eve, cal] }
+    render('completed', publication)
+    state.calls = []
+    render('completed', publication)
+    // Neither part is still subscribed.
+    expect(state.calls.map(({ args }) => args)).toEqual(['skip'])
+    expect(rows()).toHaveLength(3)
+
+    // Under way again, it goes back to every part and shows no half round.
+    second = undefined
+    render('in_progress', publication)
+    expect(asked('getPublicMatches')).toMatchObject({ slice: 1 })
+    expect(rows()).toHaveLength(3)
+  })
+
+  test('keeps listening while reviewed standings are still to be released', () => {
+    state.standings = { standings: null }
+    render('completed')
+    render('completed')
+    expect(asked('getPublicStandings')).not.toBe('skip')
+    state.standings = standings
+    render('completed')
+    expect(text()).toContain('Final standings')
+  })
+})
+
 describe('matches', () => {
   test('a live event opens on the latest round, with each match as a score slip', () => {
     state.matches = () => matchesFor(2)
@@ -219,6 +334,7 @@ describe('matches', () => {
         publicCode: '7K3M9Q',
         inviteCode: 'ABCDEFGHJK',
         roundId: undefined,
+        slice: 0,
       },
     })
     expect(text()).toContain('Round 2')
@@ -259,18 +375,22 @@ describe('matches', () => {
   test('the player search narrows the list by name', () => {
     state.matches = () => matchesFor(2)
     render('in_progress')
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Find a player"]',
-    )!
-    act(() => {
-      const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!
-      setValue.call(input, 'dee')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    search('dee')
     expect(rows()).toEqual(['2Cal vs DeeAwaiting'])
+  })
+
+  test('a typed letter draws the matches once, not again before they change', () => {
+    const answer = matchesFor(2)
+    let drawn = 0
+    Object.defineProperty(answer.matches[0], 'tableNumber', {
+      get: () => ++drawn,
+    })
+    state.matches = () => answer
+    render('in_progress')
+    const once = drawn
+    expect(once).toBeGreaterThan(0)
+    search('a')
+    expect(drawn).toBe(once * 2)
   })
 
   test('a released round with no matches says so, not that a search missed', () => {
@@ -317,7 +437,7 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual(['Rank 1Ada1–0–03', 'Rank 2Brook0–1–00'])
+    expect(standingRows).toEqual(['1 Ada 1–0–0 3', '2 Brook 0–1–0 0'])
   })
 
   test('a completed event does not call an earlier release final', () => {
@@ -379,6 +499,61 @@ test('restricted matches leave the last completed standings open', () => {
   expect(
     state.calls.every((call) => call.name.endsWith('getPublicStandings')),
   ).toBe(true)
+})
+
+test('a large round loads in parts and reads as one list', () => {
+  const whole = matchesFor(2)
+  const [ada, cal, eve] = whole.matches
+  const sliced = { ...whole, round: { ...whole.round, slices: 2 } }
+  let second: unknown
+  state.matches = ({ roundId: asked, slice }) =>
+    slice === 0
+      ? { ...sliced, matches: [ada] }
+      : asked === sliced.round.roundId
+        ? second
+        : null
+  render('in_progress')
+  // Half a round would read as the whole of it.
+  expect(rows()).toEqual([])
+
+  // Withdrawn meanwhile, so this part answers for the round before.
+  second = { ...matchesFor(1), phases: [], matches: [cal] }
+  render('in_progress')
+  expect(rows()).toEqual([])
+
+  second = { ...sliced, phases: [], matches: [eve, cal] }
+  render('in_progress')
+  expect(rows()).toEqual([
+    'ByeEve has the byeEve wins 2–0',
+    '1Ada vs BrookAda wins 2–1Player-reported',
+    '2Cal vs DeeAwaiting',
+  ])
+})
+
+test('a withdrawn round goes at once, even while the round before it loads', () => {
+  const current = matchesFor(2)
+  const inParts = (whole: typeof current) => ({
+    ...whole,
+    round: { ...whole.round, slices: 2 },
+  })
+  state.matches = ({ slice }) => ({
+    ...inParts(current),
+    matches: slice === 0 ? current.matches.slice(0, 1) : [],
+  })
+  render('in_progress')
+  expect(rows()).toHaveLength(1)
+
+  // The same round with a part missing keeps what it showed.
+  state.matches = ({ slice }) => (slice === 0 ? inParts(current) : undefined)
+  render('in_progress')
+  expect(rows().length).toBeGreaterThan(0)
+  expect(text()).toContain('Round 2')
+
+  const earlier = inParts(matchesFor(1, 1))
+  state.matches = ({ slice }) => (slice === 0 ? earlier : undefined)
+  render('in_progress')
+  expect(rows()).toEqual([])
+  expect(text()).not.toContain('Round 2')
 })
 
 test('a completed event with restricted standings opens on the matches', () => {

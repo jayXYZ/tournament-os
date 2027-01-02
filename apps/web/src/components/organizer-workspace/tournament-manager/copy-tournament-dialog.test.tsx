@@ -26,6 +26,7 @@ const preview = {
   entryFeeCents: 1000,
   decklistDeadline: '2027-03-07T09:30:00.000',
   refundDeadline: '2027-03-06T17:00:00.000',
+  registrationClosesAt: null,
   visibility: 'private',
 }
 let container: HTMLDivElement
@@ -100,11 +101,35 @@ test('reviews a week later in event time, edits a deadline, clears the other and
     date: '2027-03-14',
     decklistDeadline: '2027-03-14T08:15:00.000',
     refundDeadline: null,
+    registrationClosesAt: null,
   })
   expect(navigate).toHaveBeenCalledWith({
     to: '/admin/tournaments/$tournamentId/settings',
     params: { tournamentId: 'NEW123' },
   })
+})
+
+test('moves the registration closing time with the date', async () => {
+  await act(() => root.render(null))
+  query.mockReturnValue({
+    ...preview,
+    decklistRequired: false,
+    entryFeeCents: undefined,
+    decklistDeadline: null,
+    refundDeadline: null,
+    registrationClosesAt: '2027-03-06T20:00:00.000',
+  })
+  await render()
+  await act(() => container.querySelector('button')!.click())
+  expect(input('registration-closes').value).toBe('2027-03-13T20:00')
+  expect(submit().disabled).toBe(true)
+  await act(() => input('reviewed').click())
+  await act(() => submit().click())
+  expect(clone).toHaveBeenCalledWith(
+    expect.objectContaining({
+      registrationClosesAt: '2027-03-13T20:00:00.000',
+    }),
+  )
 })
 
 test('copies an on-demand event to another day without asking for deadlines', async () => {
@@ -119,6 +144,7 @@ test('copies an on-demand event to another day without asking for deadlines', as
     conventionId: 'con',
     decklistDeadline: null,
     refundDeadline: null,
+    registrationClosesAt: null,
   })
   await render()
   expect(document.body.textContent).toContain(
@@ -141,6 +167,7 @@ test('copies an on-demand event to another day without asking for deadlines', as
     },
     decklistDeadline: null,
     refundDeadline: null,
+    registrationClosesAt: null,
   })
 })
 
@@ -214,6 +241,7 @@ test('out-of-range saved or shifted deadlines need an explicit replacement or cl
     expect.objectContaining({
       decklistDeadline: '2027-03-14T09:00:00.000',
       refundDeadline: null,
+      registrationClosesAt: null,
     }),
   )
 })
@@ -255,6 +283,7 @@ test('copies a registration-only event without competition or payment controls',
     entryFeeCents: undefined,
     decklistDeadline: null,
     refundDeadline: null,
+    registrationClosesAt: null,
   })
   await render()
   await act(() => container.querySelector('button')!.click())
@@ -274,6 +303,7 @@ test('copies a registration-only event without competition or payment controls',
     date: '2027-03-14',
     decklistDeadline: null,
     refundDeadline: null,
+    registrationClosesAt: null,
   })
 })
 

@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { requireCurrentUser } from "../model/access";
 import { userError } from "../model/errors";
 import { checkInSelf as checkIn } from "../model/attendance";
 import { applyMatchResult } from "../model/matchResults";
@@ -18,14 +19,15 @@ import { matchLogForRegistration } from "../model/playerResults";
 import {
   ownPlace,
   ownPlaceValidator,
-  publicStandings,
+  standingsForKey,
+  standingsKey,
   publicStandingsValidator,
   publishedDecklistValidator,
 } from "../model/publicResults";
 import {
-  currentMatchForPlayer,
   opponentDecklist,
   opponentDecklistLink,
+  playerViewWithRows,
   playerViewValidator,
 } from "../model/playerView";
 import {
@@ -38,7 +40,6 @@ import {
   requireTournament,
 } from "../model/tournaments";
 import { currentUserOrNull } from "../model/access";
-import { ensureCurrentUser } from "../model/users";
 import { missedCheckInValidator } from "../validators";
 import { enforceRateLimit } from "../rateLimits";
 import { matchHistory } from "../model/views";
@@ -56,28 +57,26 @@ export const getMyCurrentMatch = query({
       ctx,
       args.tournamentId,
     );
-    const view = await currentMatchForPlayer(ctx, tournament, registration);
-    const { settings, effective, configured, limits } = await choices(
+    const { rows, ...view } = await playerViewWithRows(
+      ctx,
+      tournament,
+      registration,
+    );
+    const { effective, configured, limits } = await choices(
       ctx,
       user._id,
       tournament._id,
     );
-    const match =
-      view.kind === "match"
-        ? await ctx.db.get("tournamentMatches", view.match._id)
-        : null;
-    const round =
-      match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
     // A first-time opt-in must observe an already-started clock silently.
-    if (!configured && !limits && !round?.clockStarted) return view;
+    if (!configured && !limits && !rows?.round.clockStarted) return view;
     return {
       ...view,
       alerts: {
         inApp: effective.inApp,
-        zone: settings.zone,
-        quiet: settings.quiet,
-        clockStarted: !!round?.clockStarted,
-        reminder: !!match && reminderIsDue(tournament, match, registration._id),
+        clockStarted: !!rows?.round.clockStarted,
+        reminder:
+          !!rows &&
+          (await reminderIsDue(ctx, tournament, rows.match, registration._id)),
       },
     };
   },
@@ -113,19 +112,31 @@ export const getMyMatchHistory = query({
   },
 });
 
-// The public table for an event whose standings not everyone may read: a
-// private or suspended one, or registered-only standings. Otherwise the apps
-// share getPublicStandings.
-export const getLatestStandings = query({
+// How an entrant reads the public table when not everyone may: in a private or
+// suspended event, or one with registered-only standings. Otherwise the apps
+// share getPublicStandings. Null until a round is released.
+export const getStandingsKey = query({
   args: { tournamentId: v.id("tournaments") },
-  returns: publicStandingsValidator,
+  returns: v.union(
+    v.null(),
+    v.object({ key: v.string(), roundNumber: v.number() }),
+  ),
   handler: async (ctx, args) => {
     const { tournament } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    return await publicStandings(ctx, tournament);
+    return await standingsKey(ctx, tournament);
   },
+});
+
+// The table that key opens, or null once the key is out of date. It must not
+// read the viewer's identity: the key is the authorization, and every entrant
+// shares one cached result.
+export const getStandingsTable = query({
+  args: { tournamentId: v.id("tournaments"), key: v.string() },
+  returns: publicStandingsValidator,
+  handler: (ctx, args) => standingsForKey(ctx, args.tournamentId, args.key),
 });
 
 // Which row of either table is the viewer's. Kept apart so that the table
@@ -201,7 +212,7 @@ export const checkInSelf = mutation({
   returns: v.null(),
   handler: async (ctx, { tournamentId }) => {
     await enforceRateLimit(ctx, "checkInSelf");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, tournamentId);
     await checkIn(ctx, tournament, user);
     return null;
@@ -213,7 +224,7 @@ export const dropSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(
       ctx,
@@ -241,7 +252,7 @@ async function requireMatchParticipant(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const user = await ensureCurrentUser(ctx);
+  const user = await requireCurrentUser(ctx);
   const match = await requireMatch(ctx, matchId);
   // Participation is settled first, and as a plain Error: anyone else holding
   // a match id — unregistered or seated elsewhere — gets production's generic

@@ -1,7 +1,7 @@
 # Pairing alerts and delivery capture
 
 A signed-in player hears about a new assignment while the app is open. On
-the website that means [any page](#alerts-on-the-website). On the phone it
+the website that means [any page outside the organizer workspace](#alerts-on-the-website). On the phone it
 means any tab of the event's Player View. Each gets one announcement, plus a
 six-second toast outside Match. Focus or hover pauses the dismissal timer. No
 toast is saved. Pairings never produce email. The native push handler leaves
@@ -10,19 +10,26 @@ foreground announcements to Player View.
 ## Alerts on the website
 
 [PlayerAlerts](../apps/web/src/components/player-alerts/player-alerts.tsx) is
-mounted once at the root for signed-in users. It covers every event the player
+mounted once at the root for signed-in users. It reads and shows nothing under
+`/admin`, so an organizer who is also playing hears about their own matches on
+the player pages or their phone. It covers every event the player
 is active in, with the four in-app categories: tournament start, pairings,
 round clock and missing result. **View match** opens Match in that event's
 player controller. An open controller reports whether Match is in view, so
 pairings, start and clock alerts are then read to screen readers without a
 toast. The missing result reminder still shows.
 
-All events come from one query, `getMyAlerts`. It reads up to 64 entries that
-haven't ended and, for each event under way, the player's own seat, round and
-settings. It never reads the opponent, decklists or roster, and a held round
-says only that pairings are pending. A hidden tab unsubscribes. First load,
-reconnecting and returning to the tab set a baseline, so nothing missed is
-replayed. Suspended events alert nobody, as with push. The alert rules are in
+All events come from one query, `getMyAlerts`. It reads up to 64 confirmed,
+active entries whose events haven't ended, earliest start first, and the
+player's account settings once. For each event under way it also reads the
+player's own seat, round and any settings they changed for that event.
+It never reads the opponent, decklists or roster, and a held round says only
+that pairings are pending. A hidden tab keeps the same subscription and shows
+nothing. First load, reconnecting and returning to the tab set a baseline, so
+what arrived in the meantime isn't replayed. A browser can freeze a hidden tab
+without closing its socket. An update that was still waiting then arrives after
+the return and alerts as new. Only a reconnect asks the server again.
+Suspended events alert nobody, as with push. The alert rules are in
 [useLiveAlert](../packages/tournament-core/src/pairing-alert.ts), shared with
 the phone.
 
@@ -83,10 +90,12 @@ isolated test event. All functions below are
    `confirmed` or `undeliverable`. No outcome proves a real device received it.
 3. Use `diagnostics` with the current epoch milliseconds in `now` for a
    bounded sample of queued, leased, sending, failed, suppressed and parked
-   work. The sweep runs every 15 seconds. It resumes unfinished pages and
-   reclaims abandoned leases. A temporary refusal gets one automatic retry
-   after at least ten seconds within the publication minute. An uncertain
-   handoff parks until a receipt resolves it.
+   work. While any lease is out, one check per channel runs as the next lease
+   ends. It resends work whose worker was lost before the handoff and parks
+   work lost after it. A sweep every five minutes resumes unfinished pages. A
+   temporary refusal gets one automatic retry after at least ten seconds within
+   the publication minute. An uncertain handoff parks until a receipt resolves
+   it.
 4. For a definite failure, correct the simulated response and call `retry`
    with the original delivery ID. Provider delays, expiry and eligibility
    still apply. A parked or accepted delivery cannot be retried.
@@ -100,8 +109,10 @@ F15 handles [explicit invitations](invitation-email.md) through the shared lease
 and attempt log. Email uses a separate adapter and never falls back from push.
 
 The sweep also runs when there are no routes. It reads bounded indexed
-ranges. Diagnostics report overdue page time only and show recent terminal
-rows first. An operator cannot extend a pairing's one-minute lifetime.
+ranges, and it is only a backstop for scheduled work that failed outright.
+A pairing alert lasts one minute, so don't rely on the sweep to rescue one.
+Diagnostics report overdue page time only and show recent terminal rows
+first. An operator cannot extend a pairing's one-minute lifetime.
 Expired failures remain available for diagnosis.
 
 The queue reserves 64 recipient leases for push and four for email across all
@@ -111,9 +122,9 @@ its own eligibility check, retry history and receipt. If the ticket count
 differs from the number sent, the whole request is uncertain. If Expo
 rejects a batch with HTTP 400 or 413, recipients with an unused retry
 and enough time before expiry get another eligibility check and an
-individual send. The recovery
-sweep checks both channels. A slow invitation cannot take a
-push lease. Both channels still use the same deployment and scheduler.
+individual send. The recovery sweep checks both channels. A slow
+invitation cannot take a push lease. Both channels still use the same
+deployment and scheduler.
 
 Before enabling Resend and live push together, rehearse simultaneous
 pairing releases at 17, 128, 512 and 2,048 eligible devices with an
@@ -129,12 +140,9 @@ Use [the environment contract](environment.md#native-push-f16) for builds
 and server settings. Push starts off. Allow it under Notifications,
 enable the phone and save the account defaults. These are in the mobile app.
 The website offers in-app alerts only, in account settings and per event
-under **More**. Device permission remains
-independent. Choose a preferred phone there. An event override can mute an
-account category, and a convention override never flows into tournaments.
-Local quiet hours use an IANA zone and suppress alerts without replay,
-including in-app alerts on the website.
-Keep the backend time zone database dependency up to date.
+under **More**. Device permission remains independent. Choose a preferred
+phone there. An event override can mute an account category, and a convention
+override never flows into tournaments.
 
 Without a draft, a held first round gives active entrants a generic
 start notice, and automatic first publication combines start and
@@ -162,10 +170,9 @@ suspension. The delivery has no round and expires at the deadline. Before handof
 the worker checks that the player still holds the seat, has that same deadline
 and hasn't checked in.
 
-It follows the **Tournament start** push switch and quiet hours, so a player in
-line during their quiet hours isn't told. The app shows the banner even while it
-is open. A tap opens the session, or the line once the seat is gone. The message
-names neither the event nor its players.
+It follows the **Tournament start** push switch. The app shows the banner even
+while it is open. A tap opens the session, or the line once the seat is gone. The
+message names neither the event nor its players.
 
 ### Result reminders
 

@@ -56,7 +56,8 @@ export function PairingsSettingsMenu({
         tournamentId: board.tournament._id,
         roundId,
       })
-      toast.success('Match results simulated.')
+      // Large rounds finish in batches after this returns.
+      toast.success('Entering simulated results.')
     }, 'Could not simulate match results.')
   }
 

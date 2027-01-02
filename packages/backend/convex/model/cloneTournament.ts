@@ -16,6 +16,7 @@ import {
   requireTournament,
 } from "./tournaments";
 import { project, storedDoc } from "./views";
+import { detailsMarkdown, setDetailsMarkdown } from "./eventDetails";
 
 // Allowlist only configuration. In particular, a running clock, attendance
 // lock and resolved dynamic round counts belong to this run alone.
@@ -37,7 +38,6 @@ export const policies = storedDoc("tournaments").pick(
   "buildDurationMs",
   "reminderMinutes",
   "entryFeeCents",
-  "detailsMarkdown",
 );
 export const basics = storedDoc("tournaments").pick(
   "organizationId",
@@ -96,6 +96,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
   const phases = await copiedPhases(ctx, tournamentId);
   const settings = project(basics, tournament);
   const options = project(policies, tournament);
+  const details = await detailsMarkdown(ctx, tournamentId);
   const series =
     tournament.onDemand && tournament.seriesId && !tournament.inviteOnly
       ? await ctx.db.get("eventSeries", tournament.seriesId)
@@ -107,6 +108,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournamentId,
     settings,
     options,
+    details,
     phases,
     tournament.venueId,
     tournament.venue,
@@ -114,6 +116,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.onDemand ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,
+    tournament.registrationClosesAt,
     repeats,
   ]);
   const digest = await crypto.subtle.digest(
@@ -121,7 +124,16 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     new TextEncoder().encode(snapshot),
   );
   const revision = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { tournament, user, settings, options, phases, repeats, revision };
+  return {
+    tournament,
+    user,
+    settings,
+    options,
+    details,
+    phases,
+    repeats,
+    revision,
+  };
 }
 
 const localFormat = "YYYY-MM-DDTHH:mm:ss.SSS";
@@ -176,6 +188,7 @@ export const clonePreview = preview.extend({
   start: v.string(),
   decklistDeadline: v.union(v.string(), v.null()),
   refundDeadline: v.union(v.string(), v.null()),
+  registrationClosesAt: v.union(v.string(), v.null()),
 });
 
 export async function previewClone(
@@ -198,6 +211,7 @@ export async function previewClone(
       ? null
       : local(tournament.decklistDeadline),
     refundDeadline: local(tournament.refundDeadline),
+    registrationClosesAt: local(tournament.registrationClosesAt),
   };
 }
 
@@ -210,14 +224,23 @@ export const cloneArgs = v.object({
   hours: v.optional(v.object({ opensAt: v.string(), closesAt: v.string() })),
   decklistDeadline: v.union(v.string(), v.null()),
   refundDeadline: v.union(v.string(), v.null()),
+  registrationClosesAt: v.union(v.string(), v.null()),
 });
 
 export async function cloneTournament(
   ctx: MutationCtx,
   args: Infer<typeof cloneArgs>,
 ) {
-  const { tournament, user, settings, options, phases, repeats, revision } =
-    await sourceSettings(ctx, args.tournamentId);
+  const {
+    tournament,
+    user,
+    settings,
+    options,
+    details,
+    phases,
+    repeats,
+    revision,
+  } = await sourceSettings(ctx, args.tournamentId);
   if (revision !== args.revision)
     throw userError(
       "The source settings changed. Reopen the copy dialog to review them.",
@@ -227,9 +250,13 @@ export async function cloneTournament(
   // Copy only the scheduling and admission settings of a standalone event.
   // Never apply competition, payment, convention or free-text data to this draft.
   if (settings.format === "registration only") {
-    if (args.decklistDeadline !== null || args.refundDeadline !== null)
+    if (
+      args.decklistDeadline !== null ||
+      args.refundDeadline !== null ||
+      args.registrationClosesAt !== null
+    )
       throw userError(
-        "Registration-only events cannot have deadlines for decks or refunds.",
+        "Registration-only events cannot have deadlines for decks, refunds or registration.",
       );
     const { tournamentId } = await createTournament(ctx, {
       organizationId: settings.organizationId,
@@ -261,6 +288,14 @@ export async function cloneTournament(
     args.refundDeadline === null
       ? undefined
       : resolveWallTime(args.refundDeadline, zone, "refund deadline");
+  const registrationClosesAt =
+    args.registrationClosesAt === null
+      ? undefined
+      : resolveWallTime(
+          args.registrationClosesAt,
+          zone,
+          "registration closing time",
+        );
 
   if (options.entryFeeCents !== undefined)
     await requireTournamentFee(ctx, tournament, options.entryFeeCents);
@@ -274,6 +309,7 @@ export async function cloneTournament(
     ...settings,
     ...start,
     repeats,
+    registrationClosesAt,
     venue: tournament.venueId,
     phases,
   });
@@ -283,6 +319,7 @@ export async function cloneTournament(
     refundDeadline,
     ...(await decklistSettingsPatch(ctx, draft, user, { decklistDeadline })),
   });
+  await setDetailsMarkdown(ctx, tournamentId, details);
   await restorePhaseOverrides(ctx, phases, phaseIds);
   if (tournament.conventionId) {
     const { convention } = await requireConventionOrganizerAccess(

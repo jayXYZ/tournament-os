@@ -1,0 +1,38 @@
+/* Hold-to-confirm button (components/ui/hold-button.tsx). The fill itself is
+   driven by --hold-progress from JS; these cover the success check draw and
+   the pending pulse. */
+.hold-fill {
+  clip-path: inset(0 calc((1 - var(--hold-progress, 0)) * 100%) 0 0);
+}
+@keyframes hold-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.hold-check-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: hold-check 0.35s ease-out 0.05s backwards;
+}
+@keyframes hold-pending-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.hold-pending-pulse {
+  animation: hold-pending-pulse 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Keep the gesture clock running. Invert the face once on press,
+     then show the pending and success states without sweeping the label. */
+  .hold-fill {
+    clip-path: none;
+  }
+  [data-phase='idle'] > .hold-fill {
+    visibility: hidden;
+  }
+  .hold-check-draw,
+  .hold-pending-pulse {
+    animation: none;
+  }
+}

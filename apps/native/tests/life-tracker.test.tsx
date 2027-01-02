@@ -1,6 +1,6 @@
 import { act, useContext, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Animated, Easing, Platform } from "react-native";
+import { Animated, AppState, Easing, Platform } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ledger } from "@/lib/life-history";
@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   focused: vi.fn(),
   ready: vi.fn(),
   play: () => {},
+  menu: undefined as unknown,
   back: vi.fn(),
   canGoBack: vi.fn(),
   reset: vi.fn(),
@@ -142,7 +143,9 @@ vi.mock("expo-router/native-tabs", () => {
         hidden: boolean;
         children: ReactNode;
       }) {
-        mocks.play = useContext(TrackerMenuContext).play;
+        const menu = useContext(TrackerMenuContext);
+        mocks.menu = menu;
+        mocks.play = menu.play;
         // Tab screens stay mounted once the player has opened them.
         const onTracker = mocks.path() === "/life-tracker";
         const [opened, setOpened] = useState(onTracker);
@@ -171,7 +174,7 @@ vi.mock("@clerk/expo/native-components", () => ({
   AuthView: () => <input aria-label="Clerk sign-in" />,
   UserProfileView: () => <input aria-label="Clerk verification" />,
 }));
-vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
+vi.mock("expo-symbols", () => ({ SymbolView: vi.fn(() => null) }));
 vi.mock("@/components/brand-mark", () => ({ BrandMark: () => null }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
@@ -208,7 +211,15 @@ vi.mock("@paper-pairings/core", async (original) => ({
   useMyCurrentMatch: mocks.current,
 }));
 
+let appState: Set<(state: string) => void>;
+// Taps wait for a pause before they are written. Leaving the app doesn't.
+function leave(state = "background") {
+  act(() => appState.forEach((change) => change(state)));
+}
+
+// What is on disk once the player has left the app.
 function savedGame() {
+  leave();
   const main = JSON.parse(mocks.file.textSync());
   const backup = mocks.backup.exists && JSON.parse(mocks.backup.textSync());
   return backup && backup.revision > (main.revision ?? 1)
@@ -283,6 +294,15 @@ beforeEach(() => {
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
+  appState = new Set();
+  vi.spyOn(AppState, "addEventListener").mockImplementation(
+    (_event, change) => {
+      appState.add(change as (state: string) => void);
+      return {
+        remove: () => appState.delete(change as (state: string) => void),
+      } as ReturnType<typeof AppState.addEventListener>;
+    },
+  );
   mocks.archives.clear();
   for (const file of [mocks.file, mocks.backup]) {
     file.exists = false;
@@ -880,6 +900,75 @@ test("returning to a tracker under another screen keeps both players' latest tap
   expect(savedTotals()).toEqual({ top: 18, bottom: 21 });
 });
 
+test("rapid taps are written once, after a pause", () => {
+  render();
+  const tap = () => act(() => button("Decrease top life").click());
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  tap();
+  wait(200);
+  tap();
+  wait(299);
+  expect(mocks.file.writeSync).not.toHaveBeenCalled();
+  wait(1);
+  expect(mocks.file.writeSync).toHaveBeenCalledOnce();
+  expect(savedTotals()).toEqual({ top: 18, bottom: 20 });
+  // Nothing new to save on the way out.
+  expect(mocks.backup.writeSync).not.toHaveBeenCalled();
+});
+
+test("taps that never pause are still written every two seconds", () => {
+  render();
+  for (let i = 0; i < 10; i++) {
+    act(() => button("Decrease top life").click());
+    act(() => vi.advanceTimersByTime(200));
+  }
+  expect(mocks.file.writeSync).toHaveBeenCalledOnce();
+});
+
+test.each(["inactive", "background"])(
+  "a tap just before the app goes %s is saved",
+  (state) => {
+    render();
+    act(() => button("Decrease top life").click());
+    leave(state);
+    expect(mocks.file.writeSync).toHaveBeenCalledOnce();
+    expect(JSON.parse(mocks.file.textSync()).current.changes).toMatchObject([
+      { side: "top", delta: -1 },
+    ]);
+  },
+);
+
+test("leaving the app retries a save that failed", () => {
+  render();
+  mocks.file.writeSync.mockImplementationOnce(() => {
+    throw new Error("Disk full");
+  });
+  act(() => button("Decrease top life").click());
+  act(() => vi.advanceTimersByTime(300));
+  expect(document.body.textContent).toContain("19");
+  leave("background");
+  expect(mocks.file.writeSync).toHaveBeenCalledTimes(2);
+  expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+});
+
+test("closing the tracker saves the last tap and stops listening", () => {
+  render();
+  act(() => button("Decrease top life").click());
+  act(() => root.render(null));
+  expect(mocks.file.writeSync).toHaveBeenCalledOnce();
+  expect(appState.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a tap re-renders only the half it changes", async () => {
+  const gear = vi.mocked((await import("expo-symbols")).SymbolView);
+  render();
+  const sides = () => gear.mock.calls.length;
+  const before = sides();
+  act(() => button("Decrease top life").click());
+  expect(sides() - before).toBe(1);
+});
+
 test("a corrupt save or failed write leaves counting usable", () => {
   mocks.file.exists = true;
   mocks.file.textSync.mockReturnValue('{"top":"bad","bottom":17}');
@@ -889,8 +978,10 @@ test("a corrupt save or failed write leaves counting usable", () => {
   render();
   act(() => button("Decrease bottom life").click());
   expect(document.body.textContent).toContain("19");
+  leave();
   expect(document.body.textContent).toContain("Couldn’t save");
   act(() => button("Increase top life").click());
+  leave();
   expect(document.body.textContent).not.toContain("Couldn’t save");
   expect(savedTotals()).toEqual({ top: 21, bottom: 19 });
 });
@@ -1332,6 +1423,7 @@ test("a failed archive write keeps the game readable and retries on the next tap
   expect(document.body.textContent).toContain("19");
   tap("Close life history");
   tap("Increase top life");
+  leave();
   expect(mocks.archives.size).toBe(1);
   expect(document.body.textContent).not.toContain("Couldn’t save");
   expect(savedTotals()).toEqual({ top: 21, bottom: 20 });
@@ -1346,25 +1438,30 @@ test("a truncated write preserves the last good score and archive index across r
   const tap = (label: string) => act(() => button(label).click());
   render();
   tap("Decrease bottom life");
+  leave();
   tap("Player 1 settings");
   tap("Reset");
   tap("Reset both players");
   tap("Increase top life");
+  leave();
   mocks.backup.writeSync.mockImplementationOnce(() => {
     mocks.backup.textSync.mockReturnValue('{"current":');
     throw new Error("interrupted");
   });
   tap("Increase top life");
+  leave();
   expect(document.body.textContent).toContain("Couldn’t save");
   // A second attempt must retry the damaged slot, never the good one.
   mocks.backup.writeSync.mockImplementationOnce(() => {
     throw new Error("interrupted");
   });
   tap("Increase top life");
+  leave();
   expect(mocks.file.writeSync).toHaveBeenCalledTimes(2);
   // Simulate process termination by remounting with the same files after a
   // write that's reported as successful but truncated on disk.
   tap("Increase top life");
+  leave();
   mocks.backup.textSync.mockReturnValue('{"current":');
   act(() => root.render(null));
   render();
@@ -1418,6 +1515,7 @@ test("a silently truncated archive stays pending until the file is verified", ()
   ).toBeTruthy();
   tap("Close life history");
   tap("Increase top life");
+  leave();
   expect(document.body.textContent).not.toContain("Couldn’t save");
   act(() => root.render(null));
   render();
@@ -1447,6 +1545,65 @@ test("a cold offline launch keeps life totals available without a roster, timer 
   expect(button("Player 1 settings")).toBeTruthy();
   expect(mocks.tournaments).not.toHaveBeenCalled();
   expect(mocks.current).not.toHaveBeenCalled();
+});
+
+test("Home loads its list while the session is checked and shows it only once live", () => {
+  const home = (network: object) => {
+    mocks.network.mockReturnValue({ live: false, scope: null, ...network });
+    act(() => root.render(<HomeScreen />));
+    return document.body.textContent;
+  };
+  mocks.viewer.mockReturnValue("ready");
+  mocks.tournaments.mockReturnValue({
+    status: "CanLoadMore",
+    results: [],
+    loadMore: vi.fn(),
+  });
+  home({ status: "checking", session: null });
+  home({ status: "unverified", session: "a" });
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+  const checking = home({ status: "checking", session: "a" });
+  expect(mocks.tournaments).toHaveBeenCalled();
+  expect(checking).toContain("Checking connection");
+  expect(checking).not.toMatch(/tournaments found|Your tournaments/);
+  const live = home({ status: "live", live: true, scope: "a", session: "a" });
+  expect(live).toMatch(/Your tournaments.*No active tournaments found so far/);
+  expect(live).not.toContain("Checking connection");
+  mocks.tournaments.mockClear();
+  expect(home({ status: "offline", scope: "a", session: "a" })).toContain(
+    "Offline",
+  );
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+});
+
+test("Home reads its list again when a check ends after a failed read", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const home = (network: object) => {
+      mocks.network.mockReturnValue({ scope: "a", session: "a", ...network });
+      act(() => root.render(<HomeScreen />));
+      return document.body.textContent;
+    };
+    const failed = () => {
+      throw new Error("private list diagnostic");
+    };
+    const empty = () => ({ status: "Exhausted", results: [] });
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(failed);
+    expect(home({ live: false, status: "checking" })).not.toContain("load");
+    mocks.tournaments.mockImplementation(empty);
+    expect(home({ live: true, status: "live" })).toContain("No active");
+
+    mocks.tournaments.mockImplementation(failed);
+    expect(home({ live: true, status: "live" })).toContain("Couldn’t load");
+    home({ live: false, status: "checking" });
+    expect(home({ live: true, status: "live" })).toContain("Couldn’t load");
+    home({ live: false, status: "checking" });
+    mocks.tournaments.mockImplementation(empty);
+    expect(home({ live: true, status: "live" })).toContain("No active");
+  } finally {
+    quiet.mockRestore();
+  }
 });
 
 test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
@@ -1527,4 +1684,13 @@ test("Home keeps scanning available after a failed list read and waits for exhau
   } finally {
     quiet.mockRestore();
   }
+});
+
+test("moving between tournament screens leaves the hidden tracker alone", () => {
+  render();
+  visit("/");
+  const menu = mocks.menu;
+  visit("/tournaments/ABC123");
+  visit("/notice");
+  expect(mocks.menu).toBe(menu);
 });

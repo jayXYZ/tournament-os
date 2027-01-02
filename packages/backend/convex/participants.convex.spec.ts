@@ -11,7 +11,12 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { createGuestParticipant } from "./model/participants";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  organizerIdentity,
+  seedOrganizer,
+  patchTournament,
+  tournamentState,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 const playerIdentity = {
@@ -53,7 +58,7 @@ async function seedGuestRegistration(
   contactEmail?: string,
 ) {
   return await t.run(async (ctx) => {
-    const tournament = await ctx.db.get("tournaments", tournamentId);
+    const tournament = await tournamentState(ctx, tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -72,7 +77,7 @@ async function seedGuestRegistration(
       tiebreakRandom: 99,
       updatedAt: Date.now(),
     });
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       confirmedRegistrationCount: tournament.confirmedRegistrationCount + 1,
     });
     return { participantId, registrationId };
@@ -397,7 +402,7 @@ test("registering into an event while the walk is still to run takes the guest's
       participationStatus: "active",
       entryFeeExempt: true,
     });
-    await ctx.db.patch("tournaments", current, {
+    await patchTournament(ctx, current, {
       confirmedRegistrationCount: 1,
     });
     return row!._id;
@@ -436,7 +441,7 @@ test("registering into an event while the walk is still to run takes the guest's
   });
   await t.run(async (ctx) => {
     expect(
-      (await ctx.db.get("tournaments", current))?.confirmedRegistrationCount,
+      (await tournamentState(ctx, current))?.confirmedRegistrationCount,
     ).toBe(1);
   });
 
@@ -611,8 +616,7 @@ test("a cancelled row cannot re-enter beside a live guest entry under the accoun
         ?.participantId,
     ).toBe(guest.participantId);
     expect(
-      (await ctx.db.get("tournaments", tournamentId))
-        ?.confirmedRegistrationCount,
+      (await tournamentState(ctx, tournamentId))?.confirmedRegistrationCount,
     ).toBe(1);
   });
 
@@ -623,7 +627,7 @@ test("a cancelled row cannot re-enter beside a live guest entry under the accoun
       entryStatus: "cancelled",
       participationStatus: undefined,
     });
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       confirmedRegistrationCount: 0,
     });
   });

@@ -1,6 +1,6 @@
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { FunctionReference } from 'convex/server'
 import type { PropsWithChildren } from 'react'
 
@@ -181,6 +181,17 @@ const session = {
   queueBusy: false,
   registrationRequiresApproval: false,
 }
+// The same event while players wait in its line.
+const line = {
+  ...session,
+  _id: 'line',
+  name: 'Friday Pod',
+  registeredCount: 5,
+  entryStatus: 'confirmed',
+  checkInMinutes: 5,
+  repeats: true,
+  place: 3,
+}
 // A scheduled event that repeats through the day.
 if (params.has('times'))
   Object.assign(tournament, {
@@ -229,7 +240,7 @@ const event = {
         }
       : null,
   badgeGate: null,
-  series: null,
+  series: params.has('series') ? { publicCode: 'LOCAL' } : null,
   joinAccess: { invited: false, canClaim: false },
 }
 const plannedRounds = location.search.includes('ready') ? 15 : 5
@@ -250,6 +261,7 @@ const phase = {
 const manualPairing = location.search.includes('unpaired')
 const round = {
   _id: 'r2',
+  matchSlices: 1,
   tournamentPhaseId: 'phase',
   roundNumber: 2,
   roundName: 'Round 2',
@@ -313,6 +325,7 @@ const answers: Record<string, unknown> = {
     publicCode: 'LOCAL',
     repeats: !params.has('times'),
     repeatHours: params.has('times') ? null : session.onDemand,
+    line: params.has('times') ? null : tournament,
     newest: tournament,
     registering: tournament,
     upcoming: [0, 1, 2].map((later) => ({
@@ -321,7 +334,12 @@ const answers: Record<string, unknown> = {
       name: `Friday Pod #${later + 1}`,
       startDate: startDate + later * 7200000,
       confirmedRegistrationCount: 8 - later,
+      ...(!params.has('times') && {
+        onDemand: undefined,
+        formingFrom: tournament._id,
+      }),
     })),
+    playing: [],
   },
   'series:get': {
     name: 'Friday Pod',
@@ -329,6 +347,7 @@ const answers: Record<string, unknown> = {
     organizationName: suspended ? null : organization.name,
     organizerReviewed: !unreviewed,
     suspended,
+    line: params.has('series') ? line : null,
     sessions: [
       ...(suspended ? [] : [session]),
       {
@@ -362,6 +381,18 @@ const answers: Record<string, unknown> = {
     count: badges === null ? 0 : 99,
     capped: badges !== null,
   },
+  // ?series=line leaves the viewer waiting.
+  'tournaments/player:getMySeat':
+    params.get('series') === ''
+      ? {
+          tournamentId: 'session-3',
+          publicCode: 'LOCAL',
+          name: 'Friday Pod #3',
+          lifecycle: 'upcoming',
+          checkIn: { by: Date.now() + 240_000, done: false, waitingFor: 2 },
+        }
+      : null,
+  'tournaments/player:getMissedCheckIn': null,
   'payments/queries:getMyBadgeOrder': null,
   'payments/queries:getMyBadgeRefundFlag': null,
   'payments/queries:getMyEntryOrder': null,
@@ -402,12 +433,11 @@ const answers: Record<string, unknown> = {
     settings: {
       enabled: false,
       detailed: false,
-      zone: 'America/New_York',
-      quiet: null,
       inApp: { tournament: true, pairing: true, round: false, reminder: false },
       push: { tournament: true, pairing: true, round: false, reminder: false },
     },
   },
+  'users:signInDue': null,
   'users:needsPlayerNames': location.search.includes('setup'),
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
@@ -439,6 +469,8 @@ const answers: Record<string, unknown> = {
           name: 'Weekend badge',
           priceCents: 1500,
           confirmedCount: 24,
+          salesOpen: true,
+          effectiveSaleEndDate: convention.endDate,
         },
       ]
     : [],
@@ -452,7 +484,7 @@ const answers: Record<string, unknown> = {
             description: 'Admission for all convention days.',
             priceCents: 2000,
             totalWithFeesCents: 2194,
-            onSale: true,
+            salesOpen: true,
             soldOut: false,
             saleStartDate: null,
             saleEndDate: convention.endDate,
@@ -470,6 +502,7 @@ const answers: Record<string, unknown> = {
     revision: 'local',
     repeats: false,
     decklistRequired: true,
+    registrationClosesAt: null,
   },
   'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')
     ? {
@@ -505,6 +538,7 @@ const answers: Record<string, unknown> = {
         },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
+  'tournaments/lifecycle:getDetailsMarkdown': null,
   'tournaments/lifecycle:getTournamentSetup': {
     tournament,
     phases: [phase],
@@ -658,7 +692,7 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/publicResults:getPublicMatches': {
     phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
-    round: { ...round, ...phase, roundId: round._id },
+    round: { ...round, ...phase, roundId: round._id, slices: 1 },
     matches: [
       {
         ...match,
@@ -730,12 +764,31 @@ if (replay) {
   answers['tournaments/rounds:listRoundStandings'] = replay.rows
   answers['tournaments/rounds:previewStandings'] = null
 }
+// The large-field timing supplies its own matches and standings.
+Object.assign(
+  answers,
+  (window as Window & { fieldAnswers?: Record<string, unknown> }).fieldAnswers,
+)
 
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined
   const key = getFunctionName(ref)
   if (!(key in answers)) throw new Error('Missing layout fixture: ' + key)
   return answers[key] ?? null
+}
+export function useQueries(
+  queries: Record<string, { query: FunctionReference<'query'>; args: unknown }>,
+) {
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(queries).map(([key, { query, args }]) => [
+          key,
+          useQuery(query, args),
+        ]),
+      ),
+    [queries],
+  )
 }
 export function useQuery_experimental({
   query,
@@ -801,6 +854,10 @@ const pages: Record<string, Array<unknown>> = {
   'tournaments/lifecycle:listPublic': [
     {
       ...tournament,
+      lifecycle: 'upcoming',
+      // The longest action: a scheduled opening.
+      registration: 'closed',
+      registrationOpensAt: startDate - 3600000,
       registeredCount: 24,
       organizationName: organization.name,
       venue: {
@@ -818,7 +875,13 @@ const pages: Record<string, Array<unknown>> = {
     ...listedSessions('con'),
   ],
   'conventions/lifecycle:listPublic': [
-    { ...convention, registeredCount: 12, organizationName: organization.name },
+    {
+      ...convention,
+      registeredCount: 12,
+      organizationName: organization.name,
+      // The longest action: badges that go on sale later.
+      sales: [{ opensAt: startDate - 3600000, closesAt: startDate }],
+    },
   ],
   'tournaments/lifecycle:listForOrganization': [
     { ...tournament, registeredCount: 24 },

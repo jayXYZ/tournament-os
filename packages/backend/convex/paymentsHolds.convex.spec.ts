@@ -13,6 +13,7 @@ import {
   seedOrganizer,
   orderNow,
   wholeDay,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -228,12 +229,17 @@ async function setup(
     return { ...row, entryStatus: entry.entryStatus };
   };
   const read = async () =>
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))!;
   // The sessions the line has created, oldest first.
   const sessions = async () =>
-    (await t.run((ctx) => ctx.db.query("tournaments").take(20))).filter(
-      (row) => row._id !== tournamentId,
-    );
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("tournaments").take(20);
+      return await Promise.all(
+        rows
+          .filter((row) => row._id !== tournamentId)
+          .map(async (row) => (await tournamentState(ctx, row._id))!),
+      );
+    });
   const checkIn = async (id: Id<"tournaments">, ...players: number[]) => {
     for (const n of players)
       await t

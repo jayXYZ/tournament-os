@@ -10,6 +10,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 
 const { query, confirmImport } = vi.hoisted(() => ({
   query: vi.fn(),
@@ -278,7 +279,7 @@ test('a standalone roster imports without competition controls and discards an o
                 eligibility: 'required',
               },
               lifecycle,
-            } as Doc<'tournaments'>
+            } as ManagedTournament
           }
           filter="awaiting_check_in"
           setFilter={vi.fn()}

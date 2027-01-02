@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ALERT_MS } from '@paper-pairings/core'
 import { toast } from 'sonner'
 
@@ -32,6 +32,7 @@ const sameAlert = (a: PlayerAlert | null, b: PlayerAlert | null) =>
     a.id === b.id &&
     a.text === b.text &&
     a.detail === b.detail &&
+    a.action.label === b.action.label &&
     a.deadline === b.deadline &&
     a.persist === b.persist &&
     a.announceOnly === b.announceOnly)
@@ -47,12 +48,17 @@ export function AlertToast({
   onClose,
 }: {
   alert: PlayerAlert | null | undefined
-  // The alert's time ran out, or the player closed it or used its action.
-  // Never called when the source withdraws it.
+  // The alert's six seconds ran out, or the player closed it or used its
+  // action. Never called when the source or the deadline withdraws it.
   onClose?: () => void
 }) {
   const [alert, setAlert] = useState<PlayerAlert | null>(null)
-  if (current !== undefined && !sameAlert(current, alert)) setAlert(current)
+  const [clock, setClock] = useState(0)
+  if (current !== undefined && !sameAlert(current, alert)) {
+    setAlert(current)
+    // It may have been late to arrive, and past its deadline already.
+    setClock(Date.now())
+  }
 
   const latest = useRef({ action: current?.action, onClose })
   useEffect(() => {
@@ -63,7 +69,6 @@ export function AlertToast({
   })
 
   const deadline = alert?.deadline
-  const [clock, setClock] = useState(0)
   useEffect(() => {
     if (deadline === undefined || clock >= deadline) return
     const timer = setTimeout(
@@ -76,9 +81,40 @@ export function AlertToast({
   const shown = live && !alert.announceOnly ? alert : null
   const spoken = live && alert.announceOnly ? alert : null
 
-  // Sonner pauses for the pointer but not for the keyboard.
+  // The pointer on any toast holds every alert, because one leaving would move
+  // the others out from under it. Kept from one alert to the next: a toast that
+  // arrives under or beside a still pointer causes no event. Followed only
+  // while a toast is up, since these fire on every move across the page.
+  const showing = shown !== null
+  const [hovered, setHovered] = useState(false)
+  useEffect(() => {
+    if (!showing) return
+    // The pointer may already be resting on another alert's toast.
+    setHovered(document.querySelector('[data-sonner-toast]:hover') !== null)
+    const hover = (target: EventTarget | null) =>
+      setHovered(
+        target instanceof Element && !!target.closest('[data-sonner-toast]'),
+      )
+    const over = (event: PointerEvent) => hover(event.target)
+    const out = (event: PointerEvent) => hover(event.relatedTarget)
+    document.addEventListener('pointerover', over)
+    document.addEventListener('pointerout', out)
+    return () => {
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('pointerout', out)
+      setHovered(false)
+    }
+  }, [showing])
+
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)
+  // Sonner also reports toasts that were withdrawn. Those have lost the key.
+  const close = useCallback((key: string) => {
+    if (toastKey.current !== key) return
+    toastKey.current = null
+    setFocusedId(null)
+    latest.current.onClose?.()
+  }, [])
   const id = shown?.id
   useEffect(() => {
     if (id === undefined) return
@@ -99,6 +135,8 @@ export function AlertToast({
       document.removeEventListener('focusout', focusOut)
       if (toastKey.current) toast.dismiss(toastKey.current)
       toastKey.current = null
+      // A removed button takes focus with it, often without a focusout.
+      setFocusedId(null)
     }
   }, [id])
 
@@ -106,37 +144,48 @@ export function AlertToast({
   const detail = shown?.detail
   const persist = !!shown?.persist
   const label = shown?.action.label
-  const held = persist || (id !== undefined && focusedId === id)
+  const held = persist || hovered || (id !== undefined && focusedId === id)
   useEffect(() => {
     const key = toastKey.current
     // No alert, or the player has closed this one.
     if (!key) return
-    // Sonner also reports toasts that were withdrawn. Those have lost the key.
-    const close = () => {
-      if (toastKey.current !== key) return
-      toastKey.current = null
-      setFocusedId(null)
-      latest.current.onClose?.()
-    }
     toast(text, {
       id: key,
       testId: key,
       description: detail,
-      duration: held ? Infinity : ALERT_MS,
+      duration: Infinity,
       closeButton: persist,
       classNames: { actionButton: 'h-8! px-3!' },
       action: {
         label,
         onClick: () => {
+          // A withdrawn toast can still be pressed while it animates out.
+          if (toastKey.current !== key) return
           const { action } = latest.current
-          close()
+          close(key)
           action?.run()
         },
       },
-      onDismiss: close,
-      onAutoClose: close,
+      onDismiss: () => close(key),
     })
-  }, [id, text, detail, label, persist, held])
+  }, [id, text, detail, label, persist, close])
+
+  // Not Sonner's timer. That one ignores the keyboard, runs under the pointer
+  // once a neighboring toast leaves, and stops for good after a press that
+  // never ends. New text gets its own six seconds.
+  useEffect(() => {
+    if (id === undefined || held) return
+    const timer = setTimeout(() => {
+      const key = toastKey.current
+      // The player has closed it.
+      if (!key) return
+      // Sonner takes a frame or two to dismiss. Closing first stops an update
+      // in between from bringing the toast back.
+      close(key)
+      toast.dismiss(key)
+    }, ALERT_MS)
+    return () => clearTimeout(timer)
+  }, [id, text, detail, held, close])
 
   const spokenId = spoken?.id
   useEffect(() => {

@@ -51,8 +51,10 @@ applies with `motion-safe`. A zero duration alone still allows a delay.
   completed check and success text without drawing or pulsing. The success
   status still lasts 1,400 ms. Preserve release, interruption, review,
   cancel and confirmation behavior from [CONTEXT](../../CONTEXT.md).
-- Keep the round clock's 500 ms sampling, score-entry focus frame, invitation
-  and conduct expiry, search and autocomplete debouncing, print and download
+- The round clock moves once per displayed second. The line under the
+  tournament tabs takes that second to travel, so it never stops.
+- Keep the round clock's ticks, score-entry focus frame, invitation
+  and conduct expiry, search debouncing, print and download
   cleanup independent of motion preferences.
 
 ## Repeat locally

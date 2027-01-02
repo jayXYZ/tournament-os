@@ -1,4 +1,12 @@
+import {
+  clearRoundTimer,
+  reviseProgression,
+  tournamentClock,
+  type TournamentClock,
+} from "./clock";
+import { seatsTaken } from "./seats";
 import { closeWaiting } from "./waitlist";
+import { startRecheck } from "./decklists";
 import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
@@ -8,7 +16,6 @@ import {
 } from "./startingTable";
 import { startBuildClock, startTimer } from "./timer";
 import {
-  deleteDraftSeats,
   draftIsLive,
   draftRefusal,
   deckDraft,
@@ -31,10 +38,12 @@ import {
   closedRegistration,
   logRegistration,
   registrationFieldsFor,
+  scheduleClosing,
   scheduleOpening,
   type RegistrationChoice,
 } from "./registrationState";
 import { recordFact, recordPairing } from "./outbox";
+import { hasSeats } from "./seats";
 import { deleteEmptySeries } from "./series";
 import { unpublishedTimes } from "./seriesSessions";
 import { closeConductHistory } from "./conductRetention";
@@ -44,6 +53,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attendanceRefusal, attendanceTotals } from "./attendance";
 import { logAuditEvent } from "./auditLog";
+import {
+  CLEANUP_BATCH_SIZE,
+  DATABASE_IO_BATCH_SIZE,
+  mapAsyncInBatches,
+} from "./batching";
 import { userError } from "./errors";
 import { OPEN_ORDER_STATUSES, syncOrganizationPaymentHold } from "./payments";
 import { deleteResultRevisionsForMatch } from "./matchResults";
@@ -53,7 +67,14 @@ import {
   cutoffPartitionForNextPhase,
   cutoffQualifiers,
 } from "./cutoffs";
-import { filterUnpaired } from "./manualPairing";
+import { filterUnpaired, playersIn } from "./manualPairing";
+import {
+  MatchTallies,
+  deleteRoundTallies,
+  seatedPlayers,
+  roundProgress,
+  type RoundProgress,
+} from "./matchTally";
 import { type PairingsNextStep, pairingsNextStep } from "./nextStep";
 import {
   buildDraftBracketPairings,
@@ -68,8 +89,10 @@ import {
   SWISS_FORMAT,
   advancePhaseCurrentRound,
   cancelPhase,
+  closeDraft,
   completePhase,
   currentPhaseOrNull,
+  openDraft,
   openPlayerMeeting,
   phasesInOrder,
   playerMeetingPending,
@@ -81,7 +104,7 @@ import {
   resolvePhaseTotalRounds,
   roundNumberInPhase,
   selectCurrentPhase,
-  setDraftStatus,
+  startBuilding,
   startPhase,
   swissPhaseByOrder,
   unwindPhaseStart,
@@ -92,6 +115,7 @@ import {
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  closingPassed,
   MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
@@ -107,11 +131,7 @@ import {
   singleEliminationSeatWinners,
   type BracketSeatWinner,
 } from "./singleElimination";
-import {
-  type RoundMatchWithPlayers,
-  standingsInRankOrder,
-  replaceStandingsForRound,
-} from "./standings";
+import { replaceStandingsForRound } from "./standings";
 import {
   type TournamentAccess,
   PAIRINGS_REWIND_RECORDED_RESULT_REASON,
@@ -179,6 +199,7 @@ export type PhaseBoard = {
 // place the same question gets answered from fresh reads.
 export type ProgressionFacts = {
   tournament: Doc<"tournaments">;
+  clock: TournamentClock;
   // Why review of the organization's name keeps this draft, or a start time
   // published with it, from publishing.
   // Loaded only during setup.
@@ -195,7 +216,7 @@ export type ProgressionFacts = {
   nextStartingTable: number | null;
   // Loaded only while the current round is in progress (rewind needs them).
   previousRound: Doc<"tournamentRounds"> | null;
-  matchesWithPlayers: RoundMatchWithPlayers[] | null;
+  progress: RoundProgress | null;
   unreportedMatchCount: number;
   currentRoundHasRecordedResult: boolean;
   // Active players holding no pairing in the current round. Computed only
@@ -258,7 +279,6 @@ export type ProgressionActions = {
   completeRound: ProgressionVerdict<{
     phase: Doc<"tournamentPhases">;
     round: Doc<"tournamentRounds">;
-    matchesWithPlayers: RoundMatchWithPlayers[];
     roundInPhase: number;
   }>;
   generateNextRound: ProgressionVerdict<
@@ -340,17 +360,10 @@ export async function analyzeProgression(
 
   const opening = awaitsRoundOne(tournament, round);
 
-  const matchesWithPlayers =
+  const progress =
     round?.roundStatus === "in_progress"
-      ? await roundMatchesWithPlayers(ctx, round._id)
+      ? await roundProgress(ctx, round._id)
       : null;
-  const unreportedMatchCount = (matchesWithPlayers ?? []).reduce(
-    (count, { match }) =>
-      match.matchStatus === "completed" ? count : count + 1,
-    0,
-  );
-  const currentRoundHasRecordedResult =
-    matchesWithPlayers !== null && roundHasRecordedResult(matchesWithPlayers);
   const previousRound =
     round?.roundStatus === "in_progress"
       ? await previousTournamentRound(ctx, round)
@@ -379,8 +392,11 @@ export async function analyzeProgression(
       : null;
   const unpairedActiveCount =
     heldSwiss && round && registrations !== null
-      ? filterUnpaired(registrations, matchesWithPlayers ?? [], round._id)
-          .length
+      ? filterUnpaired(
+          registrations,
+          await seatedPlayers(ctx, round._id),
+          round._id,
+        ).length
       : null;
   const playersAwaitingDetails =
     registrations !== null ? unnamedRegistrations(registrations) : null;
@@ -393,7 +409,7 @@ export async function analyzeProgression(
     phase?.phaseType === SINGLE_ELIMINATION_FORMAT &&
     phase.phaseTotalRounds !== null &&
     (roundInPhase ?? 1) < phase.phaseTotalRounds
-      ? await singleEliminationSeatWinners(ctx, round._id)
+      ? await singleEliminationSeatWinners(ctx, round)
       : null;
 
   // Whether the next phase's entry requirement can be met from the completed
@@ -447,15 +463,14 @@ export async function analyzeProgression(
       registrations ??
       (await activeRegistrations(ctx, tournament._id));
     const seated = new Set(
-      (await draftSeats(ctx, pairedDraft._id)).map(
-        (seat) => seat.registrationId,
-      ),
+      (await draftSeats(ctx, pairedDraft)).map((seat) => seat.registrationId),
     );
     undrafted = entering.filter(({ _id }) => !seated.has(_id));
   }
 
   const facts: ProgressionFacts = {
     tournament,
+    clock: await tournamentClock(ctx, tournament._id),
     publishRefusal:
       tournament.lifecycle === "setup"
         ? timetableRefusal(
@@ -470,9 +485,9 @@ export async function analyzeProgression(
     roundInPhase,
     nextStartingTable: await nextStartingTable(ctx, tournament, round),
     previousRound,
-    matchesWithPlayers,
-    unreportedMatchCount,
-    currentRoundHasRecordedResult,
+    progress,
+    unreportedMatchCount: progress?.outstanding ?? 0,
+    currentRoundHasRecordedResult: (progress?.entered ?? 0) > 0,
     unpairedActiveCount,
     activeRegistrations: registrations,
     playersAwaitingDetails,
@@ -510,43 +525,22 @@ export type LiveRoundSummary = {
 export function liveRoundSummary(
   facts: ProgressionFacts,
 ): LiveRoundSummary | null {
-  const { round, matchesWithPlayers } = facts;
-  if (
-    !round ||
-    round.roundStatus !== "in_progress" ||
-    matchesWithPlayers === null
-  ) {
+  const { round, progress } = facts;
+  if (!round || !progress) {
     return null;
   }
   const published =
     facts.tournament.lifecycle === "in_progress" &&
     isPairingsVisibleToPlayers(round);
-  let tableCount = 0;
-  let activeTableCount = 0;
-  let resultsIn = 0;
-  for (const { match, players } of matchesWithPlayers) {
-    if (players.some((player) => player.isBye)) {
-      continue;
-    }
-    tableCount += 1;
-    if (match.matchStatus === "completed") {
-      resultsIn += 1;
-    } else if (
-      published &&
-      players.length === 2 &&
-      match.tableNumber !== undefined &&
-      match.matchStatus === "upcoming" &&
-      !match.tableEmpty
-    ) {
-      activeTableCount += 1;
-    }
-  }
+  // A bye carries its result from the start, so every outstanding match is a
+  // table.
+  const tableCount = progress.matches - progress.byes;
   return {
     roundId: round._id,
     roundNumber: round.roundNumber,
     tableCount,
-    activeTableCount,
-    resultsIn,
+    activeTableCount: published ? progress.outstanding - progress.empty : 0,
+    resultsIn: tableCount - progress.outstanding,
   };
 }
 
@@ -646,7 +640,6 @@ function completeRoundVerdict(
     reason: null,
     phase,
     round,
-    matchesWithPlayers: facts.matchesWithPlayers ?? [],
     roundInPhase: facts.roundInPhase ?? 1,
   };
 }
@@ -816,7 +809,7 @@ export function advanceTarget({
   const generate = actions.generateNextRound;
   return JSON.stringify([
     facts.tournament._id,
-    facts.tournament.progressionRevision ?? 0,
+    facts.clock.progressionRevision,
     nextStep.kind,
     nextStep.kind === "publishPairings"
       ? (facts.round?.pairingRevision ?? 0)
@@ -927,7 +920,7 @@ export async function closeRegistration(
   ) {
     throw userError("Only an upcoming registration-only event can be closed.");
   }
-  if (expectedCount !== tournament.confirmedRegistrationCount)
+  if (expectedCount !== (await seatsTaken(ctx, tournament._id)))
     throw userError(
       "The confirmed count changed. Review the roster before closing registration.",
     );
@@ -1006,6 +999,10 @@ async function publishOne(
   { tournament, user }: ProgressionActor,
   choice: RegistrationChoice,
 ) {
+  if (choice !== "closed" && closingPassed(tournament))
+    throw userError(
+      `${tournament.name}'s registration closing time has passed. Change or clear it in Settings.`,
+    );
   const registration = registrationFieldsFor(tournament, choice);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
@@ -1019,6 +1016,7 @@ async function publishOne(
     updatedAt: Date.now(),
   });
   await scheduleOpening(ctx, tournament._id, registration);
+  await scheduleClosing(ctx, tournament._id, tournament);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -1058,7 +1056,7 @@ export async function startSession(
     !tournament?.formingFrom ||
     tournament.lifecycle !== "upcoming" ||
     tournament.pendingCleanup !== undefined ||
-    tournament.confirmedRegistrationCount < tournament.playerCapacity ||
+    (await hasSeats(ctx, tournament)) ||
     !(await mayActAlone(ctx, tournament))
   )
     return;
@@ -1195,6 +1193,7 @@ async function returnToUpcoming(
     lifecycle: "upcoming",
     attendanceAtStart: undefined,
   });
+  await startRecheck(ctx, tournament);
 }
 
 // Starting closed every checkout, so any still open is one the sweep has yet to
@@ -1248,12 +1247,12 @@ async function openingFieldSize(
   registrations: Doc<"tournamentRegistrations">[],
 ) {
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
-    const seats = await draftSeats(ctx, phase._id);
+    const seats = await draftSeats(ctx, phase);
     return draftSeatsFormBracket(seats) ? seats.length : registrations.length;
   }
   const draft = podDraft(await phasesInOrder(ctx, phase.tournamentId), phase);
   if (!draft) return registrations.length;
-  const seats = await draftSeats(ctx, draft._id);
+  const seats = await draftSeats(ctx, draft);
   const playing = new Set(registrations.map((player) => player._id));
   const podCounts = new Map<number, number>();
   for (const { registrationId, podNumber } of seats) {
@@ -1271,7 +1270,7 @@ async function openingBracketPairings(
   registrationsBySeed: Doc<"tournamentRegistrations">[],
 ) {
   if (phase.draftStatus !== undefined) {
-    const seats = await draftSeats(ctx, phase._id);
+    const seats = await draftSeats(ctx, phase);
     if (draftSeatsFormBracket(seats)) {
       return buildDraftBracketPairings(seats, registrationsBySeed);
     }
@@ -1327,11 +1326,8 @@ export async function pairFirstRoundOfTournament(
         });
   const starting = tournament.lifecycle !== "in_progress";
   if (starting) await beginPlay(ctx, tournament, registrations);
-  await ctx.db.patch("tournaments", tournament._id, {
-    // Pairing round one ends deck building, whatever its clock says.
-    roundTimer: undefined,
-    updatedAt: Date.now(),
-  });
+  // Pairing round one ends deck building, whatever its clock says.
+  await clearRoundTimer(ctx, tournament._id);
   await startPhase(ctx, phase, roundId);
   await recordPairing(ctx, tournament, roundId, starting);
   return roundId;
@@ -1372,7 +1368,7 @@ export async function publishPairings(
     phase.phaseType === SWISS_FORMAT &&
     filterUnpaired(
       field.filter((row) => row.participationStatus === "active"),
-      matches,
+      playersIn(matches),
       roundId,
     ).length
   )
@@ -1425,11 +1421,10 @@ export async function completeRound(
 
 // Lifecycle transitions also clear the clock, without a separate staff
 // timer action in the journal.
-async function recordTimerClear(
-  ctx: MutationCtx,
-  tournament: Doc<"tournaments">,
-) {
-  const roundId = tournament.roundTimer?.roundId;
+async function endRoundTimer(ctx: MutationCtx, tournament: Doc<"tournaments">) {
+  const { roundTimer } = await tournamentClock(ctx, tournament._id);
+  await clearRoundTimer(ctx, tournament._id);
+  const roundId = roundTimer?.roundId;
   if (roundId)
     await recordFact(ctx, tournament._id, {
       kind: "timer_changed",
@@ -1449,11 +1444,13 @@ async function executeCompleteRound(
   step: {
     phase: Doc<"tournamentPhases">;
     round: Doc<"tournamentRounds">;
-    matchesWithPlayers: RoundMatchWithPlayers[];
     roundInPhase: number;
   },
 ): Promise<Id<"tournamentRounds">> {
-  const { phase, round, matchesWithPlayers, roundInPhase } = step;
+  const { phase, round, roundInPhase } = step;
+  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, round._id);
+  if (matchesWithPlayers.some(({ match }) => match.matchStatus !== "completed"))
+    throw userError(ALL_RESULTS_REQUIRED);
   if (
     !isPairingsVisibleToPlayers(round) &&
     !heldTablesValid(
@@ -1494,14 +1491,9 @@ async function executeCompleteRound(
     kind: "round_completed",
     roundId: round._id,
   });
-  // The round is over, so its timer is too (patching undefined removes it).
-  if (tournament.roundTimer?.roundId === round._id) {
-    await recordTimerClear(ctx, tournament);
-    await ctx.db.patch("tournaments", tournament._id, {
-      roundTimer: undefined,
-      updatedAt: now,
-    });
-  }
+  // The round is over, so its timer is too.
+  const { roundTimer } = await tournamentClock(ctx, tournament._id);
+  if (roundTimer?.roundId === round._id) await endRoundTimer(ctx, tournament);
   if (roundInPhase >= requireResolvedPhaseTotalRounds(phase)) {
     await completePhase(ctx, phase._id);
   }
@@ -1540,13 +1532,7 @@ async function executeGenerateNextRound(
 ): Promise<Id<"tournamentRounds">> {
   // Defensive: completeRound clears the finished round's timer, so this only
   // fires if a stale timer somehow survived; the new round starts without one.
-  if (tournament.roundTimer) {
-    await recordTimerClear(ctx, tournament);
-    await ctx.db.patch("tournaments", tournament._id, {
-      roundTimer: undefined,
-      updatedAt: Date.now(),
-    });
-  }
+  await endRoundTimer(ctx, tournament);
   const { roundId, playerCount } =
     step.mode === "continuePhase"
       ? await continuePhaseWithNextRound(ctx, tournament, step)
@@ -1585,7 +1571,7 @@ async function continuePhaseWithNextRound(
     // at least one is still live, so the plan below has a match to create.
     const seatWinners =
       step.bracketSeatWinners ??
-      (await singleEliminationSeatWinners(ctx, currentRound._id));
+      (await singleEliminationSeatWinners(ctx, currentRound));
     const pairings = planSingleEliminationPairings(seatWinners);
     // The name comes from the new round's structural position, so a bracket
     // thinned by chained walkovers keeps its stage names.
@@ -1756,10 +1742,10 @@ async function executeCompleteTournament(
   await completePhase(ctx, step.phase._id);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
-    // A field that fell apart during a later phase's deck building.
-    roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  // A field that fell apart during a later phase's deck building.
+  await clearRoundTimer(ctx, tournament._id);
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
@@ -1819,17 +1805,20 @@ export async function cancelTournament(
   if (tournament.lifecycle === "in_progress") {
     const phase = await currentPhaseOrNull(ctx, tournament._id);
     if (phase?.phaseCurrentRound) {
+      const tallies = new MatchTallies(phase.phaseCurrentRound);
       for (const match of await roundMatches(ctx, phase.phaseCurrentRound)) {
         if (match.tableEmpty) {
+          tallies.change(match._id, match, { ...match, tableEmpty: undefined });
           await ctx.db.patch("tournamentMatches", match._id, {
             tableEmpty: undefined,
             updatedAt: Date.now(),
           });
         }
       }
+      await tallies.apply(ctx);
     }
   }
-  await recordTimerClear(ctx, tournament);
+  await endRoundTimer(ctx, tournament);
   // As for a convention, a link prepared for an unpublished draft goes too. A
   // series' link goes with the series below, unless it has other sessions.
   if (tournament.lifecycle === "setup" && !tournament.seriesId)
@@ -1843,7 +1832,6 @@ export async function cancelTournament(
     // Nothing the series opens later may lead back to an unpublished draft.
     ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
     formingFrom: undefined,
-    roundTimer: undefined,
     updatedAt: Date.now(),
   });
   if (tournament.lifecycle === "setup")
@@ -1966,14 +1954,15 @@ export async function cleanupRewoundRows(
     seats: Id<"tournamentMatchPlayers">[];
     automatic: Id<"tournamentMatches">[];
     byes: Id<"tournamentMatches">[];
-    standings: Id<"roundStandings">[];
   },
 ) {
-  for (const id of args.standings) await ctx.db.delete("roundStandings", id);
-  for (const id of args.seats)
-    await ctx.db.delete("tournamentMatchPlayers", id);
+  await mapAsyncInBatches(args.seats, DATABASE_IO_BATCH_SIZE, (id) =>
+    ctx.db.delete("tournamentMatchPlayers", id),
+  );
   for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
-  for (const id of args.byes) await ctx.db.delete("tournamentMatches", id);
+  await mapAsyncInBatches(args.byes, DATABASE_IO_BATCH_SIZE, (id) =>
+    ctx.db.delete("tournamentMatches", id),
+  );
 }
 
 export async function rewindLatestRound(
@@ -1995,7 +1984,9 @@ export async function rewindLatestRound(
   // Players have drafted and keep their seats, so the event stays under way.
   const endsPlay = !previousRound && phase.draftStatus === undefined;
   if (endsPlay) await requireCheckoutsClosed(ctx, tournament);
-  const matchesWithPlayers = facts.matchesWithPlayers ?? [];
+  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, round._id);
+  if (roundHasRecordedResult(matchesWithPlayers))
+    throw userError(PAIRINGS_REWIND_RECORDED_RESULT_REASON);
   const now = Date.now();
   // Reuse the confirmed field for late misses, elimination repair and names.
   const field = await participantRegistrations(ctx, tournament._id);
@@ -2023,38 +2014,39 @@ export async function rewindLatestRound(
   });
 
   // In either format a full draw costs 3,072 deletes before automatic
-  // revisions, retained standings or repairs to the promoted snapshot.
+  // revisions or restored registrations.
   // Even 1,024 players can exhaust the budget with concessions.
   const deferred =
-    tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+    (await seatsTaken(ctx, tournament._id)) > MAX_TOURNAMENT_PLAYERS / 4;
   // Only manual Swiss byes can push a draw past 1,024 matches. Keep
   // synchronous match deletes within that bound even when a late entry
   // forces a full standings rebuild. Removing the round retires these
   // byes immediately (see liveMatch). All two-player matches go now.
   const deferByes = matchesWithPlayers.length > MAX_TOURNAMENT_PLAYERS / 2;
-  const byes: Id<"tournamentMatches">[] = [];
-  for (const { match } of matchesWithPlayers) {
-    if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
-    else await ctx.db.delete("tournamentMatches", match._id);
-  }
+  const isDeferred = (match: Doc<"tournamentMatches">) =>
+    deferByes && match.currentResultKind === "bye";
+  const matches = matchesWithPlayers.map(({ match }) => match);
+  const byes = matches.filter(isDeferred).map((match) => match._id);
+  await mapAsyncInBatches(
+    matches.filter((match) => !isDeferred(match)),
+    DATABASE_IO_BATCH_SIZE,
+    (match) => ctx.db.delete("tournamentMatches", match._id),
+  );
+  await deleteRoundTallies(ctx, round._id);
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),
   );
   const automatic = matchesWithPlayers
     .filter(({ match }) => match.currentResultRevisionId)
     .map(({ match }) => match._id);
-  const standings = round.retainedStandings
-    ? (await standingsInRankOrder(ctx, round._id)).map((row) => row._id)
-    : [];
   if (deferred) {
-    // At most 512 each of seats, standings, byes and automatic revisions.
+    // At most 512 each of seats, byes and automatic revisions.
     // Each revision also takes one unique read. Only immutable IDs
     // cross the scheduling boundary, never reusable round numbers.
-    const batch = 512;
+    const batch = CLEANUP_BATCH_SIZE;
     for (
       let i = 0;
-      i <
-      Math.max(seats.length, automatic.length, byes.length, standings.length);
+      i < Math.max(seats.length, automatic.length, byes.length);
       i += batch
     ) {
       await ctx.scheduler.runAfter(
@@ -2064,12 +2056,11 @@ export async function rewindLatestRound(
           seats: seats.slice(i, i + batch),
           automatic: automatic.slice(i, i + batch),
           byes: byes.slice(i, i + batch),
-          standings: standings.slice(i, i + batch),
         },
       );
     }
-  } else await cleanupRewoundRows(ctx, { seats, automatic, byes, standings });
-  await recordTimerClear(ctx, tournament);
+  } else await cleanupRewoundRows(ctx, { seats, automatic, byes });
+  await endRoundTimer(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",
     roundId: round._id,
@@ -2100,12 +2091,11 @@ export async function rewindLatestRound(
     if (endsPlay) await returnToUpcoming(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
-    roundTimer: undefined,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     // Revoke CSV previews in both release modes, including identical replays.
     standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
     updatedAt: now,
   });
+  await reviseProgression(ctx, tournament._id);
 
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -2226,22 +2216,24 @@ export async function startDraft(
     throw userError("The draft has already started");
   }
   const { named: field } = await openingField(ctx, tournament, phase);
+  const seating = (tournament.draftsSeated ?? 0) + 1;
   const { podCount } = await writeDraftSeats(
     ctx,
     tournament,
     phase,
     phase.phaseOrder === 1 ? firstPhaseBracketSeedOrder(field) : field,
+    seating,
   );
-  await setDraftStatus(ctx, phase._id, "drafting");
+  await openDraft(ctx, phase._id, seating);
   if (phase.phaseOrder === 1) {
     await beginPlay(ctx, tournament, field);
     await lapseOpenCheckouts(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
-    draftsSeated: (tournament.draftsSeated ?? 0) + 1,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    draftsSeated: seating,
     updatedAt: Date.now(),
   });
+  await reviseProgression(ctx, tournament._id);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     ...(user
@@ -2272,7 +2264,7 @@ export async function startDeckBuilding(
   ) {
     throw userError("Seat the draft before starting deck building");
   }
-  await setDraftStatus(ctx, phase._id, "building");
+  await startBuilding(ctx, phase._id);
   const durationMs = await startBuildClock(ctx, tournament);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -2291,14 +2283,16 @@ export async function startDeckBuilding(
 // the first pick, a walk-in, or the wrong button. Undoing the first draft
 // undoes the event's start with it. Refused once the phase has a round: rewind that first.
 // A later phase can hold a draft too, kept when its first round was rewound.
-// It was seated from this one's results, so it goes as well.
+// It was seated from this one's results, so it goes as well. Letting go of the
+// seats takes effect at once, however many there are. They are deleted later.
 export async function undoDraft(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
   phase: Doc<"tournamentPhases">,
   expectedRevision: number,
 ): Promise<Id<"tournamentPhases">> {
-  if ((tournament.progressionRevision ?? 0) !== expectedRevision) {
+  const clock = await tournamentClock(ctx, tournament._id);
+  if (clock.progressionRevision !== expectedRevision) {
     throw userError("The tournament changed. Review the draft and try again.");
   }
   if (
@@ -2311,8 +2305,7 @@ export async function undoDraft(
   if (phase.phaseOrder === 1) await requireCheckoutsClosed(ctx, tournament);
   for (const undone of await phasesInOrder(ctx, tournament._id)) {
     if (undone.phaseOrder < phase.phaseOrder || !undone.draftStatus) continue;
-    await deleteDraftSeats(ctx, undone._id);
-    await setDraftStatus(ctx, undone._id, undefined);
+    await closeDraft(ctx, undone);
     await logAuditEvent(ctx, {
       tournamentId: tournament._id,
       actor: user,
@@ -2321,11 +2314,11 @@ export async function undoDraft(
     });
   }
   if (phase.phaseOrder === 1) await returnToUpcoming(ctx, tournament);
-  await ctx.db.patch("tournaments", tournament._id, {
-    ...(draftIsLive(phase) && { roundTimer: undefined }),
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    updatedAt: Date.now(),
-  });
+  await reviseProgression(
+    ctx,
+    tournament._id,
+    draftIsLive(phase) ? { roundTimer: undefined } : {},
+  );
   return phase._id;
 }
 

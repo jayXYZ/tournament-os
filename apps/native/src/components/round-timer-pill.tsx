@@ -1,10 +1,10 @@
-import { useRoundTimer } from "@paper-pairings/core";
 import type { RoundTimer } from "@paper-pairings/core";
 import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 import type { MatchTimeExtension } from "@paper-pairings/shared/timer-utils";
 import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
+import { useRoundTimer } from "@/lib/client-clock";
 import { palette } from "@/lib/palette";
 
 // The Figma "Player / App bar" timer pill: outlined, tabular digits, ticked
@@ -20,18 +20,21 @@ import { palette } from "@/lib/palette";
 export function RoundTimerPill({
   timer,
   extension,
+  visible = true,
   style,
   textStyle,
 }: {
   timer: RoundTimer | null | undefined;
   extension?: MatchTimeExtension | null;
+  // False stops the clock while the pill is mounted out of sight.
+  visible?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
-  const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(
-    timer,
+  const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(timer, {
     extension,
-  );
+    enabled: visible,
+  });
   if (phase === "idle") {
     return null;
   }

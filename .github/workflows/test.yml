@@ -120,10 +120,17 @@ jobs:
       - run: pnpm perf:native
 
   # Real pages in real browsers, with synthetic data and every request
-  # answered in memory (apps/web/e2e-layout, scripts/standings-keyboard).
+  # answered in memory (apps/web/e2e-layout, scripts/standings-keyboard, scripts/large-lists).
   browser:
     name: browser (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    # Playwright's image already has the browsers and the Ubuntu packages they
+    # need. Its version must match pnpm-lock.yaml. See docs/ci.md.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-resolute@sha256:07fc423d482c7c7f6d901f2f0ed3b1c8d091210f10d413a4ea03d8d3a24ec8d7
+      # The checkout and home directory are mounted from the runner, so keep its
+      # user ID. Playwright's Docker guide recommends the other two options.
+      options: --user 1001 --init --ipc=host
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -135,6 +142,7 @@ jobs:
             run: |
               pnpm --filter @paper-pairings/web test:layout --focus
               node scripts/standings-keyboard/run.mjs
+              node scripts/large-lists/run.mjs
           - suite: motion
             run: pnpm --filter @paper-pairings/web test:motion
           - suite: accessibility pages
@@ -146,7 +154,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm --filter @paper-pairings/web exec playwright install --with-deps chromium webkit
+      # Playwright only complains when a release changes its browsers, so a
+      # patch release could otherwise leave the image behind unnoticed.
+      - name: Check that the image matches the installed Playwright
+        run: |
+          installed=$(node -p 'require("playwright-core/package.json").version')
+          image=$(node -p 'JSON.parse(fs.readFileSync("/ms-playwright/.docker-info")).driverVersion')
+          if [ "$installed" != "$image" ]; then
+            echo "::error file=.github/workflows/test.yml::pnpm-lock.yaml has Playwright $installed but the browser job's image has $image. Update the image's tag and digest together."
+            exit 1
+          fi
       - run: ${{ matrix.run }}
 
   # Whole events through the real web app and a disposable Convex backend on

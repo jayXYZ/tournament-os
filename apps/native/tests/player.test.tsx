@@ -9,6 +9,8 @@ import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Action } from "@/components/player/controls";
+import { previewDecklist } from "@/lib/decklist";
 import TournamentScreen, {
   EventScreen,
 } from "@/app/(tabs)/(home)/tournaments/[code]";
@@ -31,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
+  focused: vi.fn(),
+  pill: vi.fn(),
   announce: vi.fn(),
   setOptions: vi.fn(),
   auth: vi.fn(),
@@ -76,7 +80,7 @@ vi.mock("react-native", async (original) => ({
 }));
 vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
-  useIsFocused: () => true,
+  useIsFocused: mocks.focused,
   useLocalSearchParams: mocks.params,
   useRouter: () => ({
     setParams: mocks.setParams,
@@ -93,7 +97,17 @@ vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
 }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: mocks.appAuth }));
-vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
+vi.mock("@/lib/client-clock", async () => {
+  const { createClock, useDeckClock } = await import("@paper-pairings/core");
+  const clock = createClock({
+    isVisible: () => true,
+    subscribe: () => () => {},
+  });
+  return {
+    useClientClock: mocks.clock,
+    useDeckClock: () => useDeckClock(clock, mocks.clock()),
+  };
+});
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
 vi.mock("@/components/join-event-view", async (original) => {
   const { JoinEventView } =
@@ -116,12 +130,24 @@ vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => null,
 }));
 vi.mock("@/components/round-timer-pill", () => ({
-  RoundTimerPill: () => null,
+  RoundTimerPill: mocks.pill,
 }));
 vi.mock("@/components/toast", () => ({
   Toast: () => null,
   useToast: () => ({ show: vi.fn() }),
 }));
+vi.mock("@/components/player/controls", async (original) => {
+  const controls =
+    await original<typeof import("@/components/player/controls")>();
+  return { ...controls, Action: vi.fn(controls.Action) };
+});
+vi.mock("@/lib/decklist", async (original) => {
+  const decklist = await original<typeof import("@/lib/decklist")>();
+  return {
+    ...decklist,
+    previewDecklist: vi.fn(decklist.previewDecklist),
+  };
+});
 vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));
 vi.mock("@/components/hold-button", () => ({
   HoldButton: ({
@@ -144,6 +170,22 @@ vi.mock("@/components/hold-button", () => ({
 }));
 vi.mock("@paper-pairings/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
+  useMySeat: () => mocks.seat(),
+  useMissedCheckIn: () => null,
+  useMyRegistration: () => ({ _id: "reg", admissionRevision: "r1" }),
+  usePlayerTournamentAccess: mocks.access,
+  useMyCurrentMatch: mocks.current,
+  useMyDecklist: mocks.saved,
+  useLatestStandings: mocks.standings,
+  useMyMatchHistory: mocks.history,
+}));
+vi.mock("@paper-pairings/core/card-catalog", () => ({
+  createPreviewCache: vi.fn(),
+  useCardCatalog: mocks.catalog,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -153,20 +195,13 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
         return mocks.cancel(args);
       throw new Error("Unexpected write " + name);
     },
-  useFeePreview: () => null,
-  useMyEntryOrder: () => null,
-  useMySeat: () => mocks.seat(),
-  useMissedCheckIn: () => null,
-  useMyRegistration: () => ({ _id: "reg", admissionRevision: "r1" }),
-  usePlayerTournamentAccess: mocks.access,
-  useMyCurrentMatch: mocks.current,
-  useMyDecklist: mocks.saved,
-  useCardCatalog: mocks.catalog,
-  useLatestStandings: mocks.standings,
-  useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
   useReportResult: () => mocks.report,
-  useSubmitMyDecklist: () => mocks.submit,
+  // A new function each render, as in the app.
+  useSubmitMyDecklist:
+    () =>
+    (...args: unknown[]) =>
+      mocks.submit(...args),
 }));
 
 let root: Root;
@@ -273,6 +308,8 @@ beforeEach(() => {
     status: "live",
   });
   mocks.dimensions.fontScale = 1;
+  mocks.focused.mockReturnValue(true);
+  mocks.pill.mockReturnValue(null);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.connection.mockReturnValue({
@@ -550,6 +587,95 @@ async function build() {
   type("Sideboard card 1 name", "Island");
 }
 
+// Whether the Deck panel is mounted, and so holding its subscriptions.
+function readsDeck() {
+  mocks.saved.mockClear();
+  render();
+  return mocks.saved.mock.calls.length > 0;
+}
+
+test("leaving Deck ends its reads unless a draft would be lost", async () => {
+  await tap("Deck");
+  expect(readsDeck()).toBe(true);
+  await tap("Match");
+  expect(readsDeck()).toBe(false);
+  await tap("Deck");
+  mocks.focused.mockReturnValue(false);
+  render();
+  expect(readsDeck()).toBe(false);
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(readsDeck()).toBe(true);
+
+  await build();
+  await tap("Match");
+  expect(readsDeck()).toBe(true);
+  // The draft opens offline too, where the saved version can't be read again.
+  disconnect();
+  mocks.saved.mockReturnValue(undefined);
+  render();
+  await tap("Deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  mocks.saved.mockReturnValue(saved);
+  reconnect();
+
+  // A save started here finishes on another tab, then lets the panel go.
+  let finish!: () => void;
+  mocks.submit.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await tap("Submit decklist");
+  await tap("Match");
+  await act(async () => finish());
+  expect(readsDeck()).toBe(true);
+  mocks.saved.mockReturnValue({
+    ...saved,
+    revision: 1,
+    decklist: { maindeck: [{ name: "Forest", quantity: 60 }], sideboard: [] },
+  });
+  render();
+  expect(readsDeck()).toBe(false);
+  await tap("Deck");
+  expect(document.body.textContent).toContain("Saved decklist");
+});
+
+test("another native tab pauses standings, history and the round clock, and keeps entries", async () => {
+  await enterWin();
+  await build();
+  await tap("Match");
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(true);
+  await tap("Standings");
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(false);
+  mocks.focused.mockReturnValue(false);
+  render();
+  mocks.standings.mockClear();
+  render();
+  expect(mocks.standings).not.toHaveBeenCalled();
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(mocks.standings).toHaveBeenCalled();
+  await tap("History");
+  mocks.focused.mockReturnValue(false);
+  render();
+  mocks.history.mockClear();
+  render();
+  expect(mocks.history).not.toHaveBeenCalled();
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(mocks.history).toHaveBeenCalled();
+  await tap("Match");
+  expect(document.body.textContent).toContain("1–0–0");
+  mocks.focused.mockReturnValue(false);
+  render();
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(false);
+  mocks.focused.mockReturnValue(true);
+  render();
+  await tap("Deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+});
+
 test("an iOS text size change keeps the unsaved deck and card entries", async () => {
   await build();
   type("Deck name", "Travel deck");
@@ -562,6 +688,28 @@ test("an iOS text size change keeps the unsaved deck and card entries", async ()
   expect(input("Maindeck card 1 quantity").value).toBe("60");
   expect(input("Sideboard card 1 name").value).toBe("Island");
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("typing in one card row re-renders no other row", async () => {
+  await build();
+  act(() => button("Add maindeck card").click());
+  const action = vi.mocked(Action).mockClear();
+  type("Maindeck card 2 name", "Plains");
+  const rows = action.mock.calls.map(([props]) => props.accessibilityLabel);
+  expect(rows).toContain("Remove Maindeck card 2");
+  expect(rows).not.toContain("Remove Maindeck card 1");
+  expect(rows).not.toContain("Remove Sideboard card 1");
+  expect(input("Maindeck card 2 name").value).toBe("Plains");
+});
+
+test("a keystroke checks the list once, after the letter shows", async () => {
+  await build();
+  const check = vi.mocked(previewDecklist).mockClear();
+  type("Sideboard card 1 name", "Islands");
+  expect(check).toHaveBeenCalledOnce();
+  expect(check.mock.calls[0][0].sideboard[0].name).toBe("Islands");
+  type("Deck name", "Travel deck");
+  expect(check).toHaveBeenCalledOnce();
 });
 
 test("a new catalog changes the preview and saved read within the current minute", async () => {
@@ -1184,8 +1332,6 @@ test("in-app opt-out leaves reporting available and starts and reminders never r
     inApp: { pairing: false, round: true, reminder: true, tournament: true },
     clockStarted: false,
     reminder: false,
-    quiet: null,
-    zone: "UTC",
   };
   const current = {
     ...match,
@@ -1494,6 +1640,14 @@ test("a notification opens only its resolved match, without inheriting a decklis
   expect(document.body.textContent).not.toMatch(
     /Drop from event|This pairing is no longer available/,
   );
+  mocks.focused.mockReturnValue(false);
+  openNotice();
+  expect(document.body.textContent).not.toMatch(
+    /Match history|This pairing is no longer available/,
+  );
+  mocks.focused.mockReturnValue(true);
+  openNotice();
+  expect(document.body.textContent).toContain("Match history");
   await tap("Match");
   await tap("Back to tournaments");
   expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");

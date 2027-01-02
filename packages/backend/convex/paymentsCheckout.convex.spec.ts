@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { patchOrder } from "./model/payments";
+import * as seats from "./model/seats";
 import { ACCOUNT_NAME_REQUIRED } from "./model/users";
 import type { EntryCheckoutOutcome } from "./payments/checkout";
 import {
@@ -15,8 +16,9 @@ import {
   reviewOrganizerDrop,
   registrationOf,
   seedOrganizer,
+  tournamentState,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, lastSeatRowFirst } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
 
@@ -323,7 +325,7 @@ async function tournamentDoc(
   tournamentId: Id<"tournaments">,
 ) {
   return await t.run(
-    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
+    async (ctx) => (await tournamentState(ctx, tournamentId))!,
   );
 }
 
@@ -338,6 +340,33 @@ test("registerSelf refuses direct registration on a paid event", async () => {
       .withIdentity(playerIdentity(1))
       .mutation(api.tournaments.registrations.registerSelf, { tournamentId }),
   ).rejects.toThrow("register through the payment checkout");
+});
+
+test("players paying together use different rows of seats", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    playerCapacity: 40,
+  });
+  await insertPlayerUser(t, 1);
+  const random = lastSeatRowFirst();
+  const spread = vi.spyOn(seats, "spreadSeats");
+  try {
+    const player = t.withIdentity(playerIdentity(1));
+    await beginCheckout(player, { tournamentId });
+    expect(spread).toHaveBeenCalledTimes(1);
+    checkoutUrl(
+      await player.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+      }),
+    );
+    await completePayment(t, await latestOrderFor(t, tournamentId, 1), "one");
+  } finally {
+    random.mockRestore();
+    spread.mockRestore();
+  }
+  const rows = await t.run((ctx) => ctx.db.query("seatCounts").collect());
+  expect(rows).toMatchObject([{ ownerId: tournamentId, shard: 2, taken: 1 }]);
 });
 
 test("direct paid registration: checkout, webhook confirm, idempotent redelivery", async () => {
@@ -674,6 +703,37 @@ test("a payment that lands after suspension is refunded, and no new checkout sta
         .collect(),
     ),
   ).toMatchObject([{ kind: "full", reason: "seat_unavailable" }]);
+});
+
+test("no checkout starts once registration's closing time passes, but an open order can still be paid", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  await insertPlayerUser(t, 2);
+  const closesAt = Date.now() + 60_000;
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      registrationClosesAt: closesAt,
+    });
+  const checkout = (n: number) =>
+    t
+      .withIdentity(playerIdentity(n))
+      .action(api.payments.checkout.createEntryCheckout, { tournamentId });
+  await checkout(1);
+  // The clock moves without the closing job, which can run late.
+  vi.setSystemTime(closesAt);
+  expect((await tournamentDoc(t, tournamentId)).registration).toBe("open");
+  await expect(checkout(2)).rejects.toThrow("not open for registration");
+  await checkout(1);
+  await completePayment(t, await latestOrderFor(t, tournamentId, 1), "p1");
+  expect(
+    await t
+      .withIdentity(playerIdentity(1))
+      .query(api.tournaments.registrations.getMyRegistration, { tournamentId }),
+  ).toMatchObject({ entryStatus: "confirmed" });
 });
 
 test("concurrent checkouts: the newest attempt's attach wins and the stale one is refused", async () => {
@@ -1890,7 +1950,8 @@ test("paying back into an entry an organizer once named files it under the accou
     displayName: "Event Alias",
   });
   const asPlayer = t.withIdentity(playerIdentity(1));
-  // Cancelling claims the entry first, which replaces the organizer's name.
+  // The sign-in claims the entry, which replaces the organizer's name.
+  await asPlayer.mutation(api.users.upsertMe, {});
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   const begin = await beginCheckout(asPlayer, { tournamentId });

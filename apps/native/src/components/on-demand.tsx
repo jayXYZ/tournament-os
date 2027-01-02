@@ -9,12 +9,12 @@ import {
   mutationErrorMessage,
   placeInLine,
   seatStatus,
-  useLivePlayerWrite,
   useMyEntryOrder,
   useMyRegistration,
   useMySeat,
   useSeriesPage,
 } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import type {
   EntryOrder,
   MissedCheckIn,

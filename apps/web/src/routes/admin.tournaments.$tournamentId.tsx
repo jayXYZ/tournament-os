@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import {
   Navigate,
   Outlet,
@@ -14,6 +15,7 @@ import { PrintedRounds } from '@/components/organizer-workspace/tournament-manag
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
 import { TournamentProgressBar } from '@/components/organizer-workspace/tournament-manager/tournament-progress-bar'
+import { usePreloadPairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 import { Skeleton } from '@/components/ui/skeleton'
 
 export const Route = createFileRoute('/admin/tournaments/$tournamentId')({
@@ -26,10 +28,19 @@ function TournamentManagerLayout() {
   const managed = useQuery(api.tournaments.lifecycle.getManagedTournament, {
     publicCode,
   })
+  const tournament = managed?.tournament
+  const context = useMemo(
+    () =>
+      tournament && { publicCode, tournamentId: tournament._id, tournament },
+    [publicCode, tournament],
+  )
   const registrationOnly = managed?.tournament.format === 'registration only'
   // An on-demand event's sessions play. The event itself is their line.
   const line = managed?.tournament.onDemand !== undefined
   const rosterOnly = registrationOnly || line
+  const hasNextStep =
+    !registrationOnly && !(line && managed.tournament.lifecycle !== 'setup')
+  usePreloadPairingsBoard(managed !== null && hasNextStep ? publicCode : null)
   const competitionRoute = useChildMatches({
     select: (matches) =>
       matches.some((match) =>
@@ -49,14 +60,11 @@ function TournamentManagerLayout() {
             rosterOnly={rosterOnly}
             publicCode={publicCode}
             tournamentId={managed.tournament._id}
+            lifecycle={managed.tournament.lifecycle}
             actions={
-              registrationOnly ||
-              (line && managed.tournament.lifecycle !== 'setup') ? null : (
-                <TournamentProgressBar
-                  tournamentId={managed.tournament._id}
-                  publicCode={publicCode}
-                />
-              )
+              hasNextStep ? (
+                <TournamentProgressBar publicCode={publicCode} />
+              ) : null
             }
           />
         )}
@@ -66,21 +74,15 @@ function TournamentManagerLayout() {
         >
           {managed === undefined ? (
             <Skeleton className="h-72" />
-          ) : managed === null ? (
+          ) : !context ? (
             <p className="text-sm text-muted-foreground">
               Tournament not found.
             </p>
           ) : (
-            <ManagedTournamentProvider
-              value={{
-                publicCode,
-                tournamentId: managed.tournament._id,
-                tournament: managed.tournament,
-              }}
-            >
+            <ManagedTournamentProvider value={context}>
               {/* Inside the tournament context: the dialog reads the event's
                   settings from it. Keyed so it never outlives its event. */}
-              <PlayerDialogProvider key={managed.tournament._id}>
+              <PlayerDialogProvider key={context.tournamentId}>
                 {rosterOnly && competitionRoute ? (
                   <Navigate
                     to="/admin/tournaments/$tournamentId"
@@ -91,8 +93,8 @@ function TournamentManagerLayout() {
                   <Outlet />
                 ) : (
                   <PrintedRounds
-                    key={managed.tournament._id}
-                    tournamentId={managed.tournament._id}
+                    key={context.tournamentId}
+                    publicCode={publicCode}
                   >
                     <Outlet />
                   </PrintedRounds>

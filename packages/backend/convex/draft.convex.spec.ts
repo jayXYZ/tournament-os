@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fixtureRelease } from "../../shared/src/decklist.fixture";
+import { fixtureRelease, fixtureRows } from "../../shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { UserError } from "./model/errors";
@@ -441,20 +442,18 @@ describe("what a seated draft closes", () => {
     await t.run((ctx) =>
       ctx.db.patch("tournaments", args.tournamentId, { isTestEvent: true }),
     );
-    const listed = async (view: "open" | "upcoming") =>
+    const listed = async () =>
       (
         await t.query(lifecycle.listPublic, {
-          view,
-          now: Date.now(),
+          today: Date.now() - MINUTE,
           from: Date.now() - MINUTE,
           to: Date.now() + MINUTE,
           paginationOpts: { cursor: null, numItems: 10 },
         })
       ).page.length;
-    expect(await listed("open")).toBe(1);
+    expect(await listed()).toBe(1);
     await advance();
-    expect(await listed("open")).toBe(0);
-    expect(await listed("upcoming")).toBe(0);
+    expect(await listed()).toBe(0);
     await expect(
       owner.mutation(testing.seedTestPlayers, { ...args, count: 1 }),
     ).rejects.toThrow("before play");
@@ -1033,12 +1032,13 @@ describe("a later phase", () => {
     await rawSeed(t, "Only recognized cards are published", async (ctx) => {
       await ctx.db.insert("cardReleases", {
         version: fixtureRelease.version,
+        generation: 1,
         source: "fixture",
         counts: [],
         updatedAt: Date.now(),
       });
-      for (const [number, contents] of fixtureRelease.parts.entries()) {
-        await ctx.db.insert("cardBuckets", { number, contents });
+      for (const entry of cardEntries(fixtureRows)) {
+        await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
       }
     });
     await owner.mutation(lifecycle.updateTournamentSetup, {

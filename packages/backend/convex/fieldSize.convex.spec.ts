@@ -3,6 +3,12 @@ import { api } from "./_generated/api";
 import { rankedRegistrationsForPairing } from "./model/pairing";
 import { profileStanding } from "./model/playerResults";
 import { recomputeStatsThroughRound } from "./model/standings";
+import { createSeededRandom } from "./model/random";
+import {
+  generateTestResults,
+  simulatedMatchResult,
+  SIMULATED_RESULTS_PER_BATCH,
+} from "./model/testing";
 import {
   rawSeed,
   reviewAndDrop,
@@ -10,17 +16,19 @@ import {
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
+  seedOrganizer,
   seedTournamentWithPlayers,
   playerStandings,
+  storedStanding,
+  storedStandings,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, expectTalliesMatch } from "./specHelpers.runtime";
 
-const { rounds, player } = api.tournaments;
+const { rounds, player, testing } = api.tournaments;
 
 test.each([17, 2048])(
   "%i natural registrations preserve fact versions and visible standings across cut, rewind and redraw",
   async (playerCount) => {
-    const large = playerCount === 2048;
     const t = createConvexTest(true);
     const owner = t.withIdentity(organizerIdentity);
     const entrant = t.withIdentity(playerIdentity(1));
@@ -137,14 +145,11 @@ test.each([17, 2048])(
     const invalidated = await t.run((ctx) =>
       ctx.db.get("tournamentRounds", roundId),
     );
-    expect(invalidated?.retainedStandings).toBe(large ? true : undefined);
-    // Prove the large snapshot still exists while every read path ignores it.
+    expect(invalidated).not.toHaveProperty("standingsId");
+    // Prove the snapshot still exists while every read path ignores it.
     expect(
-      await t.run(
-        async (ctx) =>
-          !!(await ctx.db.get("roundStandings", swiss[0].standing._id)),
-      ),
-    ).toBe(large);
+      await t.run((ctx) => ctx.db.get("roundStandings", swiss[0].standing._id)),
+    ).not.toBeNull();
     expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual(
       [],
     );
@@ -257,21 +262,6 @@ test("a full opening bracket can be completed again after rewinding round two", 
     2048,
   );
   expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual([]);
-  // convex-test does not charge for every patch or delete. Also check
-  // the bound on outstanding deletes before the 1,024 departures recur.
-  const retainedCount = () =>
-    t.run(
-      async (ctx) =>
-        (
-          await ctx.db
-            .query("roundStandings")
-            .withIndex("by_tournamentRoundId_and_rank", (q) =>
-              q.eq("tournamentRoundId", roundId),
-            )
-            .take(2049)
-        ).length,
-    );
-  expect(await retainedCount()).toBe(1536);
   expect(
     (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
       ?.standingsRelease,
@@ -280,26 +270,15 @@ test("a full opening bracket can be completed again after rewinding round two", 
   expect(await standings()).toBeNull();
   await owner.mutation(rounds.completeRound, { roundId });
   expect(await snapshot()).toEqual(original);
-  expect(await retainedCount()).toBe(2048);
-  const first = await t.run((ctx) =>
-    ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .first(),
-  );
-  expect(first?.released).toBeUndefined();
+  const rows = await t.run((ctx) => storedStandings(ctx, roundId));
+  expect(rows).toHaveLength(2048);
+  expect(rows.some((row) => row.released)).toBe(false);
   expect(await standings()).toBeNull();
   await expect(release(approval.token)).rejects.toThrow(/changed/);
   await release((await preview())!.token);
   const again = await standings();
   expect(again).toEqual({ ...approved, version: expect.any(String) });
   expect(again?.version).not.toBe(approved?.version);
-  expect(
-    (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
-      ?.retainedStandings,
-  ).toBeUndefined();
   await owner.mutation(rounds.generateNextRound, event);
   expect((await owner.query(rounds.getCurrentRound, event))?.roundNumber).toBe(
     2,
@@ -578,15 +557,16 @@ test.each([false, true])(
     expect((await release(third)).roundNumber).toBe(3);
     await owner.mutation(rounds.generateNextRound, event);
     const id = draw[0].players[0].playerId;
+    // The newest row written for the round, even once it is retired.
     const row = (roundId: typeof first) =>
-      t.run((ctx) =>
-        ctx.db
+      t.run(async (ctx) => {
+        const rows = await ctx.db
           .query("roundStandings")
-          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-            q.eq("tournamentRoundId", roundId).eq("playerId", id),
-          )
-          .unique(),
-      );
+          .withIndex("by_playerId", (q) => q.eq("playerId", id))
+          .order("desc")
+          .collect();
+        return rows.find((r) => r.tournamentRoundId === roundId) ?? null;
+      });
     const stale = await row(third);
     expect(stale).not.toBeNull();
     const profile = () =>
@@ -652,7 +632,7 @@ test.each([false, true])(
       await expectApproval(current);
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect(await row(third)).toBeNull();
-      expect(await row(second)).not.toBeNull();
+      expect(await row(second)).toBeNull();
       await expectApproval(current);
       expect(await playerStandings(renamed, event)).toEqual(posted);
     } finally {
@@ -665,7 +645,7 @@ test.each([false, true])(
 test("rewinding a reopened bracket retires retained standings with the automatic results", async () => {
   const t = createConvexTest(true);
   const owner = t.withIdentity(organizerIdentity);
-  // The smallest field with retained standings fills 1,024 bracket matches
+  // The smallest field past the largest whole bracket fills 1,024 matches
   // with one contested table. The loser drops to finish it automatically.
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Bracket recovery",
@@ -685,20 +665,18 @@ test("rewinding a reopened bracket retires retained standings with the automatic
   await organizerDrop(owner, loser);
   await owner.mutation(rounds.completeRound, { roundId: first });
   await owner.mutation(rounds.generateNextRound, event);
+  // Every row of the round, whether or not anything still points at it.
   const retained = () =>
-    t.run((ctx) =>
-      ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", first),
-        )
-        .take(1026),
+    t.run(async (ctx) =>
+      (await ctx.db.query("roundStandings").collect()).filter(
+        (row) => row.tournamentRoundId === first,
+      ),
     );
   vi.useFakeTimers();
   try {
     expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(first);
     const rows = await retained();
-    expect(rows).toHaveLength(513);
+    expect(rows).toHaveLength(1025);
     expect(
       await owner.query(rounds.listRoundStandings, { roundId: first }),
     ).toEqual([]);
@@ -796,12 +774,9 @@ test.each([false, true])(
     const entrant = t.withIdentity(
       playerIdentity(registrationIds.indexOf(seat.playerId) + 1),
     );
-    const snapshot = await owner.query(rounds.listRoundStandings, {
-      roundId: second,
-    });
-    const prior = snapshot.find(
-      (r) => r.standing.playerId === seat.playerId,
-    )!.standing;
+    const prior = (await t.run((ctx) =>
+      storedStanding(ctx, second, seat.playerId),
+    ))!;
     vi.useFakeTimers();
     try {
       expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
@@ -819,13 +794,14 @@ test.each([false, true])(
       expect(await entrant.query(player.getMyMatchHistory, event)).toHaveLength(
         2,
       );
-      // Force the match-history fallback while the retired bye still exists.
+      // The reopened round has no standings, which forces the match-history
+      // fallback while the retired bye still exists.
       const byeCount = await t.run(async (ctx) => {
         const [ranked] = await rankedRegistrationsForPairing(ctx, {
           registrations: [
             (await ctx.db.get("tournamentRegistrations", seat.playerId))!,
           ],
-          previousRoundId: roundId,
+          previousRoundId: second,
         });
         return ranked.byeCount;
       });
@@ -875,6 +851,132 @@ test.each([false, true])(
       expect(
         await owner.query(rounds.listRoundPairings, { roundId: fresh }),
       ).toEqual(replacement);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+  120000,
+);
+
+// Starts a synthetic field on its first round.
+async function startTestField(
+  t: ReturnType<typeof createConvexTest>,
+  dummyPlayerCount: number,
+) {
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(testing.createTestTournament, {
+    organizationId,
+    name: "Simulated field",
+    dummyPlayerCount,
+    roundsToGenerate: 1,
+    seed: 971,
+    autoStart: true,
+  });
+  const event = { tournamentId };
+  const round = (await owner.query(rounds.getCurrentRound, event))!;
+  const results = async () =>
+    (await owner.query(rounds.listRoundPairings, { roundId: round._id }))
+      .map(({ match, players }) => ({
+        table: match.tableNumber,
+        status: match.matchStatus,
+        wins: Object.fromEntries(
+          players.map((seat) => [seat.playerName, seat.gameWins]),
+        ),
+      }))
+      .sort((a, b) => a.table! - b.table!);
+  return { owner, event, round, results };
+}
+
+test("simulated results for 2,048 players take several transactions and match a single pass", async () => {
+  vi.useFakeTimers();
+  try {
+    // Without transaction limits, one pass can score the whole round.
+    const whole = createConvexTest();
+    const expected = await startTestField(whole, 2048);
+    await whole.run(async (ctx) => {
+      const { done } = await generateTestResults(
+        ctx,
+        (await ctx.db.get("tournaments", expected.event.tournamentId))!,
+        expected.round,
+      );
+      expect(done).toBe(true);
+    });
+
+    const t = createConvexTest(true);
+    const { owner, event, results } = await startTestField(t, 2048);
+    await owner.mutation(testing.generateTestRoundResults, event);
+    const first = (await results()).filter((r) => r.status === "completed");
+    expect(first).toHaveLength(SIMULATED_RESULTS_PER_BATCH);
+    // A batch that stops early still counts what it scored.
+    await expectTalliesMatch(t, event.tournamentId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const scored = await results();
+    expect(scored).toHaveLength(1024);
+    expect(scored.every((r) => r.status === "completed")).toBe(true);
+    expect(scored).toEqual(await expected.results());
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
+test("the first player paired takes the first simulated score, whatever the IDs", async () => {
+  const t = createConvexTest();
+  const { owner, event, round, results } = await startTestField(t, 64);
+  const seats = await t.run((ctx) =>
+    ctx.db
+      .query("tournamentMatchPlayers")
+      .withIndex(
+        "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+        (q) => q.eq("tournamentRoundId", round._id),
+      )
+      .collect(),
+  );
+  seats.sort((a, b) => a._creationTime - b._creationTime);
+  const pairs = seats.flatMap((one, i) => (i % 2 ? [] : [[one, seats[i + 1]]]));
+  // ID order would seat some of these pairs the other way round.
+  expect(pairs.some(([one, two]) => one.playerId > two.playerId)).toBe(true);
+  await owner.mutation(testing.generateTestRoundResults, event);
+  const random = createSeededRandom(971 + 1000);
+  const expected = pairs.map(([one, two]) => {
+    const score = simulatedMatchResult(random, { bestOf: 3 });
+    return {
+      [one.playerName!]: score.playerOneGameWins,
+      [two.playerName!]: score.playerTwoGameWins,
+    };
+  });
+  expect((await results()).map((row) => row.wins)).toEqual(expected);
+});
+
+test.each([
+  ["cancelling", api.tournaments.lifecycle.cancelTournament],
+  ["resetting", testing.resetTestTournament],
+])(
+  "%s an event stops the rest of its simulated results",
+  async (action, stop) => {
+    vi.useFakeTimers();
+    try {
+      const t = createConvexTest(true);
+      const { owner, event, results } = await startTestField(
+        t,
+        SIMULATED_RESULTS_PER_BATCH * 2 + 2,
+      );
+      await owner.mutation(testing.generateTestRoundResults, event);
+      const open = async () =>
+        (await results()).filter((r) => r.status !== "completed").length;
+      expect(await open()).toBe(1);
+      await owner.mutation(stop, event);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      // A reset deletes the round.
+      if (action === "cancelling") expect(await open()).toBe(1);
+      // The scorer also refuses such an event, but by failing its job.
+      const jobs = await t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect(),
+      );
+      const batches = jobs.filter((job) =>
+        job.name.includes("continueTestRoundResults"),
+      );
+      expect(batches.map((job) => job.state.kind)).toEqual(["success"]);
     } finally {
       vi.useRealTimers();
     }

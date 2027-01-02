@@ -7,10 +7,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { ManagedTournamentProvider } from '../tournament-manager-context'
 import type { FunctionReference } from 'convex/server'
 import type * as Router from '@tanstack/react-router'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 
 // The player dialog as an organizer meets it: pressing a player's name
 // anywhere in the manager opens it on that registration, the name links to
@@ -140,7 +138,7 @@ let refresh: () => void
 let listed = true
 
 async function mount(
-  tournament: Partial<Doc<'tournaments'>> = { decklistRequired: true },
+  tournament: Partial<ManagedTournament> = { decklistRequired: true },
 ) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
@@ -152,7 +150,7 @@ async function mount(
         value={{
           publicCode: '7K3M9Q',
           tournamentId: 'tournament-1' as Id<'tournaments'>,
-          tournament: tournament as Doc<'tournaments'>,
+          tournament: tournament as ManagedTournament,
         }}
       >
         <PlayerDialogProvider>

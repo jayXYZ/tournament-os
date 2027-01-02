@@ -16,8 +16,8 @@ import {
   PaymentPendingCard,
   PaymentReturnAuthGate,
   PaymentReturnOutcome,
-  paymentReturnSearch,
 } from '@/components/shared/payment-return'
+import { paymentReturnSearch } from '@/components/shared/payment-return-search'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import { MissedCheckIn } from '@/components/on-demand/missed-check-in'

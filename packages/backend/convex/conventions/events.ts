@@ -4,8 +4,8 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import type { Id, Doc } from "../_generated/dataModel";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import {
   attachTournamentToConvention,
   canViewConvention,
@@ -21,6 +21,7 @@ import {
 import {
   conventionOnDemand,
   pageOptions,
+  pageReads,
   publicListing,
   publicTournamentPage,
 } from "../model/discovery";
@@ -28,9 +29,20 @@ import { userError } from "../model/errors";
 import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
-import { managedTournament, project } from "../model/views";
+import {
+  managedTournament,
+  managedTournamentView,
+  project,
+} from "../model/views";
 
-const childEvent = managedTournament.extend({ registeredCount: v.number() });
+const childEvent = managedTournament
+  .omit("confirmedRegistrationCount")
+  .extend({ registeredCount: v.number() });
+async function childEventView(ctx: QueryCtx, tournament: Doc<"tournaments">) {
+  const { confirmedRegistrationCount: registeredCount, ...event } =
+    await managedTournamentView(ctx, tournament);
+  return { ...event, registeredCount };
+}
 
 // The parent-child surface: which tournaments a convention holds, and the
 // attach/detach/create verbs that change it. The rules live in
@@ -53,13 +65,12 @@ export const listChildEvents = query({
         q.eq("conventionId", args.conventionId),
       )
       .order("asc")
-      .paginate(args.paginationOpts);
+      .paginate(pageOptions(args, 50));
     return {
       ...result,
-      page: result.page.map((tournament) => ({
-        ...project(managedTournament, tournament),
-        registeredCount: tournament.confirmedRegistrationCount,
-      })),
+      page: await Promise.all(
+        result.page.map((tournament) => childEventView(ctx, tournament)),
+      ),
     };
   },
 });
@@ -95,6 +106,7 @@ export const listPublicChildEvents = query({
     const { organizationName } = playerFacingOrganizer(
       await ctx.db.get("organizations", convention.organizationId),
     );
+    const read = pageReads(ctx);
     return {
       ...result,
       page: await Promise.all(
@@ -104,7 +116,7 @@ export const listPublicChildEvents = query({
               isPubliclyViewable(tournament) && !tournament.formingFrom,
           )
           .map((tournament) =>
-            publicListing(ctx, tournament, organizationName),
+            publicListing(ctx, read, tournament, organizationName),
           ),
       ),
     };
@@ -127,10 +139,13 @@ export const listPublicOnDemandEvents = query({
       await ctx.db.get("organizations", convention.organizationId),
     );
     const events = await conventionOnDemand(ctx, convention._id, args.now);
+    const read = pageReads(ctx);
     return await Promise.all(
       events
         .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) => publicListing(ctx, tournament, organizationName)),
+        .map((tournament) =>
+          publicListing(ctx, read, tournament, organizationName),
+        ),
     );
   },
 });
@@ -153,13 +168,23 @@ export const countChildEvents = query({
   },
 });
 
+const attachable = managedTournament.pick(
+  "_id",
+  "name",
+  "venue",
+  "startDate",
+  "timeZone",
+  "onDemand",
+  "lifecycle",
+);
+
 // The organization's tournaments an attach dialog can offer: unattached,
 // not started, in the convention's time zone, newest start first. The
 // conventionId filter is in memory
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
-  returns: v.array(childEvent),
+  returns: v.array(attachable),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -188,10 +213,7 @@ export const listAttachableTournaments = query({
           tournament.timeZone === convention.timeZone &&
           tournament.format !== "registration only",
       )
-      .map((tournament) => ({
-        ...project(managedTournament, tournament),
-        registeredCount: tournament.confirmedRegistrationCount,
-      }));
+      .map((tournament) => project(attachable, tournament));
   },
 });
 
@@ -266,6 +288,7 @@ export const createTournamentForConvention = mutation({
         args.startDate ?? (args.onDemand ? undefined : convention.startDate),
       onDemand: args.onDemand,
       repeats: args.repeats,
+      registrationClosesAt: args.registrationClosesAt,
       // A saved venue brings its own zone, which attaching checks.
       timeZone:
         typeof args.venue === "string" ? undefined : convention.timeZone,

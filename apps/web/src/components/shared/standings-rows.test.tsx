@@ -93,8 +93,12 @@ test('standings explain compact scores separately from their visible names', () 
     expect(description(second)).toEqual([score])
     second.scrollIntoView = vi.fn()
     act(() => second.click())
-    expect(second.hasAttribute('aria-label')).toBe(false)
-    expect(second.textContent).toContain('OMW 50.0% · GW 50.0% · OGW 50.0%')
+    const tiebreakers = 'OMW 50.0% · GW 50.0% · OGW 50.0%'
+    expect(second.textContent).toContain(tiebreakers)
+    // The name repeats the visible text, which voice commands match against.
+    expect(second.getAttribute('aria-label')).toBe(
+      `Rank 2 Player 2 0–0–1 1 ${tiebreakers}`,
+    )
     expect(description(first)).toEqual([score])
     expect(description(second)).toEqual([
       score +

@@ -378,8 +378,8 @@ for the expected outcomes and what it leaves unverified.
   Have A resubmit before play and verify only the replacement remains.
   With round one held, verify A cannot edit but Staff can make a correction.
 - Enable in-app notices for A–D. Enable push and reminders for A and B only.
-  A has two devices with one selected. Turn quiet hours off. Set the
-  reminder offset to two minutes.
+  A has two devices with one selected. Set the reminder offset
+  to two minutes.
 
 ### Exercise the live event
 
@@ -403,9 +403,9 @@ for the expected outcomes and what it leaves unverified.
   cancellation, pending alerts stop and no lists or matches are released.
   Check the mail capture for the whole run. Only D's invitation should appear.
 - Repeat a release with physical iOS and Android devices and a controlled
-  inbox. Confirm foreground and cold-start behavior, sign-out, quiet hours
-  and the actual destination. Record simulated checks separately. Provider
-  acceptance alone cannot establish device receipt.
+  inbox. Confirm foreground and cold-start behavior, sign-out and the
+  actual destination. Record simulated checks separately. Provider acceptance
+  alone cannot establish device receipt.
 
 ### Pass criteria
 
@@ -527,6 +527,61 @@ pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --socket
   exits 1 and prints an error.
 - Compare with the [December 29 results](registration-bursts.md).
 
+### Subscribers, late rounds, Draft and decklists
+
+Four more probes use the same isolated instance. They default to 2,048
+players. Run one at a time on a quiet machine, and start with the small size
+after changing one.
+
+```sh
+pnpm exec node scripts/field-size/fanout.mjs --size 128 --players 8 --spectators 8 --results 16
+pnpm exec node scripts/field-size/fanout.mjs
+pnpm exec node scripts/field-size/late-rounds.mjs --size 17 --rounds 5
+pnpm exec node scripts/field-size/late-rounds.mjs --rounds 16
+pnpm exec node scripts/field-size/draft.mjs --size 16
+pnpm exec node scripts/field-size/draft.mjs
+pnpm exec node scripts/field-size/decklists.mjs --size 16
+pnpm exec node scripts/field-size/decklists.mjs
+```
+
+- [Fan-out](../scripts/field-size/fanout.mjs) opens one WebSocket per watcher
+  (64 players on wide screens, 64 visitors and two staff by default), each with the
+  [queries its page holds](../scripts/field-size/watchers.mjs). Record that
+  list again when a page gains or loses a live query. The probe publishes a
+  round, enters results, starts, pauses and resumes the timer, completes the
+  round and releases its standings. For each write it reports how many queries
+  reran, what they read and how long the watchers it affects waited. A watcher
+  that never shows the new state fails the run. `--results` takes a multiple
+  of eight, because results are entered eight at a time.
+- [Late rounds](../scripts/field-size/late-rounds.mjs) plays up to 16 Swiss
+  rounds with simulated results. Every round must seat the whole field, and
+  each stored history must list all its player's opponents. Fields over four times the round
+  count must have no repeat opponent. Before the last round it rewinds,
+  completes and pairs again.
+- [Draft](../scripts/field-size/draft.mjs) seats 256 pods, undoes the draft,
+  seats it again in the same order, starts deck building and plays the three
+  pod rounds. Every pairing must stay inside its pod.
+- [Decklists](../scripts/field-size/decklists.mjs) registers the field, then
+  submits a different 75-card list for each player, `--width` at a time, while
+  an organizer watches who is missing. It then opens the review and loads
+  every page. The catalog is made up but has 32,000 cards, and is staged and
+  published in batches like a real import.
+- Costs come from the instance's function log and, except for fan-out, from
+  `ctx.meta.getTransactionMetrics()` in the disposable copy. Bytes, documents
+  and calls repeat from run to run, except in bursts, where Convex merges
+  reruns differently each time. Times depend on what else the machine is
+  doing, so each probe prints the load average.
+- A call stopped with **maximum duration: 1s** ran out of processor time, which
+  a busy machine can cause on its own. Repeat on a quiet one before treating it
+  as a regression.
+- **Closest limit** is the transaction limit a call used the largest share of.
+- Compare with the [January 2 results](performance.md#large-fields-on-2027-01-02).
+
+`testing.generateTestRoundResults` scores 256 matches per transaction and
+schedules the rest. Wait for the last result before completing the round.
+`advanceTestRound` still scores and completes in one transaction, so it cannot
+advance a round of 1,024 open matches.
+
 ### Swiss recovery under roster changes
 
 Use one recovery flag per run. Only the bracket probe continues into
@@ -575,17 +630,22 @@ done
 - Above 512 confirmed players, both formats remove the round and
   two-player matches immediately. A draw with more than 1,024 matches
   also retires all its byes by removing their round. Each scheduled
-  mutation deletes up to 512 seats, 512 automatic revisions, 512 bye
-  matches and 512 retired standings rows by immutable ID. The standings
-  rows belong to removed rounds with a retained snapshot (above
-  1,024 players). `--delay-cleanup` changes
-  only the disposable schedule from zero to 30 seconds. It checks that
-  retired rows still exist after regeneration or the
-  second rewind, verifies their removal and rechecks replacement seats.
+  mutation deletes up to 512 seats, 512 automatic revisions and 512 bye
+  matches by immutable ID.
+- At every size, completing, rewinding or restacking a round points it at
+  new standings or at none. The replaced rows drain separately in batches
+  of 512. Undoing a draft lets go of its seats the same way.
+  `--delay-cleanup` changes only the disposable schedules of
+  `cleanupRewoundRows` and `drainStandings` from zero to 30 seconds. Draft
+  seats keep their normal schedule. It checks that the removed rounds' rows
+  and every standings version a rewind replaced or retired still exist after
+  regeneration or the second rewind, verifies their removal and rechecks
+  replacement seats.
   Omit the flag to exercise normal scheduling.
 - Check scheduled job failures separately. A permanently failed batch
-  leaves its rows hidden but still stored. Tournament deletion follows
-  surviving rounds and matches and cannot reclaim those rows.
+  leaves its rows hidden but still stored. Tournament deletion finds retired
+  standings by tournament. It follows surviving rounds and matches for the
+  rest and cannot reclaim the seats, revisions or byes of a removed round.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
@@ -643,7 +703,9 @@ registrations and played scores. It completes two Swiss rounds, holds the
 third, changes an account name and rewinds. At capacity it pauses four
 seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
-retain the paired name.
+retain the paired name. It also reads one slice of each round and one chunk
+of staff standings. Their counts should stay flat
+once a field fills them.
 
 Add `--review-standings` to approve round one, then hold round two’s
 standings across the rename. Compare the public and player views with the

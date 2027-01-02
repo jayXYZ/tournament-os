@@ -357,6 +357,12 @@ closed until they open it. They can open or close it until play starts.
   itself, no later than the event's start. Opening or closing by hand, or
   starting play, clears it. An On-demand Event has none: it takes players
   during its hours.
+- **Closing time.** An organizer can also set when registration closes, at or
+  before the event's start. It is off by default and does just what closing by
+  hand does, except that no player can enter after it even if that runs late. It
+  is a setting, so closing early keeps it and a copy can take it.
+  Reopening after it has passed clears it. An On-demand Event and a
+  Registration-only Event have none.
 - **Starting play** closes registration. It also ends the waitlist, Personal
   Invitations and unpaid checkouts for good. Undoing the first Draft, or
   rewinding round one of an event without one, returns the event to Upcoming
@@ -487,11 +493,10 @@ and an account is never required to play.
 _Avoid_: unverified, pending player (it is confirmed and seated), invited
 
 **Claim**:
-The automatic merge, when an account holder next uses the app (every
-authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified and has
-finished account setup (see Player Name), and
-runs it again when a Guest appears under the viewer's email while the app
+The automatic merge, when an account holder next opens the app or already has
+it open (every app runs the sign-in once the viewer is verified, has finished
+account setup (see Player Name) and has a Guest under their email, and
+runs it again when a Guest appears while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
 name, whatever its status, which is how an email-enrolled entry leaves
@@ -573,6 +578,21 @@ An optional tournament rule requiring a current Personal Invitation for
 self-registration and re-entry. Shared links and QR codes still grant their
 usual viewing access. Organizers retain Enrollment and review powers.
 Guest Claim and paying an existing order do not require a new invitation.
+The event schedule leaves these events out, since nobody can join from it.
+
+**Event Schedule**:
+The home page's list of public events. It holds every event from the viewer's
+current day on that hasn't started: pairing the first round or seating the first
+Draft takes one off, not its start time, so a late player can still join. One
+nobody starts leaves at the end of its day, and keeps its visibility. A
+convention stays through its last day. Each row's button says what a player can
+do: register, request to register where the organizer approves entries, join the
+automatic waitlist when a new entry would wait, or wait for registration or badge
+sales to open at the time shown. An event whose registration is closed stays
+listed and says so.
+A player with a confirmed entry gets their player view instead, and one still
+pending or waitlisted the event's page.
+_Avoid_: upcoming events, open now
 
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
@@ -602,8 +622,9 @@ test status, entry fee, starting table, policies and phase configuration.
 An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
-decklist and refund deadlines in the event zone. Suggestions move by
-calendar days, so a change in UTC offset does not shift the wall clock.
+registration closing time and the decklist and refund deadlines in the event
+zone. Suggestions move by calendar days, so a change in UTC offset does not
+shift the wall clock.
 
 A copy begins in setup with a new Public Code. It keeps the standings
 review setting and starts with no approvals or standings. Invite Links,
@@ -785,8 +806,8 @@ same release rule, so it never shows a place before release.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
-tab, or on any other page of the website, a temporary alert offers **View
-match**. Opening Player View or reconnecting shows the current state silently.
+tab, or on any other page of the website outside the organizer workspace, a
+temporary alert offers **View match**. Opening Player View or reconnecting shows the current state silently.
 A Bye has no table number. A Rewind can reopen a completed round without
 publishing it again.
 
@@ -963,8 +984,9 @@ session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
 A public list shows a Series once, however many of its sessions it holds, as
-its next session: the soonest still to come, with room for anyone if any has, or
-else the latest to start that wasn't cancelled. All those listed twirl down beneath it.
+its next session: the soonest from the viewer's current day on that hasn't
+started, with room for anyone if any has, or else the latest to start that wasn't
+cancelled. One running late still counts. All those listed twirl down beneath it.
 A list of a player's own seats, or of an organizer's events, shows every
 session. A waiting on-demand event is listed at its opening time, and once it opens
 it leads a public list, or its convention's events where the list shows the
@@ -973,11 +995,12 @@ theirs that its hours touch; an organizer's, on the day of its last start.
 
 An organizer repeats a scheduled event by picking its other start times. Each
 time copies the settings of the session it was added from and takes the next
-number in the order added. Its deadlines keep their distance from its start, but a
-decklist deadline that would already be over is dropped. A time can't be
-added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
+number in the order added. Its deadlines and registration closing time keep their
+distance from its start, but a decklist deadline or closing time that would
+already be over is dropped. A time can't be added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
 session publishes every one with the same registration choice. A time added to
-an Upcoming event takes its registration setting and opening time, and one added
+an Upcoming event takes its registration setting and opening time, so it starts
+closed if that one has closed, and one added
 later is open. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand

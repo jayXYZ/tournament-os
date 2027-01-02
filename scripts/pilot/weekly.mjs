@@ -218,7 +218,7 @@ async function copy(page, source, week) {
   return new URL(page.url()).pathname.split("/").at(-2);
 }
 
-async function discover(reader, publicCode) {
+async function discover(reader, owner, { tournamentId, publicCode }) {
   // Start from a shared single-day filter for Monday in New York.
   const from = Date.parse("2030-11-04T00:00-05:00");
   await reader.goto("/?from=" + from + "&to=" + (from + 86400000 - 1));
@@ -229,6 +229,13 @@ async function discover(reader, publicCode) {
   await reader.getByRole("checkbox", { name: "Standard" }).click();
   await reader.keyboard.press("Escape");
   const rows = reader.locator("tbody tr");
+  // The schedule leaves out an invite-only event, and gains it live.
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: fall.name })).toHaveCount(0);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId,
+    inviteOnly: false,
+  });
   await expect(rows).toHaveCount(3);
   await reader.getByLabel("Filter by city").fill("los   ANGELES");
   await expect(rows).toHaveCount(1);
@@ -415,7 +422,7 @@ async function publishAndCheck(
     await expect(
       buyer.getByText(/Invite only. Open your personal invitation/),
     ).toBeVisible();
-    await discover(reader, publicCode);
+    await discover(reader, owner, { ...target, publicCode });
   }
 }
 

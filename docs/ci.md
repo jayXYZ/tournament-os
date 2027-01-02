@@ -4,17 +4,17 @@ The [test workflow](../.github/workflows/test.yml) runs on every pull request
 and every push to `main`. It needs no secrets, deployment or account, so it
 also works for forks.
 
-| Job            | What it catches                                                                                                        | Run it locally                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`         | Script tests and every workspace's tests except the file below                                                         | `pnpm test`                                                                                                                                          |
-| `field-size`   | Backend tests at up to 2,048 players. One file takes longer than all the others                                        | `pnpm --filter @paper-pairings/backend test convex/fieldSize.convex.spec.ts`                                                                         |
-| `checks`       | Duplicate React or Convex copies, lint, types and formatting                                                           | `pnpm check:deps`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`                                                                                |
-| `workflows`    | Mistakes and unsafe patterns in the workflows, using actionlint and zizmor                                             | See [below](#changing-the-workflows)                                                                                                                 |
-| `web-build`    | Build errors, [bundle budgets](performance.md) and signed-out pages                                                    | `pnpm perf:web`                                                                                                                                      |
-| `native-smoke` | iOS and Android export errors and bundle budgets                                                                       | `pnpm perf:native`                                                                                                                                   |
-| `browser (…)`  | Overflow, [safe areas](design/web-safe-areas.md), keyboard focus, reduced motion, axe rules and contrast on real pages | `test:layout`, `test:layout --focus`, `test:motion`, `test:accessibility` in `apps/web`, and `node scripts/standings-keyboard/run.mjs` from the root |
-| `rehearsals`   | Whole events played through the web app on a disposable local Convex backend                                           | [Combined rehearsal](rehearsals.md#combined-local-rehearsal), [weekly event](weekly-venues.md)                                                       |
-| `ci`           | Fails unless every job above passed                                                                                    |                                                                                                                                                      |
+| Job            | What it catches                                                                                                        | Run it locally                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test`         | Script tests and every workspace's tests except the file below                                                         | `pnpm test`                                                                                                                                                                                 |
+| `field-size`   | Backend tests at up to 2,048 players. One file takes longer than all the others                                        | `pnpm --filter @paper-pairings/backend test convex/fieldSize.convex.spec.ts`                                                                                                                |
+| `checks`       | Duplicate React or Convex copies, lint, types and formatting                                                           | `pnpm check:deps`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`                                                                                                                       |
+| `workflows`    | Mistakes and unsafe patterns in the workflows, using actionlint and zizmor                                             | See [below](#changing-the-workflows)                                                                                                                                                        |
+| `web-build`    | Build errors, [bundle budgets](performance.md) and signed-out pages                                                    | `pnpm perf:web`                                                                                                                                                                             |
+| `native-smoke` | iOS and Android export errors and bundle budgets                                                                       | `pnpm perf:native`                                                                                                                                                                          |
+| `browser (…)`  | Overflow, [safe areas](design/web-safe-areas.md), keyboard focus, reduced motion, axe rules and contrast on real pages | `test:layout`, `test:layout --focus`, `test:motion`, `test:accessibility` in `apps/web`, and `node scripts/standings-keyboard/run.mjs` and `node scripts/large-lists/run.mjs` from the root |
+| `rehearsals`   | Whole events played through the web app on a disposable local Convex backend                                           | [Combined rehearsal](rehearsals.md#combined-local-rehearsal), [weekly event](weekly-venues.md)                                                                                              |
+| `ci`           | Fails unless every job above passed                                                                                    |                                                                                                                                                                                             |
 
 Checks that depend on something other than the commit don't block a pull
 request:
@@ -53,6 +53,19 @@ version and a SHA-256, so change both together. To reproduce a rehearsal
 failure, use the Convex backend version set in the workflow, which can be newer
 than the one in a runbook. The zizmor version is set
 beside its action.
+
+The `browser` jobs run in
+[Playwright's image](https://playwright.dev/docs/docker), which already has the
+browsers. The image must have the Playwright version in `pnpm-lock.yaml`, and
+the jobs fail if it doesn't. Dependabot doesn't update it, so change the tag and
+digest when you upgrade Playwright. To find the digest for a tag:
+
+```sh
+curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://mcr.microsoft.com/v2/playwright/manifests/v1.66.1-resolute | grep -i '^docker-content-digest'
+```
+
+`resolute` is Ubuntu 26.04, the release `ubuntu-latest` uses.
 
 With [uv](https://docs.astral.sh/uv/) installed, run both linters from the root:
 

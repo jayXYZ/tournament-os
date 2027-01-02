@@ -6,14 +6,14 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { SessionLinks } from './session-links'
 import { CancelTournamentButton } from './settings/cancel-tournament-button'
 import { useEventSeries } from './use-event-series'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
 
 // What an on-demand event's roster opens with: how many are waiting, and the
 // sessions created from the line.
-export function LinePanel({ tournament }: { tournament: Doc<'tournaments'> }) {
+export function LinePanel({ tournament }: { tournament: ManagedTournament }) {
   const series = useEventSeries(tournament)
   const createSession = useMutation(api.series.createSession)
   const { confirmedRegistrationCount: waiting, playerCapacity: size } =

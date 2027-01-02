@@ -335,7 +335,7 @@ test("management follows the organization, including invitation reads and revoca
     member.query(api.payments.payouts.getTournamentPayout, { tournamentId }),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    member.action(api.payments.payouts.retryPayout, { tournamentId }),
+    member.mutation(api.payments.payouts.retryPayout, { tournamentId }),
   ).rejects.toThrow("Unauthorized");
   const conventionId = await member.mutation(
     api.conventions.lifecycle.createConvention,
@@ -351,7 +351,7 @@ test("management follows the organization, including invitation reads and revoca
     member.query(api.payments.payouts.getConventionPayout, { conventionId }),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    member.action(api.payments.payouts.retryPayout, { conventionId }),
+    member.mutation(api.payments.payouts.retryPayout, { conventionId }),
   ).rejects.toThrow("Unauthorized");
 });
 
@@ -464,7 +464,7 @@ test("Staff see ordinary activity without recovery details and keep only their b
   });
   const [ticket] = await owner.query(
     conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const badge = await member.mutation(
     conventions.registrations.registerSelfForConvention,

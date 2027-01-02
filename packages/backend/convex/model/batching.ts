@@ -3,6 +3,9 @@
 // headroom rather than batching right up to the platform ceiling.
 export const DATABASE_IO_BATCH_SIZE = 256;
 
+// Rows a scheduled cleanup deletes before it continues in a new transaction.
+export const CLEANUP_BATCH_SIZE = 512;
+
 export async function mapAsyncInBatches<T, U>(
   items: readonly T[],
   batchSize: number,

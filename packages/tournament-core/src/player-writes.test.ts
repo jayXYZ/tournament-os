@@ -19,6 +19,12 @@ const connection = { isWebSocketConnected: true, connectionCount: 1 };
 const observe = vi.fn();
 const guest = vi.fn();
 const setupDue = vi.fn();
+const accountDue = vi.fn();
+const convex = {
+  url: "https://demo.convex.cloud",
+  connectionState: () => connection,
+  query: observe,
+};
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
     isAuthenticated: connection.isWebSocketConnected,
@@ -29,17 +35,21 @@ vi.mock("convex/react", () => ({
       ? undefined
       : getFunctionName(query) === "users:needsPlayerNames"
         ? setupDue()
-        : guest(),
+        : getFunctionName(query) === "users:signInDue"
+          ? accountDue()
+          : guest(),
   useMutation: () => () => {
     throw new Error("Unexpected realtime mutation");
   },
-  useConvex: () => ({
-    url: "https://demo.convex.cloud",
-    connectionState: () => connection,
-    query: observe,
-  }),
+  useConvex: () => convex,
 }));
 const token = vi.fn();
+const jwt = (sub: string) =>
+  [
+    "header",
+    btoa(JSON.stringify({ sub })).replace(/=+$/, ""),
+    "signature",
+  ].join(".");
 vi.mock("./convex-clerk-auth", () => ({
   usePlayerToken: () => token,
 }));
@@ -66,10 +76,12 @@ beforeEach(() => {
   observe.mockReset();
   guest.mockReset().mockReturnValue(false);
   setupDue.mockReset().mockReturnValue(false);
+  // Every account below has something to settle, unless a test says not.
+  accountDue.mockReset().mockReturnValue("new account");
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
-  token.mockReset().mockResolvedValue("test");
+  token.mockReset().mockResolvedValue(jwt("player"));
   vi.stubGlobal("fetch", request);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.createElement("div"));
@@ -122,19 +134,57 @@ test("a lost deck response or account change cannot overwrite another revision",
     maindeck: [{ name: "Forest", quantity: 60 }],
     sideboard: [],
   };
-  const saved = { registrationId, submissionOpen: true, revision: 1 };
-  respond(saved);
   request.mockRejectedValueOnce(new Error("lost"));
   await expect(save(args)).rejects.toThrow("Could not confirm");
-  respond({ ...saved, revision: 2 });
-  await expect(save(args)).rejects.toThrow("Decklist changed");
-  respond({ ...saved, registrationId: "someone else" });
-  await expect(save(args)).rejects.toThrow("Decklist changed");
-  respond({ ...saved, submissionOpen: false });
-  await expect(save(args)).rejects.toThrow("closed");
-  expect(
-    request.mock.calls.filter(([url]) => url.endsWith("/mutation")),
-  ).toHaveLength(1);
+  expect(request).toHaveBeenCalledOnce();
+  // The server refuses each of these inside the save itself
+  // (decklists.convex.spec.ts), so nothing is read first.
+  for (const refusal of [
+    "Decklist changed. Reopen it to review the latest version.",
+    "Registration changed. Reopen your decklist.",
+    "Decklist submission is closed for this tournament",
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json({
+        status: "error",
+        errorMessage: refusal,
+        errorData: refusal,
+      }),
+    );
+    await expect(save(args)).rejects.toThrow(refusal);
+  }
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(
+    Array(4).fill("/api/mutation"),
+  );
+  for (const [, options] of request.mock.calls)
+    expect(JSON.parse(options.body).args).toEqual([
+      { ...args, expectedRegistrationId: registrationId },
+    ]);
+});
+
+test("a deck save cut off before it is sent never reaches the server", async () => {
+  let release!: (token: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const pending = save({
+    tournamentId,
+    expectedRevision: 1,
+    maindeck: [{ name: "Forest", quantity: 60 }],
+    sideboard: [],
+  });
+  connection.connectionCount++;
+  release("stale");
+  await expect(pending).rejects.toThrow(/disconnected/);
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("a player write keeps its identity across renders", () => {
+  const first = write;
+  act(() => root.render(createElement(Probe)));
+  expect(write).toBe(first);
 });
 
 test("a stalled session times out, frees the lock and never resumes the original drop", async () => {
@@ -161,10 +211,11 @@ test("a stalled session times out, frees the lock and never resumes the original
 test("native registration waits for the realtime read after server acceptance and rejects a changed subject", async () => {
   const join = () =>
     write(api.tournaments.registrations.registerSelf, { tournamentId });
-  respond("other");
-  await expect(join()).rejects.toThrow(/session changed/);
-  expect(request).toHaveBeenCalledTimes(1);
-  respond("player");
+  for (const other of [jwt("other"), "not a token"]) {
+    token.mockResolvedValueOnce(other);
+    await expect(join()).rejects.toThrow(/session changed/);
+  }
+  expect(request).not.toHaveBeenCalled();
   respond(registrationId);
   let refresh!: (subject: string) => void;
   observe.mockReturnValue(
@@ -180,27 +231,24 @@ test("native registration waits for the realtime read after server acceptance an
   await pending;
   expect(accepted).toHaveBeenCalledWith(registrationId);
   expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-    "/api/query",
-    "/api/query",
     "/api/mutation",
   ]);
 });
 
-test("a reconnect between preflight and a decision never resumes that write", async () => {
-  let answer!: (response: Response) => void;
-  request.mockReturnValueOnce(
-    new Promise<Response>((resolve) => {
-      answer = resolve;
+test("a reconnect while the token loads never resumes that write", async () => {
+  let release!: (token: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
     }),
   );
   const pending = write(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
-  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
   connection.connectionCount++;
-  answer(Response.json({ status: "success", value: "player" }));
+  release(jwt("player"));
   await expect(pending).rejects.toThrow(/disconnected/);
-  expect(request).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
 });
 
@@ -211,13 +259,12 @@ test("a late token after sign-out cannot start a preference mutation", async () 
       release = resolve;
     }),
   );
-  respond("player");
   const pending = write(api.push.override, {
     ownerId: tournamentId,
     channels: null,
   });
   act(() => root.render(null));
-  release("fixture");
+  release(jwt("player"));
   await expect(pending).rejects.toThrow(/disconnected/);
   expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
@@ -236,11 +283,9 @@ test("registration privacy cannot queue offline or send a previous viewer’s de
   expect(request).not.toHaveBeenCalled();
   connection.connectionCount++;
   connection.isWebSocketConnected = true;
-  respond("different-viewer");
+  token.mockResolvedValueOnce(jwt("different-viewer"));
   await expect(decide()).rejects.toThrow(/session changed/);
-  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-    "/api/query",
-  ]);
+  expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
 });
 
@@ -310,13 +355,10 @@ test("HTTP keeps private intake separate from Claim and rejects a viewer swap af
     .mockResolvedValueOnce("player")
     .mockResolvedValueOnce("player")
     .mockResolvedValueOnce("new-viewer");
-  respond("player");
   respond(registrationId);
   await write(register, admission);
-  respond("player");
   respond("claimed-seat");
   await write(register, claim);
-  respond("player");
   respond(null);
   await expect(
     write(api.tournaments.registrationFields.decide, consent),
@@ -325,27 +367,21 @@ test("HTTP keeps private intake separate from Claim and rejects a viewer swap af
   const bodies = request.mock.calls.map(([, options]) =>
     JSON.parse(options.body),
   );
-  const preflight = expect.objectContaining({ path: "users:viewerSubject" });
   expect(bodies).toEqual([
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrations:registerSelf",
       args: [admission],
     }),
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrations:registerSelf",
       args: [claim],
     }),
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrationFields:decide",
       args: [consent],
     }),
   ]);
-  expect(JSON.stringify([bodies[0], ...bodies.slice(2)])).not.toContain(
-    "SYN-PRIVATE",
-  );
+  expect(JSON.stringify(bodies.slice(1))).not.toContain("SYN-PRIVATE");
 });
 
 test("native automatic setup recovers once on a fresh verified socket and keeps a server refusal for manual retry", async () => {

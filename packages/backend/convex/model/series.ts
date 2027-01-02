@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
 import { swissPhaseByOrder } from "./phases";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { hasSeats } from "./seats";
 
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
 // once. Each run is a Session: an ordinary tournament with its own players,
@@ -84,9 +85,25 @@ export async function newestSession(
   return newestOf([latest, ...live.filter((event) => event !== null)]);
 }
 
-async function firstKept(events: AsyncIterable<Tournament>) {
-  for await (const event of events)
-    if (event.pendingCleanup === undefined) return event;
+// How far back from the newest session either search below goes. Sessions being
+// deleted are soon gone, and past this many start times added since, an event is
+// a timetable for good.
+const MAX_SINCE = 100;
+
+// The newest of these sessions that isn't being deleted.
+function firstKept(events: AsyncIterable<Tournament>) {
+  return firstRecent(events, () => true);
+}
+
+async function firstRecent(
+  events: AsyncIterable<Tournament>,
+  wanted: (event: Tournament) => boolean,
+) {
+  let read = 0;
+  for await (const event of events) {
+    if (event.pendingCleanup === undefined && wanted(event)) return event;
+    if (++read === MAX_SINCE) break;
+  }
   return null;
 }
 
@@ -184,9 +201,8 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
       (newest.visibility === "private" || event.visibility !== "private"),
   );
   opened.sort((a, b) => a.startDate - b.startDate);
-  const room = opened.filter(
-    (event) => event.confirmedRegistrationCount < event.playerCapacity,
-  );
+  const free = await Promise.all(opened.map((event) => hasSeats(ctx, event)));
+  const room = opened.filter((_, index) => free[index]);
   const roomy = [
     ...room.filter((event) => event.registration === "open"),
     ...room.filter((event) => event.registration === "closed"),

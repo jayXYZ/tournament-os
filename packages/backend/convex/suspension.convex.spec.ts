@@ -17,7 +17,7 @@ import {
   seedOrganizer,
   specPublicCode,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
 const { lifecycle, registrations, invites } = api.tournaments;
 const conventions = api.conventions;
@@ -37,7 +37,7 @@ afterEach(() => {
 async function setup() {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const settle = () => drainDeliveries(t);
   return {
     t,
     organizationId,
@@ -162,8 +162,7 @@ test("a suspended organization's tournament is hidden from everyone but its entr
   const listed = async () =>
     (
       await t.query(lifecycle.listPublic, {
-        now: Date.now(),
-        view: "upcoming",
+        today: Date.now(),
         paginationOpts,
       })
     ).page.map(({ name }) => name);
@@ -216,7 +215,7 @@ test("a suspended organization's convention sells no badges, and holders can sti
   await stranger.mutation(api.users.upsertMe, {});
   const [{ ticketTypeId }] = await t.query(
     conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const register = (client: typeof holder) =>
     client.mutation(conventions.registrations.registerSelfForConvention, {
@@ -227,8 +226,7 @@ test("a suspended organization's convention sells no badges, and holders can sti
   const listed = async () =>
     (
       await t.query(conventions.lifecycle.listPublic, {
-        now: Date.now(),
-        view: "upcoming",
+        today: Date.now(),
         paginationOpts,
       })
     ).page.map(({ name }) => name);
@@ -252,9 +250,8 @@ test("a suspended organization's convention sells no badges, and holders can sti
   expect(
     await holder.query(conventions.ticketTypes.listPublicTicketTypes, {
       conventionId,
-      now: Date.now(),
     }),
-  ).toMatchObject([{ onSale: false }]);
+  ).toMatchObject([{ salesOpen: false }]);
   await expect(register(stranger)).rejects.toThrow();
   await cancelBadgeAsPlayer(holder, conventionId);
   expect(

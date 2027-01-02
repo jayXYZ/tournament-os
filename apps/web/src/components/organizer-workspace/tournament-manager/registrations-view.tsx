@@ -36,13 +36,11 @@ import { PlayerNameButton } from './player/player-dialog'
 import { useRegistrationActions } from './player/registration-actions'
 import { useEventSeries } from './use-event-series'
 import { registrationStatusTone } from './player/registration-status'
+import type { Inspection } from './decklist-review'
 import type { Mode } from './conduct/conduct-dialog'
 import type { PairingsBoard } from './pairings-board'
 import type { RegistrationRow } from './player/registration-actions'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
 import type { StatusTone } from '@/components/shared/status-dot'
 import type { DataTableColumnDef } from '@/components/ui/data-table'
@@ -50,6 +48,7 @@ import type {
   DataTableFilterDef,
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { SharedRegistrationDetails } from '@/components/registration-fields'
 import {
   paymentFilterOptions,
@@ -80,6 +79,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
+import './registrations-view.css'
 
 const REGISTRATION_PAGE_SIZE = 100
 
@@ -162,12 +163,11 @@ export function RegistrationsView({
   filter: requestedFilter,
   setFilter,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
   filter: RegistrationFilter | undefined
   setFilter: (value: RegistrationFilter | undefined) => void
 }) {
-  const [inspecting, setInspecting] =
-    useState<Id<'tournamentRegistrations'> | null>(null)
+  const [inspecting, setInspecting] = useState<Inspection | null>(null)
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
   const line = tournament.onDemand !== undefined
@@ -190,9 +190,8 @@ export function RegistrationsView({
           tournamentId,
         },
   )
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    registrationOnly ? 'skip' : { tournamentId },
+  const board = usePairingsBoard(
+    registrationOnly ? null : tournament.publicCode,
   )
   // A saved awaiting link must not hide the field after play starts or
   // another organizer turns check-in off.
@@ -352,15 +351,12 @@ export function RegistrationsView({
         <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {collectsDecklists ? (
-        <FlaggedDecklists
-          tournamentId={tournament._id}
-          inspect={setInspecting}
-        />
+        <FlaggedDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {!registrationOnly && inspecting ? (
         <DecklistReview
-          key={inspecting}
-          registrationId={inspecting}
+          key={inspecting.registrationId}
+          {...inspecting}
           close={() => setInspecting(null)}
         />
       ) : null}
@@ -500,7 +496,7 @@ export function RegistrationsView({
 // Who is playing once the field is set: "31 playing, 1 out". Before that,
 // registrations against capacity.
 function describeField(
-  tournament: Doc<'tournaments'>,
+  tournament: ManagedTournament,
   field: PairingsBoard['field'] | undefined,
 ) {
   if (tournament.lifecycle !== 'in_progress')
@@ -515,7 +511,7 @@ function describeField(
 function RegistrationSettingsMenu({
   tournament,
 }: {
-  tournament: Doc<'tournaments'> | undefined
+  tournament: ManagedTournament | undefined
 }) {
   const seedTestPlayers = useMutation(api.tournaments.testing.seedTestPlayers)
   const { busy, run } = useBusyAction()
@@ -601,9 +597,9 @@ function getRegistrationColumns({
   checkIn: boolean
   // Rows are everyone in line, front first, so each can carry its number.
   place: boolean
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
-  inspect: (id: Id<'tournamentRegistrations'>) => void
+  inspect: (inspection: Inspection) => void
   actionsDisabled: boolean
   returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
@@ -694,7 +690,12 @@ function getRegistrationColumns({
               size="sm"
               variant="outline"
               disabled={actionsDisabled}
-              onClick={() => inspect(row.original.registration._id)}
+              onClick={({ currentTarget: opener }) =>
+                inspect({
+                  registrationId: row.original.registration._id,
+                  opener,
+                })
+              }
             >
               {row.original.registration.decklistId
                 ? 'View decklist'
@@ -796,9 +797,9 @@ function RegistrationsTable({
   checkIn: boolean
   // An on-demand event's line, listed in order.
   line: boolean
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
-  inspect: (id: Id<'tournamentRegistrations'>) => void
+  inspect: (inspection: Inspection) => void
   registrations: Array<RegistrationRow> | undefined
   favoritesOnly: boolean
   onFavoritesChange: (next: boolean) => void
@@ -999,7 +1000,7 @@ function ManagePlayerMenu({
   registrationOnly: boolean
   live: boolean
   row: RegistrationRow
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   // True while `row` is a stale search result (a previous term's row kept
   // on screen to avoid flicker — see RegistrationsTable) rather than a
   // confirmed match for what's currently typed. A stale row's identity is

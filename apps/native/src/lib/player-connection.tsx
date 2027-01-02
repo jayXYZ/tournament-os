@@ -8,18 +8,32 @@ import {
 } from "convex/react";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
-import { AppState } from "react-native";
+import { onForegroundReturn } from "./foreground-return";
 import { useAppAuth } from "./use-app-auth";
+
+// How long a return from the background may keep the app live while the
+// viewer is checked again. A healthy socket answers in one round trip. One that
+// died unnoticed in the background never does, and what it last sent goes stale.
+export const RECHECK_MS = 3000;
 
 type Connection = {
   live: boolean;
+  // Live on an earlier answer, with a new check under way since the app came
+  // back. Screens stay up. Anything that would treat what it shows as news, or
+  // take money for it, waits for the answer.
+  rechecking: boolean;
   // Only retain mounted editors across a transport gap for this verified session.
   scope: string | null;
+  // The session Clerk and Convex agree on, before the server has answered for
+  // it on this socket. Use it to start reads early, never to show them.
+  session: string | null;
   subject: string | null;
   status:
     "connecting" | "offline" | "checking" | "unverified" | "failed" | "live";
@@ -32,7 +46,12 @@ export function usePlayerConnection() {
   const waiting = useContext(WaitingForRead);
   if (!connection) throw new Error("Missing PlayerConnectionProvider");
   return waiting && connection.live
-    ? { ...connection, live: false, status: "checking" as const }
+    ? {
+        ...connection,
+        live: false,
+        rechecking: false,
+        status: "checking" as const,
+      }
     : connection;
 }
 
@@ -61,19 +80,10 @@ export function PlayerConnectionProvider({
   // A connected socket can still be displaying its previous query results.
   // Subscribe with a never-reused key after every reconnect, session change
   // or signed-in foreground return. Convex updates active queries in one transition.
+  // Only the foreground return can stay live meanwhile (rechecking, below).
   const [wake, setWake] = useState(0);
   useEffect(() => {
-    // iOS can go inactive for a permission prompt or Face ID. Only a
-    // background trip warrants a new read, including background → inactive → active.
-    let backgrounded = AppState.currentState === "background";
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "background") backgrounded = true;
-      if (state === "active" && backgrounded) {
-        backgrounded = false;
-        if (subject) setWake((n) => n + 1);
-      }
-    });
-    return () => sub.remove();
+    if (subject) return onForegroundReturn(() => setWake((n) => n + 1));
   }, [subject]);
   const [verified, setVerified] = useState<{
     scope: string;
@@ -142,6 +152,24 @@ export function PlayerConnectionProvider({
     return () => clearTimeout(timer);
   }, [recovery, restart]);
   const timedOut = recovery !== undefined && expired === recovery;
+  // A return from the background on the socket that verified this session
+  // keeps the app live while the new observation is pending. `trusted` ends
+  // with any other answer, gap or delay, and only a match restores it, so
+  // repeated returns can't extend it and nothing already torn down comes back.
+  const [trusted, setTrusted] = useState(false);
+  const rechecking =
+    trusted &&
+    sameSession &&
+    identity === session &&
+    isWebSocketConnected &&
+    connectionCount === verified.connection &&
+    result.status === "pending";
+  if (trusted !== (matched || rechecking)) setTrusted(matched);
+  useEffect(() => {
+    if (!rechecking) return;
+    const timer = setTimeout(() => setTrusted(false), RECHECK_MS);
+    return () => clearTimeout(timer);
+  }, [rechecking]);
   let status: Connection["status"];
   if (!isWebSocketConnected)
     status = connectionCount ? "offline" : "connecting";
@@ -151,7 +179,11 @@ export function PlayerConnectionProvider({
     status = "unverified";
   else if (result.status === "error") status = "failed";
   // clearAuth may still be propagating the first time we observe sign-out.
-  else if (!identity || mismatch || result.status !== "success")
+  else if (
+    !identity ||
+    mismatch ||
+    (result.status !== "success" && !rechecking)
+  )
     status = "checking";
   else status = "live";
 
@@ -168,13 +200,23 @@ export function PlayerConnectionProvider({
   )
     setVerified({ scope, connection: connectionCount });
   else if (!scope && verified) setVerified(null);
-  function retry() {
+  const restarts = !probing && !recovery && (!identity || mismatch);
+  const retry = useCallback(() => {
     setWake((n) => n + 1);
-    if (!probing && !recovery && (!identity || mismatch)) restart();
-  }
-  return (
-    <PlayerConnection value={{ live, scope, subject, status, retry }}>
-      {children}
-    </PlayerConnection>
+    if (restarts) restart();
+  }, [setWake, restarts, restart]);
+  // Every screen reads this, including the ones behind other tabs.
+  const connection = useMemo(
+    () => ({
+      live,
+      rechecking,
+      scope,
+      session: identity,
+      subject,
+      status,
+      retry,
+    }),
+    [live, rechecking, scope, identity, subject, status, retry],
   );
+  return <PlayerConnection value={connection}>{children}</PlayerConnection>;
 }

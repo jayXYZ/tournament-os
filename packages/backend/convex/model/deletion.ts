@@ -8,9 +8,13 @@ import {
   ownerPayoutsQuery,
   ownerRefundsQuery,
 } from "./paidEventOwner";
-import { MAX_TOURNAMENT_PHASES } from "./phases";
+import { deleteRoundTallies } from "./matchTally";
+import { MAX_ROUNDS, MAX_TOURNAMENT_PHASES } from "./phases";
+import { historyChunks } from "./standings";
 import { MAX_TICKET_TYPES_PER_CONVENTION } from "./ticketTypes";
-import { matchPlayers, roundMatches } from "./tournaments";
+import { matchPlayers } from "./tournaments";
+import { setDetailsMarkdown } from "./eventDetails";
+import { deleteSeats } from "./seats";
 
 // Deletion budget per transaction. Each invocation deletes at most this many
 // documents so a max-capacity tournament stays within Convex transaction
@@ -213,8 +217,17 @@ export async function deleteTournamentOperationalDataBatch(
       .take(128);
     pass.sawFullPage ||= rounds.length === 128;
     for (const round of rounds) {
-      const matches = await roundMatches(ctx, round._id);
-      pass.sawFullPage ||= matches.length === 512;
+      if (pass.budget < 1) return false;
+      // A match goes with at least one seat, so the remaining budget never
+      // covers more than this. Re-reading the whole round on every pass would
+      // make a large event's deletion quadratic.
+      const pageSize = Math.ceil(pass.budget / 2);
+      const matches = await ctx.db
+        .query("tournamentMatches")
+        .withIndex("by_tournamentRoundId", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .take(pageSize);
       for (const match of matches) {
         const players = await matchPlayers(ctx, match._id);
         // Reserve the seats and match so the last revision goes away with
@@ -244,15 +257,11 @@ export async function deleteTournamentOperationalDataBatch(
         await ctx.db.delete("tournamentMatches", match._id);
         pass.budget -= 1;
       }
-      const standings = await ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", round._id),
-        )
-        .take(512);
-      if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
-        return false;
-      }
+      // More matches may follow a full page, and they are only reachable
+      // through their round.
+      if (matches.length === pageSize) return false;
+      if (pass.budget < 64) return false;
+      pass.budget -= await deleteRoundTallies(ctx, round._id);
       if (pass.budget < 1) {
         return false;
       }
@@ -270,8 +279,9 @@ export async function deleteTournamentOperationalDataBatch(
     }
     const drafted = await ctx.db
       .query("draftSeats")
-      .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
-        q.eq("tournamentPhaseId", phase._id),
+      .withIndex(
+        "by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber",
+        (q) => q.eq("tournamentPhaseId", phase._id),
       )
       .take(512);
     if (!(await drainPage(ctx, pass, "draftSeats", drafted, 512))) {
@@ -283,6 +293,35 @@ export async function deleteTournamentOperationalDataBatch(
     await ctx.db.delete("tournamentPhases", phase._id);
     pass.budget -= 1;
   }
+
+  // Retired snapshots can outlive their round, so go by the tournament.
+  const snapshots = await ctx.db
+    .query("standingsSnapshots")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(MAX_ROUNDS * MAX_TOURNAMENT_PHASES);
+  for (const snapshot of snapshots) {
+    const standings = await ctx.db
+      .query("roundStandings")
+      .withIndex("by_snapshotId_and_rank", (q) =>
+        q.eq("snapshotId", snapshot._id),
+      )
+      .take(512);
+    if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
+      return false;
+    }
+    // All of them, so there is never another page.
+    const histories = await historyChunks(ctx, snapshot._id);
+    const page = Infinity;
+    if (!(await drainPage(ctx, pass, "standingsHistories", histories, page))) {
+      return false;
+    }
+    if (pass.budget < 1) {
+      return false;
+    }
+    await ctx.db.delete("standingsSnapshots", snapshot._id);
+    pass.budget -= 1;
+  }
+  if (snapshots.length === MAX_ROUNDS * MAX_TOURNAMENT_PHASES) return false;
 
   // Keep the read budget bounded even for full boards with long UTF-8 names
   // and raw paste text. A full page continues in a new transaction.
@@ -346,6 +385,18 @@ export async function deleteTournamentOperationalDataBatch(
     return false;
   }
 
+  // Part of the run like the roster, so a reset clears them too.
+  const seatCounts = await ctx.db
+    .query("seatCounts")
+    .withIndex("by_ownerId_and_shard", (q) => q.eq("ownerId", tournamentId))
+    .take(32);
+  if (!(await drainPage(ctx, pass, "seatCounts", seatCounts, 32))) return false;
+  const waitlists = await ctx.db
+    .query("waitlists")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(2);
+  if (!(await drainPage(ctx, pass, "waitlists", waitlists, 2))) return false;
+
   const testPlayers = await ctx.db
     .query("testTournamentPlayers")
     .withIndex("by_tournamentId_and_playerNumber", (q) =>
@@ -403,6 +454,21 @@ export async function deleteTournamentOperationalDataBatch(
     pass.budget > 0 &&
     (await drainOutbox(ctx, pass, tournamentId))
   );
+}
+
+// The last step of a deletion, once its batches are done. A reset keeps all
+// three: the event is used again, and its revision must keep rising.
+export async function deleteTournamentDocument(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  await setDetailsMarkdown(ctx, tournamentId, undefined);
+  const clock = await ctx.db
+    .query("tournamentClocks")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .unique();
+  if (clock) await ctx.db.delete("tournamentClocks", clock._id);
+  await ctx.db.delete("tournaments", tournamentId);
 }
 
 // Deletes up to DELETE_BATCH_SIZE operational documents for a convention:
@@ -488,17 +554,16 @@ export async function deleteConventionOperationalDataBatch(
       q.eq("conventionId", conventionId),
     )
     .take(MAX_TICKET_TYPES_PER_CONVENTION);
-  if (
-    !(await drainPage(
-      ctx,
-      pass,
-      "conventionTicketTypes",
-      ticketTypes,
-      MAX_TICKET_TYPES_PER_CONVENTION,
-    ))
-  ) {
-    return false;
+  // A type goes after its counts, which are found only through it.
+  for (const { _id } of ticketTypes) {
+    if (pass.budget < 32) return false;
+    pass.budget -= (await deleteSeats(ctx, _id)) + 1;
+    await ctx.db.delete("conventionTicketTypes", _id);
   }
+  if (pass.budget < 32) return false;
+  pass.budget -= await deleteSeats(ctx, conventionId);
+  await setDetailsMarkdown(ctx, conventionId, undefined);
+  pass.budget -= 1;
 
   const auditEvents = await ctx.db
     .query("conventionAuditEvents")

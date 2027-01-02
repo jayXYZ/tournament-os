@@ -11,8 +11,6 @@ export const channels = v.object({ inApp: categories, push: categories });
 export const preferences = channels.extend({
   enabled: v.boolean(),
   detailed: v.boolean(),
-  zone: v.string(),
-  quiet: v.union(v.null(), v.object({ from: v.string(), to: v.string() })),
 });
 export const permission = v.union(
   v.literal("undecided"),

@@ -10,6 +10,7 @@ import {
   hasOpenSeat,
   onDemandHours,
   formatVenue,
+  registrationClosing,
 } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
@@ -17,13 +18,13 @@ import {
   deriveJoinAction,
   lineCardHold,
   mutationErrorMessage,
-  useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
   useMyRefundFlag,
   useMissedCheckIn,
   useMySeat,
 } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import type {
   JoinAction,
   MySeat,
@@ -399,6 +400,7 @@ function LiveJoin({
         )} fees)`
       : formatCents(tournament.entryFeeCents!)
     : "Free";
+  const closesAt = registrationClosing(tournament);
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
@@ -423,6 +425,12 @@ function LiveJoin({
             />
           ) : null}
           <Detail label="Starts" value={formatEventStart(tournament)} />
+          {closesAt !== null && (
+            <Detail
+              label="Registration closes"
+              value={formatEventDate(closesAt, tournament.timeZone)}
+            />
+          )}
           {tournament.venue && (
             <Detail label="Venue" value={formatVenue(tournament.venue)} />
           )}
@@ -795,13 +803,15 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
+  // A return to the app shows this offer before it is checked again.
+  const { rechecking } = usePlayerConnection();
   // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
         <Button
           label={label}
-          disabled={busy}
+          disabled={busy || rechecking}
           variant={appCheckout ? "outline" : "primary"}
           onPress={() => onOpenWeb(eventUrl)}
         />

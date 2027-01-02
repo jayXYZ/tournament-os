@@ -35,6 +35,12 @@ pre-production databases containing either kind of event without that
 field before applying this schema. Also reset any with a convention event in
 a different zone from its convention. No migration is provided.
 
+The card catalog also stores a required field that older rows lack, and
+Convex refuses a push that existing rows don't match. Decklists saved before
+this schema have no review flag, so they would look legal. Run `pnpm db:wipe`
+**before** pushing, then push and run `pnpm cards:refresh`. Never wipe while a
+refresh is running, or it can publish an incomplete catalog.
+
 In event creation or settings, choose a saved venue or **Add a new venue**.
 Saving the event adds the new address and zone to the organization's list.
 For a correction, add a new venue and select it on each affected event.
@@ -45,7 +51,8 @@ zone. Choose **Change** below the start to override it. API calls without a
 venue or zone default to UTC on standalone creation. For a new child, omit
 `venue` to inherit or send `null` to opt out. A child always uses its
 convention's zone, so a saved venue must be in that zone. Always pair wall
-times with their zone before submitting epoch milliseconds.
+times with their zone before submitting epoch milliseconds. Keep the
+backend's time zone database, `moment-timezone`, up to date.
 
 To repeat a tournament, open its **Settings** and choose **Copy
 event**. The date defaults to one week later. A warning flags past starts
@@ -53,7 +60,9 @@ in the event zone and still allows a draft. Choose a different day
 if the local start would be skipped or repeated. Changing the date resets
 deadline suggestions. Review, edit or clear each one before choosing
 **Create draft**. A blank decklist deadline accepts submissions until round
-one is paired. A blank refund deadline uses the normal start cutoff. If the source
+one is paired. A blank refund deadline uses the normal start cutoff. The
+registration closing time appears if the source has one. Left blank,
+registration stays open until play starts or you close it. If the source
 settings change during review, reopen the dialog.
 
 Check the new draft's details for old dates or pasted links before

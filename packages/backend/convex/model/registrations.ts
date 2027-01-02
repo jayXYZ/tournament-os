@@ -1,7 +1,3 @@
-import {
-  entryLimit,
-  type OnDemandHours,
-} from "@paper-pairings/shared/event-start";
 import { requestSeating } from "./onDemand";
 import type {
   IndexRangeBuilder,
@@ -21,6 +17,7 @@ import {
 } from "./nameStamps";
 import { ORGANIZER_LIST_PAGE_SIZE } from "./pagination";
 import { participantForUser } from "./participants";
+import { hasSeats, releaseSeats, takeSeats } from "./seats";
 
 // Hard ceiling on players (and therefore matches) per tournament. Bounds every
 // per-tournament `.take(...)` so list and standings queries stay well under
@@ -493,6 +490,8 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  // hasSeats in model/seats.ts.
+  hasRoom: boolean,
   // queueBusy and canQueue in model/waitlist.ts.
   busy = false,
   queues = false,
@@ -501,10 +500,7 @@ export function entryReviewActions(
   const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
-      approveEffect !== null &&
-      hasCapacityAvailable(tournament) &&
-      !busy &&
-      !registration.waitlistTicket
+      approveEffect !== null && hasRoom && !busy && !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(lifecycle, registration),
@@ -580,6 +576,21 @@ export async function droppedRegistrations(
         .eq("tournamentId", tournamentId)
         .eq("entryStatus", "confirmed")
         .eq("participationStatus", "dropped"),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS);
+}
+
+export async function disqualifiedRegistrations(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_entryStatus_and_participationStatus", (q) =>
+      q
+        .eq("tournamentId", tournamentId)
+        .eq("entryStatus", "confirmed")
+        .eq("participationStatus", "disqualified"),
     )
     .take(MAX_TOURNAMENT_PLAYERS);
 }
@@ -932,19 +943,10 @@ function interleaveByRank<T>(
   return merged;
 }
 
-// Structural over tournaments and conventions — both carry the same
-// capacity/counter pair (see the conventions table comment in schema.ts).
-export function hasCapacityAvailable(event: {
-  confirmedRegistrationCount: number;
-  playerCapacity: number;
-  onDemand?: OnDemandHours;
-}) {
-  return event.confirmedRegistrationCount < entryLimit(event);
-}
-
 type AdmissionEvent = {
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
   registration?: Doc<"tournaments">["registration"];
+  registrationClosesAt?: number;
   suspended?: true;
 };
 
@@ -969,8 +971,24 @@ export function registrationOpen(event: AdmissionEvent) {
   );
 }
 
-export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
-  if (!hasCapacityAvailable(tournament)) {
+export function closingPassed({
+  registrationClosesAt: closesAt,
+}: Pick<AdmissionEvent, "registrationClosesAt">) {
+  return closesAt !== undefined && closesAt <= Date.now();
+}
+
+// registrationOpen for mutations that let a player in. The job that closes
+// registration can run late, and nobody enters by themselves after the time
+// players were shown. Queries read the stored state alone.
+export function takingEntries(event: AdmissionEvent) {
+  return registrationOpen(event) && !closingPassed(event);
+}
+
+export async function requireCapacityAvailable(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (!(await hasSeats(ctx, tournament))) {
     throw userError(
       tournament.onDemand
         ? "The line for this event is full."
@@ -979,27 +997,16 @@ export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
   }
 }
 
-// Structural like hasCapacityAvailable above: tournaments and conventions
-// keep the same clamped seat counter, so one writer adjusts both.
+// Seats an entry or badge, or gives its seat back. A tournament or a
+// convention: both keep the same seat counts (model/seats.ts).
 export async function adjustConfirmedRegistrationCount(
   ctx: MutationCtx,
   event: Doc<"tournaments"> | Doc<"conventions">,
   delta: number,
-  now = Date.now(),
 ) {
-  if (delta === 0) {
-    return;
-  }
-  const confirmedRegistrationCount = Math.max(
-    0,
-    event.confirmedRegistrationCount + delta,
-  );
-  const patch = { confirmedRegistrationCount, updatedAt: now };
-  const tournamentId = ctx.db.normalizeId("tournaments", event._id);
-  if (tournamentId) {
-    await ctx.db.patch("tournaments", tournamentId, patch);
-    await requestSeating(ctx, event as Doc<"tournaments">);
-  } else {
-    await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
-  }
+  if (delta === 0) return;
+  if (delta > 0) await takeSeats(ctx, event, delta);
+  else await releaseSeats(ctx, event, -delta);
+  if ("onDemand" in event || "formingFrom" in event)
+    await requestSeating(ctx, event);
 }

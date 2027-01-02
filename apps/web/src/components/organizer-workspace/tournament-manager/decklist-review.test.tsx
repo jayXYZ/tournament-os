@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, query, paginate } = vi.hoisted(() => ({
@@ -52,7 +53,7 @@ const tournament = {
   decklistRequired: true,
   enforceDecklistLegality: true,
   decklistDeadline: Date.UTC(2027, 0, 1),
-} as Doc<'tournaments'>
+} as ManagedTournament
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -95,9 +96,7 @@ test('a closed review panel checks nothing and does not read as nothing to revie
     status: args === 'skip' ? 'LoadingFirstPage' : 'Exhausted',
   }))
   act(() =>
-    root.render(
-      <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
-    ),
+    root.render(<FlaggedDecklists tournament={tournament} inspect={vi.fn()} />),
   )
   const summary = () => container.querySelector('summary')?.textContent
   expect(paginate.mock.lastCall![1]).toBe('skip')
@@ -153,6 +152,57 @@ test('publication waits for qualifier fields to save', async () => {
     await saving
   })
   expect(container.querySelector('[data-publish]')).not.toBeNull()
+})
+
+test('the closing time is saved in venue time, cleared, and saved before publishing', async () => {
+  const saved = Date.UTC(2027, 0, 1, 17)
+  const show = (fields: Partial<ManagedTournament>) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard tournament={{ ...tournament, ...fields }} />,
+      ),
+    )
+  const field = () =>
+    container.querySelector<HTMLInputElement>('#settings-registration-closes')
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field(), value)
+      field()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const save = async () => {
+    await act(() => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    return mutate.mock.lastCall![0].registrationClosesAt
+  }
+  const publish = () => container.querySelector('[data-publish]')
+
+  show({ lifecycle: 'setup', registration: 'closed' })
+  expect(field()!.value).toBe('')
+  expect(await save()).toBeUndefined()
+  expect(publish()).not.toBeNull()
+  type('2027-01-01T12:00')
+  expect(publish()).toBeNull()
+  expect(container.textContent).toContain(
+    'Save the registration closing time before publishing',
+  )
+  expect(await save()).toBe(saved)
+  expect(publish()).not.toBeNull()
+
+  show({ registrationClosesAt: saved })
+  expect(field()!.value).toBe('2027-01-01T12:00')
+  expect(container.textContent).not.toContain('won’t open it')
+  type('')
+  expect(await save()).toBeNull()
+  show({ registration: 'closed', registrationClosesAt: saved })
+  expect(container.textContent).toContain('won’t open it')
+  show({ format: 'registration only' })
+  expect(field()).toBeNull()
 })
 
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
@@ -377,7 +427,10 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   expect(container.textContent).toContain('#first')
   expect(container.textContent).toContain('#second')
   act(() => container.querySelectorAll('button')[1].click())
-  expect(inspect).toHaveBeenCalledWith(registrationId)
+  expect(inspect).toHaveBeenCalledWith({
+    registrationId,
+    opener: container.querySelectorAll('button')[1],
+  })
   query.mockReturnValue({
     playerName: 'Alex',
     revision: 0,
@@ -387,7 +440,11 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
   act(() =>
     root.render(
-      <DecklistReview registrationId={registrationId} close={() => {}} />,
+      <DecklistReview
+        registrationId={registrationId}
+        opener={document.body}
+        close={() => {}}
+      />,
     ),
   )
   expect(document.body.textContent).toContain('#second')
@@ -400,6 +457,97 @@ test('same-name entries keep their identity from missing queue to guest exceptio
     expectedRevision: 0,
     exception: 'guest',
   })
+})
+
+test('closing a review returns focus to its opener, unless focus has moved on', async () => {
+  const [opener, other] = ['opener', 'other'].map((name) => {
+    const button = document.createElement('button')
+    button.textContent = name
+    return container.parentElement!.appendChild(button)
+  })
+  const closeReview = async (then: () => void) => {
+    act(() =>
+      root.render(
+        <DecklistReview
+          registrationId={'first' as Id<'tournamentRegistrations'>}
+          opener={opener}
+          close={() => {}}
+        />,
+      ),
+    )
+    act(() => root.render(null))
+    then()
+    // Radix returns focus on a timer.
+    await new Promise((done) => setTimeout(done))
+  }
+  await closeReview(() => {})
+  expect(document.activeElement).toBe(opener)
+  await closeReview(() => other.focus())
+  expect(document.activeElement).toBe(other)
+  opener.remove()
+  other.remove()
+})
+
+test('a new page of flagged rows does not redraw the rows before it', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  let drawn: Array<string> = []
+  const flagged = (registrationId: string) => ({
+    registrationId,
+    get playerName() {
+      drawn.push(registrationId)
+      return 'Alex'
+    },
+    status: 'illegal',
+    acceptedStatus: 'illegal',
+  })
+  const first = flagged('first')
+  const inspect = vi.fn()
+  const show = (results: Array<unknown>) => {
+    paginate.mockReturnValue({ results, status: 'Exhausted' })
+    act(() =>
+      root.render(
+        <FlaggedDecklists tournament={tournament} inspect={inspect} />,
+      ),
+    )
+  }
+  show([first])
+  toggle(true)
+  expect(drawn).toContain('first')
+  drawn = []
+  show([first, flagged('second')])
+  expect(container.querySelectorAll('[role=listitem]')).toHaveLength(2)
+  expect(new Set(drawn)).toEqual(new Set(['second']))
+})
+
+test('missing rows are not drawn again when only the panel changes', () => {
+  let drawn = 0
+  const rows = [
+    {
+      registrationId: 'first',
+      get playerName() {
+        drawn++
+        return 'Alex'
+      },
+    },
+  ]
+  query.mockReturnValue(rows)
+  const inspect = vi.fn()
+  const show = (lifecycle: 'upcoming' | 'completed') =>
+    act(() =>
+      root.render(
+        <MissingDecklists
+          tournament={{ ...tournament, lifecycle }}
+          inspect={inspect}
+        />,
+      ),
+    )
+  show('upcoming')
+  toggle(true)
+  expect(drawn).toBeGreaterThan(0)
+  drawn = 0
+  show('completed')
+  expect(container.textContent).toContain('Player submissions closed.')
+  expect(drawn).toBe(0)
 })
 
 test('Limited events explain pool review and allow staff to opt out of the minimum', async () => {
@@ -439,13 +587,47 @@ test('constructed events allow unverified lists for staff review', () => {
   expect(container.textContent).toContain('Card updates are delayed')
 })
 
-test('an empty filtered page advances automatically and shows the verdict at save', () => {
+test('an empty queue is not an all-clear while stored flags are being rechecked', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  const render = (decklistRecheck?: number) =>
+    act(() =>
+      root.render(
+        <FlaggedDecklists
+          tournament={{ ...tournament, decklistRecheck }}
+          inspect={vi.fn()}
+        />,
+      ),
+    )
+  render(1)
+  toggle(true)
+  expect(container.textContent).toContain('Checking submissions')
+  expect(container.textContent).toContain('may still change')
+  expect(container.textContent).not.toContain('No submitted lists need review')
+  // New card data is out, but the recheck has not reached this event yet.
+  query.mockReturnValue({
+    version: 'v2',
+    updatedAt: Date.now(),
+    rechecking: true,
+  })
+  render()
+  expect(container.textContent).not.toContain('No submitted lists need review')
+  query.mockReturnValue({ version: 'v2', updatedAt: Date.now() })
+  render()
+  expect(container.textContent).toContain('needing review (0)')
+  expect(container.textContent).toContain('No submitted lists need review')
+})
+
+test('a long list stops loading by itself and shows the verdict at save', () => {
   const loadMore = vi.fn()
   const render = () =>
     act(() =>
       root.render(
-        <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
+        <FlaggedDecklists tournament={tournament} inspect={vi.fn()} />,
       ),
+    )
+  const more = () =>
+    Array.from(container.querySelectorAll('button')).find((button) =>
+      /^Load(ing…| more)$/.test(button.textContent),
     )
   query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
   paginate.mockImplementation((_query, args) => ({
@@ -455,37 +637,54 @@ test('an empty filtered page advances automatically and shows the verdict at sav
   }))
   render()
   expect(loadMore).not.toHaveBeenCalled()
+  // Pages emptied by dropped players are skipped, but never without limit.
   toggle(true)
-  expect(loadMore).toHaveBeenCalledExactlyOnceWith(8)
-  expect(container.textContent).toContain('Checking submissions')
-  paginate.mockReturnValue({
-    results: [
-      {
-        playerName: 'Alex',
-        registrationId: 'first',
-        status: 'unverified',
-        acceptedStatus: 'legal',
-      },
-      {
-        playerName: 'Joe',
-        registrationId: 'second',
-        status: 'unverified',
-        acceptedStatus: 'illegal',
-      },
-    ],
-    status: 'Exhausted',
-    loadMore,
-  })
+  const lookahead = loadMore.mock.calls.length
+  expect(lookahead).toBeGreaterThan(0)
+  expect(lookahead).toBeLessThanOrEqual(5)
+  render()
+  expect(loadMore).toHaveBeenCalledTimes(lookahead)
+  expect(container.textContent).not.toContain('No submitted lists need review')
+
+  const results = [
+    {
+      playerName: 'Alex',
+      registrationId: 'first',
+      status: 'unverified',
+      acceptedStatus: 'legal',
+    },
+    {
+      playerName: 'Joe',
+      registrationId: 'second',
+      status: 'unverified',
+      acceptedStatus: 'illegal',
+    },
+  ]
+  paginate.mockReturnValue({ results, status: 'CanLoadMore', loadMore })
+  loadMore.mockClear()
+  render()
+  expect(container.textContent).toContain('needing review (2+)')
+  expect(loadMore).not.toHaveBeenCalled()
+  act(() => more()!.click())
+  expect(loadMore).toHaveBeenCalled()
+  // The button keeps its place, and keyboard focus, while the page loads.
+  paginate.mockReturnValue({ results, status: 'LoadingMore', loadMore })
+  loadMore.mockClear()
+  render()
+  expect(more()!.textContent).toBe('Loading…')
+  act(() => more()!.click())
+  expect(loadMore).not.toHaveBeenCalled()
+  paginate.mockReturnValue({ results, status: 'Exhausted', loadMore })
   render()
   expect(container.textContent).toContain('needing review (2)')
-  expect(container.querySelector('li')?.textContent).toContain(
+  expect(more()).toBeUndefined()
+  expect(container.querySelector('[role=listitem]')?.textContent).toContain(
     'Now unverified · At save illegal',
   )
-  expect(loadMore).toHaveBeenCalledTimes(1)
 })
 
 test('publication defaults, private lists, collection off and a locked event', () => {
-  const show = (settings: Partial<Doc<'tournaments'>>) =>
+  const show = (settings: Partial<ManagedTournament>) =>
     act(() =>
       root.render(
         <TournamentSettingsCard tournament={{ ...tournament, ...settings }} />,

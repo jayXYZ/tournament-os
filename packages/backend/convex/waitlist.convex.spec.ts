@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 import {
   reviewReinstatement,
   organizerIdentity,
@@ -9,6 +9,7 @@ import {
   rawSeed,
   seedOrganizer,
   orderNow,
+  tournamentState,
 } from "./specHelpers";
 
 const invites = api.personalInvitations;
@@ -106,8 +107,7 @@ async function fixture(
     ))!;
   };
   const advance = () => t.mutation(workers.advanceWaitlist, event);
-  const tournament = () =>
-    t.run((ctx) => ctx.db.get("tournaments", tournamentId));
+  const tournament = () => t.run((ctx) => tournamentState(ctx, tournamentId));
   const fee = () =>
     rawSeed(t, "Exercise local fee orders without a connected account", (ctx) =>
       ctx.db.patch("tournaments", tournamentId, { entryFeeCents: 1500 }),
@@ -464,7 +464,7 @@ test("promotion checks badge eligibility again and skips ineligible tickets", as
   });
   const [pass] = await owner.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await player(4).mutation(
     api.conventions.registrations.registerSelfForConvention,
@@ -819,18 +819,17 @@ test("a copy preserves admission and qualifier policies without invitations, fil
     revision,
     date: "2027-03-08",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
-  const draft = await t.run((ctx) =>
-    ctx.db.get("tournaments", copy.tournamentId),
-  );
+  const draft = await t.run((ctx) => tournamentState(ctx, copy.tournamentId));
   expect(draft).toMatchObject({
     inviteOnly: true,
     automaticWaitlist: true,
     registrationFields: { publisher: "required", eligibility: "required" },
     confirmedRegistrationCount: 0,
   });
-  expect(draft?.lastTicket).toBeUndefined();
+  expect(draft?.lastTicket).toBe(0);
   expect(
     (
       await owner.query(invites.list, {
@@ -1159,7 +1158,7 @@ test("suspending the organization pauses the waitlist until it is reinstated", a
   const { organizationId } = (await tournament())!;
   const decision = { organizationId, reviewer: "Operator" };
   const reviews = internal.organizationReviews;
-  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const settle = () => drainDeliveries(t);
   for (const n of [1, 2, 3]) await register(n);
   await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
   await settle();
@@ -1177,7 +1176,7 @@ test("a promotion that lands between suspension and its sweep is not lost", asyn
   const decision = { organizationId, reviewer: "Operator" };
   const reviews = internal.organizationReviews;
   for (const n of [1, 2, 3]) await register(n);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   await cancel(1);
   await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
   const { _id } = (await tournament())!;
@@ -1188,6 +1187,6 @@ test("a promotion that lands between suspension and its sweep is not lost", asyn
   expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
   expect(await tournament()).toMatchObject({ suspended: true });
   await t.mutation(reviews.reinstate, decision);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
 });

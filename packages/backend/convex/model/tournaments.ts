@@ -15,6 +15,7 @@ import {
   requireCurrentUser,
 } from "./access";
 import { logAuditEvent } from "./auditLog";
+import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { userError } from "./errors";
 import { requireAllowedName } from "./nameChecks";
 import {
@@ -25,10 +26,12 @@ import {
   type TournamentPhaseInput,
   writePhases,
 } from "./phases";
+import { matchHasEnteredResult, recordMatchChange } from "./matchTally";
 import { inviteCodeGrantsAccess } from "./invites";
 import { enteredThroughLine } from "./lineEntries";
 import { onDemandStart, requireSessionSize } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { validRegistrationClosing } from "./registrationState";
 import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
@@ -176,8 +179,10 @@ export async function setTableEmpty(
       "The table status changed. Review the pairing and try again.",
     );
   }
+  const tableEmpty = args.empty ? (true as const) : undefined;
+  await recordMatchChange(ctx, match, { ...match, tableEmpty });
   await ctx.db.patch("tournamentMatches", match._id, {
-    tableEmpty: args.empty ? true : undefined,
+    tableEmpty,
     tableStatusRevision: revision + 1,
     updatedAt: Date.now(),
   });
@@ -416,28 +421,29 @@ export async function roundMatchesWithPlayers(
   }));
 }
 
-export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
-  "Pairings cannot be unpublished after a match result has been recorded";
-
-// Whether a match carries a result somebody entered, as opposed to an
-// automatic one (see CONTEXT.md "Rewind"). Automatic results — a bye written
-// at pairing time, a concession written by a drop, the loss a
-// disqualification records — don't count: the fact behind them (the pairing,
-// the drop, the DQ) survives a rewind or a pairing break, so deleting them
-// destroys nothing that anyone entered. A played result does count, and so
-// do the organizer-entered adjudications (forfeit, no-show). The one
-// statement of the rule: the rewind guard and the pairing-break gate
-// (model/manualPairing.ts) both read it.
-export function matchHasEnteredResult(
-  match: Pick<Doc<"tournamentMatches">, "matchStatus" | "currentResultKind">,
+// One slice of the round in the same order, or all of it
+// (tournamentMatches.slice).
+export async function matchesWithPlayers(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+  slice?: number,
 ) {
-  return (
-    match.matchStatus !== "upcoming" &&
-    match.currentResultKind !== "bye" &&
-    match.currentResultKind !== "concession" &&
-    match.currentResultKind !== "dq"
+  if (slice === undefined) return await roundMatchesWithPlayers(ctx, roundId);
+  const matches = await ctx.db
+    .query("tournamentMatches")
+    .withIndex("by_tournamentRoundId_and_slice_and_tableNumber", (q) =>
+      q.eq("tournamentRoundId", roundId).eq("slice", slice),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS);
+  return await mapAsyncInBatches(
+    matches,
+    DATABASE_IO_BATCH_SIZE,
+    async (match) => ({ match, players: await matchPlayers(ctx, match._id) }),
   );
 }
+
+export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
+  "Pairings cannot be unpublished after a match result has been recorded";
 
 // Whether any result in the round makes it "touched" for the rewind guard.
 export function roundHasRecordedResult(
@@ -479,6 +485,7 @@ export async function createTournament(
     onDemand?: OnDemandHours;
     // On demand, keep creating sessions until the last start.
     repeats?: boolean;
+    registrationClosesAt?: number;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -522,6 +529,7 @@ export async function createTournament(
           checkInMinutes: DEFAULT_CHECK_IN_MINUTES,
         }
       : { startDate: validStartDate(args.startDate!) }),
+    registrationClosesAt: validRegistrationClosing(args),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
@@ -531,7 +539,6 @@ export async function createTournament(
     decklistRequired: args.decklistRequired,
     enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,
-    confirmedRegistrationCount: 0,
     seed: args.seed ?? Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });

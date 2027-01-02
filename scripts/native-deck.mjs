@@ -12,19 +12,32 @@ export function instrumentDeck(dir) {
     dir + "/fixture.ts",
     `
     import { internalQuery } from "./_generated/server";
-    import { fixtureRelease } from "../../../packages/shared/src/decklist.fixture";
-    export const catalog = internalQuery({ args: {}, handler: () => fixtureRelease });
+    import { previewJson } from "../../../packages/shared/src/decklist-coverage";
+    import {
+      fixtureRelease,
+      fixtureRows,
+    } from "../../../packages/shared/src/decklist.fixture";
+    import { cardEntries } from "./model/scryfall";
+    export const catalog = internalQuery({
+      args: {},
+      handler: () => ({
+        version: fixtureRelease.version,
+        json: previewJson(fixtureRows),
+        entries: cardEntries(fixtureRows),
+      }),
+    });
   `,
   );
 }
 
 async function publish(client) {
-  const release = await client.query(internal.fixture.catalog, {});
-  const json = JSON.stringify(
-    release.parts.flatMap((part) => JSON.parse(part)),
+  const { version, json, entries } = await client.query(
+    internal.fixture.catalog,
+    {},
   );
   await client.mutation(internal.cardCatalog.publish, {
-    ...release,
+    version,
+    generation: await client.mutation(internal.cardCatalog.stage, { entries }),
     updatedAt: Date.now(),
     source: "fixture",
     // Reuse the synthetic format counts from decklistLegality.convex.spec.ts
@@ -99,30 +112,20 @@ export async function seedDeck(client, event, code) {
 
   function verify([a, b], counts, interruptions, connections, requests) {
     assert.ok(
-      interruptions[0]?.connections < interruptions[1]?.connections &&
-        interruptions[1]?.connections < connections,
+      interruptions.length === 1 && interruptions[0].connections < connections,
     );
-    const readPath = "tournaments/decklists:getMyDecklist";
     const writePath = "tournaments/decklists:submitMyDecklist";
     assert.deepEqual(
       interruptions.map(({ fault, path, status }) => [fault, path, status]),
-      [
-        ["preflight", readPath, "success"],
-        ["loss", writePath, "success"],
-      ],
+      [["loss", writePath, "success"]],
     );
-    const preflight = [readPath, "success", undefined];
     const accepted = [writePath, "success", undefined];
     assert.deepEqual(requests, [
-      preflight,
-      preflight,
       accepted,
-      preflight,
       [writePath, "error", "DECKLIST_REFUSED"],
-      preflight,
       accepted,
     ]);
-    assert.equal(counts.queries, 4);
+    assert.equal(counts.queries, 0);
     assert.equal(counts.mutations, 3);
     assert.equal(counts.accepted, 2);
     assert.equal(counts.realtimeWrites, 0);

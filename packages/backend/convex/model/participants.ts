@@ -164,10 +164,17 @@ export async function publicIdentityForRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<{ name: string | null; avatarUrl: string | null }> {
-  const registration = await ctx.db.get(
-    "tournamentRegistrations",
-    registrationId,
+  return await publicIdentity(
+    ctx,
+    await ctx.db.get("tournamentRegistrations", registrationId),
   );
+}
+
+// The same, for an entry already read.
+export async function publicIdentity(
+  ctx: QueryCtx,
+  registration: Doc<"tournamentRegistrations"> | null,
+): Promise<{ name: string | null; avatarUrl: string | null }> {
   const participant = registration
     ? await ctx.db.get("participants", registration.participantId)
     : null;
@@ -210,16 +217,16 @@ export async function linkableProfileForRegistration(
 // All-or-nothing per guest: when the guest and the claiming participant both
 // hold a registration in the same tournament, the guest stays unclaimed, so
 // the one-registration-per-participant-per-tournament invariant survives and
-// no event record is rewritten. Runs on every authenticated sign-in and
-// mutation (like invitation acceptance), so a guest enrolled after the
-// account existed is claimed the next time its holder uses the app — no
-// fresh sign-in needed. A guest whose history is too long to merge here is
-// handed to a scheduled walk with the same all-or-nothing rule
-// (startGuestClaimWalk). Each moved entry is stamped from the account
-// (claimedRegistrationStamp), which is how an entry enrolled by email gains
-// its name: the player authenticated after the enrollment with a usable
-// name, and the entry stops awaiting player details. A name staff typed for
-// the entry stood in only until now.
+// no event record is rewritten. Runs on every sign-in (upsertUser, like
+// invitation acceptance). The apps run one as soon as a guest appears under
+// the viewer's email (users.ts hasUnclaimedGuest), so a guest enrolled after
+// the account existed is claimed the next time its holder has the app open. A
+// guest whose history is too long to merge here is handed to a scheduled walk
+// with the same all-or-nothing rule (startGuestClaimWalk). Each moved entry is
+// stamped from the account (claimedRegistrationStamp), which is how an entry
+// enrolled by email gains its name: the player authenticated after the
+// enrollment with a usable name, and the entry stops awaiting player details.
+// A name staff typed for the entry stood in only until now.
 export async function claimGuestParticipants(
   ctx: MutationCtx,
   args: { userId: Id<"users">; email?: string; now: number },
@@ -532,8 +539,8 @@ export type GuestClaimWalkStep = {
 
 // Hands a guest too large for the sign-in transaction to the scheduled
 // claim walk (continueGuestClaimWalk), unless a walk for it started within
-// CLAIM_WALK_RETRY_MS — every authenticated mutation runs the sign-in claim,
-// and one walk at a time is enough.
+// CLAIM_WALK_RETRY_MS — every page load runs the sign-in claim while the guest
+// remains, and one walk at a time is enough.
 async function startGuestClaimWalk(
   ctx: MutationCtx,
   args: {

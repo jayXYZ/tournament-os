@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { mutationErrorMessage } from '@paper-pairings/core'
-import { useAction, usePaginatedQuery, useQuery } from 'convex/react'
+import {
+  useAction,
+  useMutation,
+  usePaginatedQuery,
+  useQuery,
+} from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { UsePaginatedQueryReturnType } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
@@ -261,7 +266,7 @@ function PaymentRecovery({
     { ...event, status: 'pending' },
     { initialNumItems: REFUNDS_NEEDING_ATTENTION_PAGE_SIZE },
   )
-  const retryPayout = useAction(api.payments.payouts.retryPayout)
+  const retryPayout = useMutation(api.payments.payouts.retryPayout)
   const checkRefundStatus = useAction(api.payments.refunds.checkRefundStatus)
   return (
     <PaidEventPayoutCard

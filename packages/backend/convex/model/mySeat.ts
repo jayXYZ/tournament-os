@@ -6,6 +6,7 @@ import { tournamentLifecycleValidator } from "../validators";
 import { attendanceTotals } from "./attendance";
 import { currentEntry } from "./lineEntries";
 import { activeRegistrations } from "./registrations";
+import { seatsTaken } from "./seats";
 
 // The seat an on-demand event gave the viewer (model/line.ts), for the line's
 // own page and the session's. Null when they have none, which is also when they
@@ -53,7 +54,7 @@ export async function mySeat(
   const { awaiting } = attendanceTotals(
     await activeRegistrations(ctx, event._id),
   );
-  const empty = event.playerCapacity - event.confirmedRegistrationCount;
+  const empty = event.playerCapacity - (await seatsTaken(ctx, event._id));
   return {
     ...seat,
     checkIn: {

@@ -3,14 +3,14 @@ import { Ban } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 
 export function CancelTournamentButton({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   const cancelTournament = useMutation(
     api.tournaments.lifecycle.cancelTournament,

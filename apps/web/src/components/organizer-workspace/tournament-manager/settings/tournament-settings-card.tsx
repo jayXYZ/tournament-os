@@ -16,10 +16,13 @@ import { VisibilitySelect } from './visibility-select'
 import type { PublicationDraft } from './publication-fields'
 import type { FormEvent } from 'react'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { SectionHeader } from '@/components/shared/section-header'
-import { TournamentBasicsFields } from '@/components/tournaments'
+import {
+  RegistrationClosesField,
+  TournamentBasicsFields,
+} from '@/components/tournaments'
 import { conventionZoneLock } from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import {
@@ -54,7 +57,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 export function TournamentSettingsCard({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   // Starting play elsewhere closes this form's draft. A
   // rewind must reopen the saved settings, including the actual collection and
@@ -73,7 +76,7 @@ function SettingsForm({
   tournament,
   locked,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
   locked: boolean
 }) {
   const updateTournamentSetup = useMutation(
@@ -142,6 +145,11 @@ function SettingsForm({
     tournament.decklistDeadline === undefined
       ? ''
       : venueInput(tournament.decklistDeadline, basics.timeZone)
+  const [closes, setCloses] = useState<string>()
+  const savedCloses =
+    tournament.registrationClosesAt === undefined
+      ? ''
+      : venueInput(tournament.registrationClosesAt, basics.timeZone)
   const [inviteOnly, setInviteOnly] = useState<boolean>()
   const [automaticWaitlist, setAutomaticWaitlist] = useState<boolean>()
   const [checkInMinutes, setCheckInMinutes] = useState<string>()
@@ -150,7 +158,7 @@ function SettingsForm({
   const { busy, run } = useBusyAction()
 
   const registrationOnly = tournament.format === 'registration only'
-  type Fields = NonNullable<Doc<'tournaments'>['registrationFields']>
+  type Fields = NonNullable<ManagedTournament['registrationFields']>
   const [change, setChange] = useState<{
     expected: Fields | null
     next: Fields
@@ -161,6 +169,14 @@ function SettingsForm({
   const fields = (editable ? change?.next : undefined) ??
     tournament.registrationFields ?? { publisher: 'off', eligibility: 'off' }
   const disabled = locked || busy
+  // Publishing uses the saved settings, and these take effect with it.
+  const unsaved =
+    editable && change
+      ? 'registration fields'
+      : tournament.lifecycle === 'setup' &&
+          (closes ?? savedCloses) !== savedCloses
+        ? 'the registration closing time'
+        : null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -220,6 +236,16 @@ function SettingsForm({
             : deadline
               ? venueTimestamp(deadline, basics.timeZone)
               : null,
+        registrationClosesAt:
+          closes === undefined
+            ? undefined
+            : closes
+              ? editedTimestamp(
+                  closes,
+                  basics.timeZone,
+                  tournament.registrationClosesAt,
+                )
+              : null,
         registrationRequiresApproval,
         inviteOnly,
         automaticWaitlist,
@@ -241,6 +267,7 @@ function SettingsForm({
       setPublication({})
       setCollect(undefined)
       setDeadline(undefined)
+      setCloses(undefined)
       toast.success(
         registrationOnly
           ? 'Event settings saved.'
@@ -263,9 +290,9 @@ function SettingsForm({
         actions={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <VisibilitySelect tournament={tournament} />
-            {editable && change ? (
+            {unsaved ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Save registration fields before publishing.
+                Save {unsaved} before publishing.
               </p>
             ) : (
               <PublishTournamentButton tournament={tournament} />
@@ -315,7 +342,7 @@ function SettingsForm({
                   <FieldDescription role="status">
                     {waiting
                       ? 'The opening time and last start stay at the times shown in the new zone. A saved decklist deadline keeps its original instant unless you edit it.'
-                      : 'The start stays at the time shown in the new zone. Saved decklist and refund deadlines keep their original instants unless you edit them.'}
+                      : 'The start stays at the time shown in the new zone. A saved registration closing time, decklist deadline and refund deadline keep their original instants unless you edit them.'}
                   </FieldDescription>
                 )}
 
@@ -397,6 +424,19 @@ function SettingsForm({
                     Turn check-in off in Registrations.
                   </FieldDescription>
                 </Field>
+              )}
+              {!tournament.onDemand && !registrationOnly && (
+                <RegistrationClosesField
+                  closed={
+                    tournament.lifecycle === 'upcoming' &&
+                    tournament.registration === 'closed'
+                  }
+                  timeZone={basics.timeZone}
+                  disabled={disabled}
+                  idPrefix="settings"
+                  value={closes ?? savedCloses}
+                  onChange={setCloses}
+                />
               )}
               <Field orientation="horizontal" data-disabled={disabled}>
                 <FieldContent>

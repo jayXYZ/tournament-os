@@ -11,6 +11,7 @@ import {
   reviewAndDrop,
   seedOrganizer,
   wholeDay,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -101,18 +102,21 @@ async function setup(
     return ids;
   }
   const read = async () =>
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))!;
   // The sessions created from the line, oldest first.
   const sessions = async () => {
     const { seriesId } = await read();
-    return (
-      await t.run((ctx) =>
-        ctx.db
-          .query("tournaments")
-          .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId))
-          .take(100),
-      )
-    ).filter((row) => row._id !== tournamentId);
+    return await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query("tournaments")
+        .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId))
+        .take(100);
+      return await Promise.all(
+        rows
+          .filter((row) => row._id !== tournamentId)
+          .map(async (row) => (await tournamentState(ctx, row._id))!),
+      );
+    });
   };
   // Who holds a seat or a place in an event, by player number, front first.
   const field = async (id: Id<"tournaments"> = tournamentId) =>
@@ -890,6 +894,25 @@ describe("the last start", () => {
   });
 });
 
+test("an import that fills several seats starts one session", async () => {
+  const { owner, event, join, settle, sessions } = await setup();
+  await join(1);
+  const csv = "name,email\r\nAda,\r\nBo,\r\nCy,";
+  const { token } = await owner.query(api.tournaments.entrantImport.preview, {
+    ...event,
+    csv,
+  });
+  await owner.mutation(api.tournaments.entrantImport.confirm, {
+    ...event,
+    csv,
+    token,
+  });
+  await settle();
+  expect(await sessions()).toMatchObject([
+    { lifecycle: "in_progress", confirmedRegistrationCount: 4 },
+  ]);
+});
+
 test("a full event with a start date still waits for the organizer", async () => {
   const startDate = Date.parse("2027-03-08T15:30Z");
   const { join, read } = await setup({ startDate });
@@ -1020,6 +1043,7 @@ test("a copy of a finished or running on-demand event waits for its own field", 
     tournamentId,
     revision,
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   };
   const wall = (date: string, opens: string, lastStart: string) => ({
@@ -1072,6 +1096,7 @@ test("a copy with unchanged hours keeps which repeated hour it opens in", async 
       revision,
       hours: { opensAt, closesAt: "2027-11-07T20:00:00.000" },
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     });
   const { tournamentId } = await copyAt("2027-11-07T01:30:00.000");
@@ -1081,7 +1106,7 @@ test("a copy with unchanged hours keeps which repeated hour it opens in", async 
   await expect(copyAt("2027-11-07T01:45:00.000")).rejects.toThrow("repeated");
 });
 
-test("a waiting event stays in upcoming listings until its last start", async () => {
+test("a waiting event is listed through the day of its last start", async () => {
   const { t, owner, organizationId } = await setup();
   const dated = await owner.mutation(lifecycle.createTournamentWithPhases, {
     organizationId,
@@ -1092,23 +1117,16 @@ test("a waiting event stays in upcoming listings until its last start", async ()
     phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
   });
   await owner.mutation(lifecycle.publishTournament, { tournamentId: dated });
-  const { page } = await t.query(lifecycle.listPublic, {
-    view: "upcoming",
-    now: Date.now(),
-    paginationOpts: { numItems: 10, cursor: null },
-  });
-  expect(page.map((row) => row.name)).toEqual(["Dated", "Pod"]);
-  // Open now means within its hours.
-  const openAt = async (now: number) =>
+  const listed = async (day: number) =>
     (
       await t.query(lifecycle.listPublic, {
-        view: "open",
-        now,
+        today: day,
         paginationOpts: { numItems: 10, cursor: null },
       })
     ).page.map((row) => row.name);
-  expect(await openAt(Date.now())).toContain("Pod");
-  expect(await openAt(today.opensAt - 1)).not.toContain("Pod");
+  expect(await listed(today.opensAt)).toEqual(["Dated", "Pod"]);
+  expect(await listed(today.closesAt)).toEqual(["Pod"]);
+  expect(await listed(today.closesAt + 1)).toEqual([]);
 });
 
 test("the on-demand list holds only events still waiting, named for their series", async () => {
@@ -1123,14 +1141,13 @@ test("the on-demand list holds only events still waiting, named for their series
     phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
   });
   const list = async (
-    args: { view?: "open"; from?: number; to?: number; city?: string } = {},
-    now = Date.now(),
+    args: { from?: number; to?: number; city?: string } = {},
+    day = today.opensAt,
   ) =>
     (
       await t.query(lifecycle.listPublicOnDemand, {
-        view: "upcoming",
         ...args,
-        now,
+        today: day,
         paginationOpts: { numItems: 10, cursor: null },
       })
     ).page;
@@ -1148,26 +1165,19 @@ test("the on-demand list holds only events still waiting, named for their series
   ]);
 
   // Each viewer's day it touches finds it, and no other.
-  expect(await list({ to: today.opensAt })).toHaveLength(0);
   const early = today.opensAt - 1;
+  expect(await list({ to: early })).toHaveLength(0);
   expect(await list({ to: early }, early)).toHaveLength(0);
   expect(await list({ to: today.opensAt }, early)).toHaveLength(1);
   expect(await list({ from: today.closesAt })).toHaveLength(1);
   expect(await list({ from: today.closesAt + 1 })).toHaveLength(0);
   expect(await list({}, today.closesAt + 1)).toHaveLength(0);
   expect(await list({ city: "Boston" })).toHaveLength(0);
-  // Open now means today.
-  expect(await list({ view: "open" })).toHaveLength(1);
-  expect(await list({ view: "open" }, early)).toHaveLength(0);
-  // Even under a day of the viewer's that is over, if the event began in it.
-  const noon = today.opensAt + 12 * 3_600_000;
-  expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
-  // Nor is one that only invited players can enter.
+  // One that only invited players can enter is left out.
   await rawSeed(t, "make the line invitation only", (ctx) =>
     ctx.db.patch("tournaments", event.tournamentId, { inviteOnly: true }),
   );
-  expect(await list({ view: "open" })).toHaveLength(0);
-  expect(await list()).toMatchObject([{ inviteOnly: true }]);
+  expect(await list()).toHaveLength(0);
 });
 
 test("a player's day filter finds an on-demand event that ends after it", async () => {

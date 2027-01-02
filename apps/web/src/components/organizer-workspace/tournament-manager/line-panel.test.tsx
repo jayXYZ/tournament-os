@@ -6,8 +6,8 @@ import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LinePanel } from './line-panel'
 import type { FunctionReference } from 'convex/server'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const state = vi.hoisted(() => ({
@@ -46,7 +46,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const show = (fields: Partial<Doc<'tournaments'>>) =>
+const show = (fields: Partial<ManagedTournament>) =>
   act(() =>
     root.render(
       <LinePanel
@@ -61,7 +61,7 @@ const show = (fields: Partial<Doc<'tournaments'>>) =>
             entryFeeCents: 1500,
             onDemand: { opensAt: 0, closesAt: 1 },
             ...fields,
-          } as Doc<'tournaments'>
+          } as unknown as ManagedTournament
         }
       />,
     ),

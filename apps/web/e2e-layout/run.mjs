@@ -14,6 +14,7 @@ const cases = {
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',
   '/series/LOCAL': 'Open now',
+  '/series/LOCAL?series=line': '5 of 8 players for the next session',
   '/series/LOCAL?unreviewed': 'Unreviewed organizer',
   '/series/LOCAL?suspended': 'This event is suspended',
   '/sign-in': 'Sign in',
@@ -25,6 +26,7 @@ const cases = {
   '/conventions/LOCAL?badges=waitlisted': 'on the badge waitlist',
   '/conventions/LOCAL/payment': 'No payment found',
   '/tournaments/LOCAL': 'Avery Player',
+  '/tournaments/LOCAL?series': 'You have a seat in Friday Pod #3',
   '/tournaments/LOCAL/payment': 'No payment found',
   '/tournaments/LOCAL/play': 'Report result',
   '/tournaments/LOCAL/decklist': 'Submit decklist',
@@ -56,6 +58,7 @@ const cases = {
   '/admin/tournaments/LOCAL/settings?times': 'Add start times',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
+  '/admin/tournaments/LOCAL/registrations?series': 'Close line',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
   '/admin/tournaments/LOCAL/standings': 'Player 24',
   '/admin/tournaments/LOCAL/standings?review': 'Review standings',
@@ -575,6 +578,20 @@ async function exerciseAlerts(page) {
     .filter({ hasText: 'Round 2 · Table 9' })
     .waitFor({ state: 'attached' })
   assert.equal(await notice.count(), 0)
+  // The organizer workspace shows none.
+  await page.goto('https://layout.test/admin/tournaments/LOCAL/standings')
+  await page.getByRole('button', { name: 'My favorites' }).waitFor()
+  await publish(11)
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('[data-sonner-toast]').count(), 0)
+  // An open dialog takes the pointer from the page, but not from the alert.
+  await page.goto('https://layout.test/tournaments/LOCAL?decklists')
+  await page.getByRole('button', { name: 'Decklists', exact: true }).click()
+  await page.getByRole('dialog').waitFor()
+  await publish(10)
+  await notice.getByText('Round 2 · Table 10').waitFor()
+  await view.click({ timeout: 5000 })
+  await page.waitForURL('**/tournaments/LOCAL/play')
 }
 
 // The phase editor uses crypto.randomUUID, available on secure origins.

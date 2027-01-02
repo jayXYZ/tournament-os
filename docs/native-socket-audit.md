@@ -48,6 +48,12 @@ OkHttp. On failure after sending, OkHttp can retry a repeatable body on
 another connection. Expo fetch exposes no per-request one-shot flag.
 [Android player writes](../packages/tournament-core/src/player-fetch.android.ts)
 use React Native 0.85's XHR-backed fetch for preflight queries and mutations.
+Queries don't need the guard. They stay on this client because Expo's fetch
+has a separate OkHttp client and connection pool, so moving them would make
+the mutation open its own connection. Deck submissions and settings,
+registration and consent changes have no preflight. If a pooled connection has
+died, their mutation is the first request to find out and fails without a
+retry.
 The [prebuild plugin](../apps/native/plugins/with-convex-mutations.ts)
 adds an interceptor to React Native's existing request builder. Only a
 POST with a Convex-Client header at the configured origin's exact
@@ -179,7 +185,13 @@ Follow [the setup and cleanup above](#repeat-the-check) with
 `FIELD_BACKEND`. Without the flag the match scenario still runs. Start a
 fresh backend for each device. The [deck fixture](../scripts/native-deck.mjs)
 keeps registration open, requires Standard lists and starts with enforcement
-on and no catalog. Each runner command reads both players' lists directly.
+on and no catalog. Deck saves no longer read the server before they write, so
+the current runner has no `preflight` command here and expects no HTTP reads.
+The device runs above and the totals below used the earlier client, which did.
+On January 2, 2027, an iOS 26.5 simulator passed the current runner at
+`13afe5836` with no reads, three saves sent and two accepted. Android has not
+been run this way.
+Each runner command reads both players' lists directly.
 Compare those reads and the relay counts with the visible controls. Enter
 commands one at a time. After each socket cut use `hold`, inspect **checking**,
 then enter `up` and wait for **live**.
@@ -193,6 +205,8 @@ manual comparisons of the relay log and visible boards.
    and the read reply waited two seconds. The 60/1 draft stayed local
    without a submit action through **checking**. After reconnect the
    disconnect warning appeared and the server still had revision 1.
+   The current runner has no `preflight`. Enter `down` instead of saving,
+   then reconnect through `hold`.
 2. Arm `loss` and resubmit once. While disconnected, `status` showed
    revision 2, unverified, with 60 Island and one Cub. After reconnect
    **Review saved version** showed those boards and staff review because

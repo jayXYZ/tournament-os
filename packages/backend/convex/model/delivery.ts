@@ -1,5 +1,6 @@
-import { choices, preferred, quietAt, retire, liveEnvironment } from "./push";
+import { choices, preferred, retire, liveEnvironment } from "./push";
 import { schedule } from "./reminders";
+import { tournamentClock } from "./clock";
 import { resultsAudience } from "./publication";
 import type { Infer } from "convex/values";
 import type { categories } from "../pushValues";
@@ -14,7 +15,7 @@ import type {
 import { checkMail } from "./invitationMail";
 import { checkInDeadline } from "./lineEntries";
 import { latestVersion, recordFact } from "./outbox";
-import { currentMatchForPlayer } from "./playerView";
+import { playerViewWithRows } from "./playerView";
 import { registrationForUser } from "./registrations";
 import { isPairingsVisibleToPlayers, matchPlayers } from "./tournaments";
 
@@ -22,7 +23,7 @@ type Delivery = Doc<"deliveries">;
 type PushDelivery = Extract<Delivery, { channel: "push" }>;
 type Outcome = Infer<typeof outcome>;
 const minute = 60_000;
-const leaseMs = 15_000;
+export const leaseMs = 15_000;
 // Keep slow mail from filling the action scheduler. Count push leases per
 // recipient even when several share a single provider request.
 export const deliverySlots = { push: 64, email: 4 } as const;
@@ -147,16 +148,8 @@ async function enqueue(
       return;
   } else {
     if (registration.participationStatus !== "active") return;
-    const {
-      settings,
-      effective: { push },
-    } = await choices(ctx, userId, tournament._id);
-    if (
-      (!push[notice] && !(combined && push.tournament)) ||
-      quietAt(settings, event.occurredAt) ||
-      quietAt(settings, Date.now())
-    )
-      return;
+    const { push } = (await choices(ctx, userId, tournament._id)).effective;
+    if (!push[notice] && !(combined && push.tournament)) return;
   }
   const roundId = round._id;
   const existing = await ctx.db
@@ -271,8 +264,8 @@ async function askToCheckIn(
       ?.userId;
     const route = userId && (await preferred(ctx, userId, event._creationTime));
     if (!route) continue;
-    const { settings, effective } = await choices(ctx, userId, session._id);
-    if (!effective.push.tournament || quietAt(settings, Date.now())) continue;
+    const { effective } = await choices(ctx, userId, session._id);
+    if (!effective.push.tournament) continue;
     await ctx.db.insert("deliveries", {
       ownerId: session._id,
       eventId: event._id,
@@ -318,7 +311,7 @@ export async function checkDeadline(
   if (!match) return;
   const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (!tournament) return;
-  const plan = schedule(tournament, match);
+  const plan = await schedule(ctx, tournament, match);
   if (!plan || (expected && expected !== plan.key)) return;
   const roundId = match.tournamentRoundId;
   const round = await ctx.db.get("tournamentRounds", roundId);
@@ -380,15 +373,13 @@ export async function checkDeadline(
       continue;
     const user = (await ctx.db.get("participants", reg.participantId))?.userId;
     if (!user) continue;
-    const { effective, settings } = await choices(ctx, user, tournament._id);
+    const { effective } = await choices(ctx, user, tournament._id);
     if (
       !recipients.some((row) => row.registrationId === reg._id) &&
-      effective.inApp.reminder &&
-      !quietAt(settings, Date.now()) &&
-      !quietAt(settings, plan.due)
+      effective.inApp.reminder
     )
       recipients.push({ registrationId: reg._id, schedule: plan.key });
-    if (effective.push.reminder && !quietAt(settings, plan.due)) {
+    if (effective.push.reminder) {
       const ready = await enqueue(
         ctx,
         tournament,
@@ -438,7 +429,7 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
     round.roundStatus !== "in_progress" ||
     tournament.lifecycle !== "in_progress" ||
     (job.consumer === "result_deadline" &&
-      tournament.reminderClock !== event._id)
+      (await tournamentClock(ctx, tournament._id)).reminderClock !== event._id)
   ) {
     await ctx.db.patch("outboxConsumers", id, { dueAt: undefined });
     return;
@@ -504,10 +495,16 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "push" });
 }
 
-export function byState(ctx: QueryCtx, state: Delivery["state"]) {
+export function byState(
+  ctx: QueryCtx,
+  channel: Delivery["channel"],
+  state: Delivery["state"],
+) {
   return ctx.db
     .query("deliveries")
-    .withIndex("by_state_and_dueAt", (q) => q.eq("state", state));
+    .withIndex("by_channel_and_state_and_dueAt", (q) =>
+      q.eq("channel", channel).eq("state", state),
+    );
 }
 export function pendingPages(ctx: QueryCtx) {
   return ctx.db
@@ -531,19 +528,25 @@ export async function pump(ctx: MutationCtx, channel?: Delivery["channel"]) {
   await pumpChannel(ctx, "email");
 }
 
-async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
+// An action runs at most once, so a worker can vanish without releasing its
+// lease. While any lease is out, one pump per channel is set for the moment the
+// first of them ends. The pump that leases from an empty pool sets it, and it
+// sets the next until it finds the pool empty. A watch that is no longer the
+// one on record is an ordinary pump.
+export async function pumpChannel(
+  ctx: MutationCtx,
+  channel: Delivery["channel"],
+  watchAt?: number,
+) {
   const now = Date.now();
   const slots = deliverySlots[channel];
-  let available: number = slots;
+  let live = 0;
+  let firstEnd = now + leaseMs;
   for (const state of ["leased", "sending"] as const) {
-    for (const d of await ctx.db
-      .query("deliveries")
-      .withIndex("by_channel_and_state_and_dueAt", (q) =>
-        q.eq("channel", channel).eq("state", state),
-      )
-      .take(slots)) {
+    for (const d of await byState(ctx, channel, state).take(slots)) {
       if (d.dueAt! > now) {
-        available--;
+        live += 1;
+        firstEnd = Math.min(firstEnd, d.dueAt!);
         continue;
       }
       const attempt = await currentAttempt(ctx, d);
@@ -562,16 +565,19 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       });
     }
   }
-  if (available <= 0) return;
-  const due = await ctx.db
-    .query("deliveries")
-    .withIndex("by_channel_and_state_and_dueAt", (q) =>
-      q.eq("channel", channel).eq("state", "ready").lte("dueAt", now),
-    )
-    .take(available);
+  const available = Math.max(0, slots - live);
+  const ready = available
+    ? await ctx.db
+        .query("deliveries")
+        .withIndex("by_channel_and_state_and_dueAt", (q) =>
+          q.eq("channel", channel).eq("state", "ready").lte("dueAt", now),
+        )
+        .take(available)
+    : [];
   const pushes: { id: Id<"deliveries">; attempt: number }[] = [];
+  let leased = false;
   let skipped = false;
-  for (const d of due) {
+  for (const d of ready) {
     if (now >= d.expiresAt) {
       skipped = true;
       await ctx.db.patch("deliveries", d._id, {
@@ -608,6 +614,7 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       tokenVersion: d.channel === "push" ? d.tokenVersion : undefined,
       startedAt: now,
     });
+    leased = true;
     const lease = { id: d._id, attempt };
     if (d.channel === "push" && !d.retryIndividually) pushes.push(lease);
     else await ctx.scheduler.runAfter(0, internal.outbox.dispatch, lease);
@@ -617,9 +624,38 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       leases: pushes.slice(i, i + pushBatchSize),
     });
   }
+  // Other pumps leave the watch alone, so a large release never waits on it.
+  if (watchAt !== undefined || (leased && !live))
+    await setWatch(ctx, channel, {
+      now,
+      previous: watchAt,
+      next: live || leased ? firstEnd : undefined,
+    });
   // A skipped delivery has no worker to release its slot and continue.
-  if (skipped && due.length === available)
+  if (skipped && ready.length === available)
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
+}
+
+async function setWatch(
+  ctx: MutationCtx,
+  channel: Delivery["channel"],
+  { now, previous, next }: { now: number; previous?: number; next?: number },
+) {
+  const watch = await ctx.db
+    .query("deliveryWatches")
+    .withIndex("by_channel", (q) => q.eq("channel", channel))
+    .unique();
+  // Another is still to come, in time for every lease out now.
+  if (watch && watch.at !== previous && watch.at > now) return;
+  if (next === undefined) {
+    // A pump leasing at this moment may be counting on this watch. Removing the
+    // row makes one of the two run again.
+    if (watch) await ctx.db.delete("deliveryWatches", watch._id);
+    return;
+  }
+  if (watch) await ctx.db.patch("deliveryWatches", watch._id, { at: next });
+  else await ctx.db.insert("deliveryWatches", { channel, at: next });
+  await ctx.scheduler.runAt(next, internal.outbox.watch, { channel, at: next });
 }
 
 type Suppression = Infer<typeof suppression>;
@@ -686,7 +722,7 @@ async function check(
       route.afterPublication >= event.version)
   )
     return "destination";
-  const view = await currentMatchForPlayer(ctx, tournament, registration);
+  const view = await playerViewWithRows(ctx, tournament, registration);
   const assignment = view.kind === "match" ? view : null;
   if (d.notice !== "tournament") {
     if (
@@ -700,12 +736,14 @@ async function check(
       return "finished";
     if (
       d.notice === "round" &&
-      (!round.clockStarted || tournament.roundTimer?.roundId !== round._id)
+      (!round.clockStarted ||
+        (await tournamentClock(ctx, tournament._id)).roundTimer?.roundId !==
+          round._id)
     )
       return "assignment";
     if (d.notice === "reminder") {
-      const match = await ctx.db.get("tournamentMatches", assignment.match._id);
-      const plan = match && schedule(tournament, match);
+      const { match, players: seats = [] } = view.rows ?? {};
+      const plan = match && (await schedule(ctx, tournament, match));
       if (
         !plan ||
         plan.key !== d.schedule ||
@@ -714,7 +752,6 @@ async function check(
       )
         return "schedule";
       if (assignment.me.isBye || !assignment.opponent) return "assignment";
-      const seats = await matchPlayers(ctx, assignment.match._id);
       if (
         seats.length !== 2 ||
         seats.some(
@@ -743,12 +780,7 @@ async function check(
     settings,
     effective: { push },
   } = await choices(ctx, d.userId, d.ownerId);
-  if (
-    (!push[d.notice] && !(d.combined && push.tournament)) ||
-    quietAt(settings, Date.now()) ||
-    quietAt(settings, event.occurredAt)
-  )
-    return "preferences";
+  if (!push[d.notice] && !(d.combined && push.tournament)) return "preferences";
   let body = "Tournament started.";
   if (d.notice === "tournament" && view.kind === "pairings_pending")
     body += " Waiting for pairings.";
@@ -788,9 +820,8 @@ async function checkCheckIn(
   if (!mustCheckIn(session, entry, d.expiresAt)) return "finished";
   const route = await preferred(ctx, d.userId, event._creationTime);
   if (!route || (!d.simulated && !liveEnvironment())) return "destination";
-  const { settings, effective } = await choices(ctx, d.userId, d.ownerId);
-  if (!effective.push.tournament || quietAt(settings, Date.now()))
-    return "preferences";
+  const { effective } = await choices(ctx, d.userId, d.ownerId);
+  if (!effective.push.tournament) return "preferences";
   return {
     round: null,
     table: null,
@@ -813,13 +844,9 @@ export async function handoff(
   attempt: number,
   { wake = true } = {},
 ) {
+  const now = Date.now();
   const d = await ctx.db.get("deliveries", id);
-  if (
-    !d ||
-    d.state !== "leased" ||
-    d.attempt !== attempt ||
-    d.dueAt! <= Date.now()
-  )
+  if (!d || d.state !== "leased" || d.attempt !== attempt || d.dueAt! <= now)
     return null;
   const row = await currentAttempt(ctx, d);
   if (!row) return null;
@@ -833,7 +860,7 @@ export async function handoff(
     });
     await ctx.db.patch("deliveryAttempts", row._id, {
       outcome: "suppressed",
-      finishedAt: Date.now(),
+      finishedAt: now,
     });
     if (wake)
       await ctx.scheduler.runAfter(0, internal.outbox.pump, {
@@ -844,12 +871,11 @@ export async function handoff(
   const sending = {
     state: "sending" as const,
     handoffs: d.handoffs + 1,
-    dueAt: Date.now() + leaseMs,
+    dueAt: now + leaseMs,
   };
-  const handoffAt = Date.now();
   if ("to" in result) {
     await ctx.db.patch("deliveries", id, sending);
-    await ctx.db.patch("deliveryAttempts", row._id, { handoffAt });
+    await ctx.db.patch("deliveryAttempts", row._id, { handoffAt: now });
     return { ...result, key: id };
   }
   const { installationId, tokenVersion, renderedNotice, round } = result;
@@ -860,7 +886,7 @@ export async function handoff(
     renderedNotice,
   });
   await ctx.db.patch("deliveryAttempts", row._id, {
-    handoffAt,
+    handoffAt: now,
     installationId,
     tokenVersion,
     capture:

@@ -287,6 +287,8 @@ test('held release announces once without stealing focus and the live tab remain
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof Router>()),
   useNavigate: () => mocks.navigate,
+  // The root's alerts ask which page this is.
+  useLocation: () => false,
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
   Link: ({
     to,
@@ -341,6 +343,15 @@ test('a player who is out can find another session while this one plays', () => 
     expect(link('in_progress', 'eliminated')).toBeDefined()
     expect(link('completed', 'active')).toBeDefined()
     expect(link('in_progress', 'dropped', null)).toBeUndefined()
+    // Also where they drop, without going back to the match.
+    link('in_progress', 'dropped')
+    const more = [...container.querySelectorAll('button')].find(
+      (el) => el.textContent === 'More',
+    )
+    act(() => more!.click())
+    expect(
+      container.querySelector('[aria-label="Tournament options"]')?.textContent,
+    ).toContain('Find another session')
   } finally {
     act(() => root.unmount())
     container.remove()

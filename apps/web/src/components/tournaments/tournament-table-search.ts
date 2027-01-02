@@ -2,10 +2,10 @@ import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-ut
 import {
   activeTournamentLifecycles,
   tournamentLifecycleValues,
-} from './tournament-display'
+} from './tournament-lifecycle'
 import type { ColumnFiltersState } from '@tanstack/react-table'
 import type { TournamentFormat } from '@paper-pairings/shared/tournament-creation-utils'
-import type { TournamentLifecycle } from './tournament-display'
+import type { TournamentLifecycle } from './tournament-lifecycle'
 import type { TournamentTableVariant } from './tournament-table'
 import type { DateRangeFilterValue } from '@/components/ui/data-table'
 
@@ -25,17 +25,6 @@ export type TournamentTableSearchParams = {
   format?: string
   from?: number
   to?: number
-}
-
-// The schedule view lives outside the column filters. Keep it on public
-// URLs only, and leave the default upcoming view out of shared links.
-export function parsePublicScheduleSearch(
-  search: Record<string, unknown>,
-): TournamentTableSearchParams & { view?: 'open' } {
-  return {
-    ...parseTournamentTableSearch(search),
-    view: search.view === 'open' ? 'open' : undefined,
-  }
 }
 
 export const ALL_STATUSES = 'all'

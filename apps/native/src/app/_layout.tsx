@@ -24,7 +24,8 @@ const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
-    tracesSampleRate: 1.0,
+    // Errors are always sent. This covers performance traces only.
+    tracesSampleRate: 0.1,
   });
 }
 

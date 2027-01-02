@@ -97,6 +97,30 @@ async function fixture(count = 0) {
   };
 }
 
+test("a link stops working at registration's closing time, before the closing job runs", async () => {
+  const { owner, player, tournamentId, send } = await fixture();
+  const { reference, revision, entry } = await send();
+  const closesAt = Date.now() + 60_000;
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId,
+    startDate: closesAt,
+    registrationClosesAt: closesAt,
+  });
+  expect(
+    await player.mutation(lifecycle.openPersonalInvitation, { reference }),
+  ).not.toBeNull();
+  vi.setSystemTime(closesAt);
+  expect(
+    await player.mutation(lifecycle.openPersonalInvitation, { reference }),
+  ).toBeNull();
+  await expect(
+    player.mutation(registrations.registerSelf, entry),
+  ).rejects.toThrow("invitation is unavailable");
+  await expect(owner.mutation(invites.resend, revision)).rejects.toThrow(
+    "Open registration before sending",
+  );
+});
+
 test("a link is address-bound, independent of shared rotation, and confers no seat on open", async () => {
   const {
     t,
@@ -332,7 +356,7 @@ test("the private preview updates as badge rules and a badge change", async () =
   });
   const [pass] = await owner.query(
     conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await player.mutation(api.users.upsertMe, {});
   await rawSeed(t, "Attach the private event to the convention", (ctx) =>

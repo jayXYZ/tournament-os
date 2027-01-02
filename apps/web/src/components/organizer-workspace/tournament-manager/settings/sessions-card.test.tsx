@@ -5,8 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { followingTime } from './add-times-dialog'
 import { SessionsCard } from './sessions-card'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 
 const state = vi.hoisted(() => ({
   series: {
@@ -68,7 +68,7 @@ function render(
             _id: 'session',
             seriesId: 'series',
             lifecycle: 'in_progress',
-          } as Doc<'tournaments'>
+          } as ManagedTournament
         }
       />,
     ),
@@ -117,9 +117,7 @@ const renderScheduled = (fields: object = {}) =>
   act(() =>
     root.render(
       <SessionsCard
-        tournament={
-          { ...scheduled, ...fields } as unknown as Doc<'tournaments'>
-        }
+        tournament={{ ...scheduled, ...fields } as unknown as ManagedTournament}
       />,
     ),
   )

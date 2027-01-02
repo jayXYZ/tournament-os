@@ -70,7 +70,7 @@ export default function PaymentScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
   const focused = useIsFocused();
-  const { live, scope, subject, status } = usePlayerConnection();
+  const { live, rechecking, scope, subject, status } = usePlayerConnection();
   const { browser } = useCheckoutBrowser();
   const owner = useRef<object | null>(null);
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function PaymentScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {!enabled ? (
           <Text style={styles.text}>App checkout isn’t available.</Text>
-        ) : !live ? (
+        ) : !live || rechecking ? (
           <ConnectionStatus />
         ) : focused ? (
           <RetryBoundary

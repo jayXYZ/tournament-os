@@ -76,8 +76,12 @@ test('an organizer repeats an event and a player picks one session', async ({
   await loadAllEvents(visitor)
   const row = visitor.getByRole('row').filter({ hasText: name })
   await expect(row).toHaveCount(1)
-  await row.getByRole('button', { name: `Expand ${name} sessions` }).click()
-  await expect(row).toHaveCount(4)
+  // The server renders the list, so a first click can come before hydration.
+  await expect(async () => {
+    if ((await row.count()) === 1)
+      await row.getByRole('button', { name: `Expand ${name} sessions` }).click()
+    await expect(row).toHaveCount(4, { timeout: 1000 })
+  }).toPass()
 
   await visitor.goto(seriesPath!)
   const seats = visitor.getByRole('listitem').getByText(/^\d of 8 players/)

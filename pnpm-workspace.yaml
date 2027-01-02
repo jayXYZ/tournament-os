@@ -65,6 +65,14 @@ catalog:
   typescript: ^6.0.3
   vite: ^8.4.6
   vitest: ^5.1.2
+# expo-router depends on this for its Drawer navigator, which apps/native does
+# not use. Its required peer would make pnpm install Reanimated and Worklets,
+# and Expo would link both into the app. Remove this to use Drawer.
+packageExtensions:
+  react-native-drawer-layout:
+    peerDependenciesMeta:
+      react-native-reanimated:
+        optional: true
 allowBuilds:
   "@clerk/shared": true
   "@sentry/cli": true

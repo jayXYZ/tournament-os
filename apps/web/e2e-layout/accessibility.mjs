@@ -152,12 +152,20 @@ async function scan(root) {
       rules: { 'target-size': { enabled: true } },
     },
   )
+  // Axe can't judge the color of a row scrolled out of a box but still behind
+  // the edge of its dialog. Only skip rows that are completely out of view.
+  const scrolledAway = (element) => {
+    const box = element.closest('.overflow-y-auto')?.getBoundingClientRect()
+    const { top, bottom } = element.getBoundingClientRect()
+    return !!box && (top >= box.bottom || bottom <= box.top)
+  }
   return {
     failures: violations.flatMap((r) =>
       r.nodes.map((n) => r.id + ' ' + n.target + ' ' + n.failureSummary),
     ),
     review: incomplete.flatMap((r) =>
-      r.nodes.map(({ element, target }) => {
+      r.nodes.flatMap(({ element, target }) => {
+        if (r.id === 'color-contrast' && scrolledAway(element)) return []
         const tab = element.closest('[role=tab]')
         let control
         if (
@@ -182,11 +190,11 @@ async function scan(root) {
             !!document.querySelector('[role="dialog"]:focus-within') &&
             ((r.id === 'aria-hidden-focus' &&
               element.matches(
-                'span[data-radix-focus-guard][aria-hidden="true"], [data-slot="sidebar-inset"][aria-hidden="true"], [data-slot="sidebar"][aria-hidden="true"]',
+                'span[data-radix-focus-guard][aria-hidden="true"], body > main[aria-hidden="true"]',
               )) ||
               (r.id === 'color-contrast' &&
                 !!element.closest(
-                  '[data-slot="sidebar"][aria-hidden="true"]',
+                  'body > main[aria-hidden="true"] [data-slot="sidebar"]',
                 ))),
         }
       }),
@@ -364,7 +372,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
         await audit(page, id + ' ' + label + suffix, {
           modal: true,
           limits: new Map([
-            ['aria-hidden-focus', page.viewportSize().width < 768 ? 3 : 4],
+            ['aria-hidden-focus', 3],
             ['color-contrast', page.viewportSize().width < 768 ? 0 : 7],
           ]),
         })

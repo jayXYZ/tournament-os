@@ -77,7 +77,7 @@ export function useLiveAlert(
       same && assignment && due && !last.due && prefs?.inApp.reminder;
     const clock =
       same && assignment && started && !last.started && prefs?.inApp.round;
-    if ((pairing || start || reminder || clock) && !quietNow(prefs)) {
+    if (pairing || start || reminder || clock) {
       const seat = assignment?.me.isBye
         ? "You have a bye"
         : `Table ${assignment?.match.tableNumber}`;
@@ -172,23 +172,4 @@ export function useMatchDuringReconnect(
   if (last.connectionCount !== connectionCount || last.current !== current)
     setLast({ connectionCount, current });
   return current;
-}
-
-// Check at the foreground transition only. A quiet alert is never replayed.
-function quietNow(prefs: MyCurrentMatch["alerts"]) {
-  if (!prefs?.quiet) return false;
-  const { from, to } = prefs.quiet;
-  try {
-    const local = new Intl.DateTimeFormat("en-GB", {
-      timeZone: prefs.zone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(new Date());
-    return from < to
-      ? local >= from && local < to
-      : local >= from || local < to;
-  } catch {
-    return true;
-  }
 }

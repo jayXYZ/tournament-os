@@ -201,7 +201,8 @@ async function exercise(page, open, reduce, width) {
   assert(Math.abs(line.bottom - nav.bottom) < 1)
   assert(Math.abs(line.right - nav.right) < 1)
   assert(Math.abs(line.width / nav.width - 0.8) < 0.01)
-  await timing(rail, '0.5s', 'transitionDuration')
+  // As long as the gap between two moves, so the rail never stops.
+  await timing(rail, '1s', 'transitionDuration')
   assert.equal(
     await hold.evaluate(
       (el) => getComputedStyle(el.parentElement, '::before').animationName,

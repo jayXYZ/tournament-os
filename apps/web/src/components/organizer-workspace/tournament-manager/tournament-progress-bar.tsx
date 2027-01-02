@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import {
   Globe,
   Layers,
@@ -21,7 +21,6 @@ import { describeNextStep } from './next-step'
 import { advanceAction, describeAdvanceTarget } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
 import { PublishTournamentButton } from './settings/publish-tournament-button'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 import type { AdvanceStep } from './progression-timeline'
 import { Badge } from '@/components/ui/badge'
@@ -29,19 +28,13 @@ import { Button } from '@/components/ui/button'
 import { HoldButton } from '@/components/ui/hold-button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
+import './tournament-progress-bar.css'
 
 // The live clock and the tournament's one advance action, which travel with
 // the section tabs on every page.
-export function TournamentProgressBar({
-  tournamentId,
-  publicCode,
-}: {
-  tournamentId: Id<'tournaments'>
-  publicCode: string
-}) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+export function TournamentProgressBar({ publicCode }: { publicCode: string }) {
+  const board = usePairingsBoard(publicCode)
   // Registrations has a local count button that also clears search and payment.
   const onRoster = useLocation({
     select: (location) => /\/registrations\/?$/.test(location.pathname),

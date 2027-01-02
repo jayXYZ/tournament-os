@@ -277,6 +277,8 @@ function TournamentContent({
     registrationId: Id<"tournamentRegistrations">;
   }) {
   const { live } = usePlayerConnection();
+  // False behind another native tab, where this screen stays mounted.
+  const focused = useIsFocused();
   const tournamentId = event.tournament._id;
   // Query retries and tab changes may unmount the action surfaces. Keep
   // drafts and in-flight decisions until this registration is replaced.
@@ -286,6 +288,7 @@ function TournamentContent({
     round !== undefined ? "History" : "Match",
   );
   const [visitedDeck, setVisitedDeck] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const { fontScale, width } = useWindowDimensions();
   const collects = event.tournament.decklistRequired;
   const tabs: Tab[] = ["Match", "Standings", "History"];
@@ -352,23 +355,27 @@ function TournamentContent({
           event={event}
           registrationId={registrationId}
           tab={tab}
+          focused={focused}
           open={() => {
             Keyboard.dismiss();
             setTab("Match");
           }}
         />
       </RetryBoundary>
-      {live && tab === "Standings" && (
+      {live && focused && tab === "Standings" && (
         <RetryBoundary scrollable message="Couldn’t load standings.">
           <Standings event={event} />
         </RetryBoundary>
       )}
-      {visitedDeck && (
+      {/* A draft lives only in this panel, along with the last saved version
+          that it needs offline. Without one, leaving the tab ends its reads. */}
+      {((focused && tab === "Deck") || drafting) && (
         <View style={tab === "Deck" ? ui.fill : styles.hidden}>
           <Deck
             tournamentId={tournamentId}
             registrationId={registrationId}
             collects={collects}
+            onDraft={setDrafting}
             sharing={
               event.publication.decklists &&
               decklistSharingLabel(
@@ -413,15 +420,16 @@ function TournamentContent({
 function PairingAlert({
   current,
   connected,
+  focused,
   tab,
   open,
 }: {
   current: ReturnType<typeof useMyCurrentMatch>;
   connected: boolean;
+  focused: boolean;
   tab: Tab;
   open: () => void;
 }) {
-  const focused = useIsFocused();
   const [active, setActive] = useState(
     () => AppState.currentState === "active",
   );
@@ -474,15 +482,17 @@ function Play({
   event,
   registrationId,
   tab,
+  focused,
 }: Focus & {
   event: PlayerTournamentEvent;
   registrationId: Id<"tournamentRegistrations">;
   tab: Tab;
+  focused: boolean;
   open: () => void;
   entry: ReturnType<typeof useScoreEntry>;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
-  const { live } = usePlayerConnection();
+  const { live, rechecking } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
@@ -561,7 +571,7 @@ function Play({
     // An obsolete notification doesn't revoke access to the match log.
     // Keep drop actions unavailable until the player reopens the event.
     if (tab === "History" && !changedSeat && view)
-      return (
+      return focused ? (
         <History
           round={round}
           reporting={!!score?.busy}
@@ -569,7 +579,7 @@ function Play({
           tournamentId={tournamentId}
           current={undefined}
         />
-      );
+      ) : null;
     if (!view)
       return (
         <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
@@ -591,7 +601,9 @@ function Play({
     <>
       <PairingAlert
         current={view}
-        connected={isWebSocketConnected}
+        // What changed while the app was in the background is a baseline.
+        connected={isWebSocketConnected && !rechecking}
+        focused={focused}
         tab={tab}
         open={open}
       />
@@ -629,6 +641,7 @@ function Play({
             <RoundTimerPill
               timer={view === undefined ? null : event.tournament.roundTimer}
               extension={myMatchTimeExtension(current)}
+              visible={focused && tab === "Match"}
             />
             {view?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>
@@ -684,7 +697,7 @@ function Play({
               )}
           </ScrollView>
         </View>
-        {tab === "History" && (
+        {focused && tab === "History" && (
           <History
             round={round}
             reporting={!!score?.busy}

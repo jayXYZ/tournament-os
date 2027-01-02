@@ -2,8 +2,8 @@ import { v } from "convex/values";
 
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { createSessionNow, seatLine } from "./model/line";
 import { requestSeating, requireHoursAhead } from "./model/onDemand";
 import { startSession } from "./model/progression";
@@ -17,16 +17,22 @@ import {
   upcomingSessions,
   waitsToStart,
 } from "./model/series";
+import { seatsTaken } from "./model/seats";
 import {
   addSessionTimes,
   seriesPage,
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
-import { managedTournament, project, storedDoc } from "./model/views";
+import {
+  managedTournament,
+  managedTournamentView,
+  project,
+  storedDoc,
+} from "./model/views";
 import { onDemandHoursValidator } from "./validators";
 
-const upcomingSession = storedDoc("tournaments").pick(
+const sessionFields = storedDoc("tournaments").pick(
   "_id",
   "name",
   "publicCode",
@@ -39,8 +45,19 @@ const upcomingSession = storedDoc("tournaments").pick(
   "formingFrom",
   "timeZone",
   "playerCapacity",
-  "confirmedRegistrationCount",
 );
+const sessionSummary = sessionFields.extend({
+  confirmedRegistrationCount: v.number(),
+});
+
+async function summaries(ctx: QueryCtx, sessions: Doc<"tournaments">[]) {
+  return await Promise.all(
+    sessions.map(async (event) => ({
+      ...project(sessionFields, event),
+      confirmedRegistrationCount: await seatsTaken(ctx, event._id),
+    })),
+  );
+}
 
 // The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
 // series answer alike.
@@ -74,9 +91,9 @@ export const forTournament = query({
       // joined.
       registering: v.union(v.null(), managedTournament),
       // Those that have not started, soonest first.
-      upcoming: v.array(upcomingSession),
+      upcoming: v.array(sessionSummary),
       // Its sessions in play, newest first.
-      playing: v.array(upcomingSession),
+      playing: v.array(sessionSummary),
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -88,20 +105,23 @@ export const forTournament = query({
     const line = await lineOf(ctx, series);
     const newest = (await newestSession(ctx, series._id)) ?? tournament;
     const registering = await registeringSession(ctx, newest);
+    const newestView = await managedTournamentView(ctx, newest);
     return {
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
       repeatHours: line?.onDemand ?? null,
-      line: line && project(managedTournament, line),
-      newest: project(managedTournament, newest),
-      registering: registering ? project(managedTournament, registering) : null,
-      upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
-        project(upcomingSession, event),
-      ),
-      playing: (await playingSessions(ctx, series._id)).map((event) =>
-        project(upcomingSession, event),
-      ),
+      line:
+        line?._id === newest._id
+          ? newestView
+          : line && (await managedTournamentView(ctx, line)),
+      newest: newestView,
+      registering:
+        registering?._id === newest._id
+          ? newestView
+          : registering && (await managedTournamentView(ctx, registering)),
+      upcoming: await summaries(ctx, await upcomingSessions(ctx, series._id)),
+      playing: await summaries(ctx, await playingSessions(ctx, series._id)),
     };
   },
 });

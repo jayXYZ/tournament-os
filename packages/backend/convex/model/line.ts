@@ -25,6 +25,7 @@ import {
   registrationForParticipant,
   registrationHasUsableName,
 } from "./registrations";
+import { releaseSeats, seatsTaken, takeSeats } from "./seats";
 import { conventionEnded, createLineSession } from "./seriesSessions";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
@@ -92,7 +93,7 @@ export async function seatLine(
       return await again(ctx, lineId);
     }
     checkingIn ||= seats.awaiting;
-    const empty = session.playerCapacity - session.confirmedRegistrationCount;
+    const empty = session.playerCapacity - (await seatsTaken(ctx, session._id));
     if (empty > 0) {
       const next = open ? await nextInLine(ctx, line, empty, session) : [];
       if (!next.length) continue;
@@ -116,7 +117,7 @@ export async function seatLine(
     return;
   }
   if (
-    line.confirmedRegistrationCount < line.playerCapacity ||
+    (await seatsTaken(ctx, line._id)) < line.playerCapacity ||
     forming.length >= MAX_FORMING ||
     (forming.length > 0 && !(await keepsRunning(ctx, line))) ||
     (await sessionRefusal(ctx, line)) !== null
@@ -239,15 +240,8 @@ async function seat(
       event: { type: "player_seated", player: auditPlayerRef(entry) },
     });
   }
-  const now = Date.now();
-  for (const [event, delta] of [
-    [line, -entries.length],
-    [session, entries.length],
-  ] as const)
-    await ctx.db.patch("tournaments", event._id, {
-      confirmedRegistrationCount: event.confirmedRegistrationCount + delta,
-      updatedAt: now,
-    });
+  await releaseSeats(ctx, line, entries.length);
+  await takeSeats(ctx, session, entries.length);
 }
 
 async function openSession(

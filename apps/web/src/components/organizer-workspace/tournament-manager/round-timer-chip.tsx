@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { useRoundTimer } from '@paper-pairings/core'
 import { Timer } from 'lucide-react'
 
 import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
@@ -12,6 +11,7 @@ import { inProgressRound, liveDraft } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { isTournamentEnded } from '@/components/tournaments'
+import { useRoundTimer } from '@/hooks/use-client-clock'
 
 // The tournament's timer, but only while it belongs to the round actually in
 // progress, or to deck building, which has no round yet. completeRound clears the timer server-side, so a mismatch is a

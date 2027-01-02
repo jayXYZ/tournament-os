@@ -80,8 +80,7 @@ export async function finalSheets(visible, manager, ranks) {
     const row = buttons.nth(rank - 1);
     await row.click();
     const values = lines(await row.innerText());
-    // Chromium includes the screen-reader rank prefix in innerText.
-    assert.deepEqual(values.slice(0, 3), ["Rank", String(rank), name(n)]);
+    assert.deepEqual(values.slice(0, 2), [String(rank), name(n)]);
     assert.deepEqual(values.slice(-3), [
       record,
       String(pts),

@@ -12,6 +12,7 @@ import {
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
+import { seatsTaken } from "./model/seats";
 
 // Badge approval and waitlisting (model/badgeReview.ts), free and paid:
 // who may decide, what a decision does to capacity, entitlements and money,
@@ -116,7 +117,7 @@ async function setup(
   });
   const [ticket] = await organizer.query(
     ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const ticketTypeId = ticket!._id;
   await organizer.mutation(ticketTypes.updateTicketType, {
@@ -182,15 +183,13 @@ async function setup(
           .collect(),
       );
     },
-    counts: async () => {
-      const [convention, type] = await t.run((ctx) =>
+    counts: () =>
+      t.run((ctx) =>
         Promise.all([
-          ctx.db.get("conventions", conventionId),
-          ctx.db.get("conventionTicketTypes", ticketTypeId),
+          seatsTaken(ctx, conventionId),
+          seatsTaken(ctx, ticketTypeId),
         ]),
-      );
-      return [convention!.confirmedRegistrationCount, type!.confirmedCount];
-    },
+      ),
     roster: async (filter?: Doc<"conventionRegistrations">["entryStatus"]) =>
       (
         await organizer.query(registrations.listBadgePage, {

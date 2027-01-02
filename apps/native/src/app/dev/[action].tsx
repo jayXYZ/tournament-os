@@ -32,10 +32,8 @@ import { usePlayerConnection } from "@/lib/player-connection";
 // a credential: it is never logged, stored, or shown, and leaving this
 // screen drops it from the navigation state.
 export default function DevSessionLink() {
-  if (!__DEV__) {
-    return <Redirect href="/" />;
-  }
-  return <DevSession />;
+  // A single expression, so release bundles drop DevSession.
+  return __DEV__ ? <DevSession /> : <Redirect href="/" />;
 }
 
 // What came of a link: the session a sign-in made, which is then checked with

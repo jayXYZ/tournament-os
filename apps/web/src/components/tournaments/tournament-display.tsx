@@ -3,9 +3,18 @@ import {
   onDemandStartLabel,
   registrationStatus,
 } from '@paper-pairings/shared/event-start'
+import {
+  isTournamentEnded,
+  tournamentLifecycleValues,
+  tournamentLifecycles,
+} from './tournament-lifecycle'
 import type { RegistrationStatus } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
+import type {
+  ConventionLifecycle,
+  TournamentLifecycle,
+} from './tournament-lifecycle'
 import type { StatusTone } from '@/components/shared/status-dot'
 import type { DataTableFilterOption } from '@/components/ui/data-table-toolbar'
 import {
@@ -14,20 +23,7 @@ import {
 } from '@/components/shared/status-dot'
 import { useClientClock } from '@/hooks/use-client-clock'
 
-export type TournamentLifecycle = Doc<'tournaments'>['lifecycle']
-type ConventionLifecycle = Doc<'conventions'>['lifecycle']
 export type TournamentVisibility = Doc<'tournaments'>['visibility']
-
-const tournamentLifecycles: Record<
-  TournamentLifecycle,
-  { label: string; tone: StatusTone }
-> = {
-  setup: { label: 'Setup', tone: 'muted' },
-  upcoming: { label: 'Upcoming', tone: 'accent' },
-  in_progress: { label: 'In progress', tone: 'live' },
-  completed: { label: 'Completed', tone: 'neutral' },
-  cancelled: { label: 'Cancelled', tone: 'danger' },
-}
 
 const registrationStatuses: Record<
   RegistrationStatus,
@@ -38,12 +34,6 @@ const registrationStatuses: Record<
   closed: { label: 'Registration closed', tone: 'muted' },
 }
 
-// Every lifecycle in workflow order: the Status chip's options and the
-// values the URL codec accepts, so the two can never disagree.
-export const tournamentLifecycleValues = Object.keys(
-  tournamentLifecycles,
-) as Array<TournamentLifecycle>
-
 // One filter chip option per lifecycle, each carrying the badge's dot so the
 // popover reads like the Status column.
 export const tournamentLifecycleFilterOptions: Array<DataTableFilterOption> =
@@ -52,18 +42,6 @@ export const tournamentLifecycleFilterOptions: Array<DataTableFilterOption> =
     label: tournamentLifecycles[lifecycle].label,
     dotClassName: statusDotToneClassName[tournamentLifecycles[lifecycle].tone],
   }))
-
-// The lifecycles an organizer is still working: what the manage table shows
-// until they widen the Status filter to finished events. Ended is the one
-// hand-written split and active is its complement, so the two always
-// partition every lifecycle. The manage list is read per lifecycle, the
-// active ones always and the ended ones only while the chip reaches them.
-export const endedTournamentLifecycles: Array<TournamentLifecycle> = [
-  'completed',
-  'cancelled',
-]
-export const activeTournamentLifecycles: Array<TournamentLifecycle> =
-  tournamentLifecycleValues.filter((lifecycle) => !isTournamentEnded(lifecycle))
 
 const shortDateFormatters = new Map<string, Intl.DateTimeFormat>()
 const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -127,13 +105,6 @@ export function toDatetimeLocalValue(timestamp: number) {
   return new Date(timestamp - offsetMs).toISOString().slice(0, 16)
 }
 
-// Whether the tournament's lifecycle is over — completed or cancelled.
-export function isTournamentEnded(
-  lifecycle: TournamentLifecycle | ConventionLifecycle,
-) {
-  return lifecycle === 'completed' || lifecycle === 'cancelled'
-}
-
 export function TournamentLifecycleBadge({
   lifecycle,
   registration,
@@ -162,6 +133,7 @@ export function TournamentLifecycleBadge({
 export function TournamentStatusBadge({
   tournament,
   suspended,
+  now,
 }: {
   tournament: Pick<
     Doc<'tournaments'>,
@@ -169,8 +141,10 @@ export function TournamentStatusBadge({
   > &
     Partial<Pick<Doc<'tournaments'>, 'formingFrom'>> & { forming?: true }
   suspended?: boolean
+  // Replaces the clock while a page the server rendered hydrates.
+  now?: number
 }) {
-  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
+  const clock = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
   // A line ends by closing. Its sessions may still be playing.
   if (tournament.onDemand && tournament.lifecycle === 'cancelled')
     return <StatusDot tone="neutral">Closed</StatusDot>
@@ -183,7 +157,7 @@ export function TournamentStatusBadge({
   return (
     <TournamentLifecycleBadge
       lifecycle={tournament.lifecycle}
-      registration={registrationStatus(tournament, now)}
+      registration={registrationStatus(tournament, now ?? clock)}
       suspended={suspended}
     />
   )

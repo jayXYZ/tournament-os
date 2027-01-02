@@ -43,6 +43,7 @@ import {
   paymentOrderStatusValidator,
   scheduleWarningValidator,
 } from "../validators";
+import { waitlistState } from "../model/waitlistState";
 
 const priceBreakdown = orderAmountBreakdownValidator.pick(
   "entryFeeCents",
@@ -104,7 +105,8 @@ async function entryOrderView(
     ...(owner.kind === "tournament" &&
     owner.event.automaticWaitlist &&
     isOpenOrderStatus(order.status) &&
-    order.offerGeneration !== (owner.event.offerGeneration ?? 0)
+    order.offerGeneration !==
+      (await waitlistState(ctx, owner.event)).offerGeneration
       ? { offerRetired: true as const }
       : {}),
     status: order.status,
@@ -213,7 +215,13 @@ export const getMyEntryPayment = query({
       },
       retryBlocked:
         payable && registration
-          ? paymentRetryBlock(tournament, registration, order, details)
+          ? await paymentRetryBlock(
+              ctx,
+              tournament,
+              registration,
+              order,
+              details,
+            )
           : undefined,
       onDemandHours: onDemandHours(tournament) ?? undefined,
       admissionRevision: registration?.admissionRevision,

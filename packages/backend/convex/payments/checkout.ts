@@ -56,7 +56,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
   admissionOpen,
-  registrationOpen,
+  takingEntries,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -73,6 +73,8 @@ import {
   requireWebAppOrigin,
 } from "../stripe/config";
 import { closeOpenOrdersForRegistration } from "./refunds";
+import { spreadSeats } from "../model/seats";
+import { waitlistState } from "../model/waitlistState";
 
 // Entry-fee Checkout, for both kinds of paid entry: a tournament's entry fee
 // and a convention's badge fee. One public action per kind serves the paid
@@ -131,6 +133,7 @@ export const beginEntryCheckout = internalMutation({
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
+    spreadSeats(ctx);
     const { user, tournament, beforeClaim } = await admissionContext(
       ctx,
       args.tournamentId,
@@ -163,7 +166,7 @@ export const beginEntryCheckout = internalMutation({
     // existing row is the standing re-admission for a player already let in.
     // An order already open can still be paid once registration closes.
     if (
-      !(order ? admissionOpen(tournament) : registrationOpen(tournament)) ||
+      !(order ? admissionOpen(tournament) : takingEntries(tournament)) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
@@ -225,7 +228,7 @@ export const beginEntryCheckout = internalMutation({
     );
     if (
       tournament.automaticWaitlist &&
-      !currentOffer(tournament, order, Date.now())
+      !(await currentOffer(ctx, tournament, order, Date.now()))
     )
       throw userError("Register first or check your payment offer.");
     if (!existing || existing.entryStatus === "cancelled") {
@@ -256,7 +259,7 @@ export const beginEntryCheckout = internalMutation({
       // since count too. A payment that landed on a full event could only
       // be refunded by the webhook (isEntrySeatable), so refuse it before
       // anything is paid — the decision direct mode makes below.
-      requireCapacityAvailable(tournament);
+      await requireCapacityAvailable(ctx, tournament);
     } else {
       // Direct mode: file (or reuse) the pending row ourselves, exactly the
       // shape registerSelf gives an approval-mode application — no seat, no
@@ -269,7 +272,7 @@ export const beginEntryCheckout = internalMutation({
       if (blockedBecause !== null) {
         throw userError(blockedBecause);
       }
-      requireCapacityAvailable(tournament);
+      await requireCapacityAvailable(ctx, tournament);
 
       if (registration === null) {
         const now = Date.now();
@@ -419,6 +422,7 @@ export const beginBadgeCheckout = internalMutation({
   },
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createCheckout");
+    spreadSeats(ctx);
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
     // Before the ticket: its errors would describe a hidden one.
@@ -466,8 +470,8 @@ export const beginBadgeCheckout = internalMutation({
         );
       }
     }
-    requireBadgeCapacityAvailable(convention);
-    requireTicketTypeCapacityAvailable(ticketType);
+    await requireBadgeCapacityAvailable(ctx, convention);
+    await requireTicketTypeCapacityAvailable(ctx, ticketType);
 
     // A live order for a DIFFERENT pass is never repriced — its breakdown
     // is a frozen snapshot of the old type. Close it (its session expires
@@ -554,7 +558,8 @@ export const attachCheckoutSession = internalMutation({
       if (
         !t ||
         !admissionOpen(t) ||
-        (t.offerGeneration ?? 0) !== order.offerGeneration ||
+        (await waitlistState(ctx, t)).offerGeneration !==
+          order.offerGeneration ||
         order.offerExpiresAt <= Date.now()
       )
         return false;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { CatchBoundary, Link } from '@tanstack/react-router'
 import { useOpponentDecklist, usePublicDecklists } from '@paper-pairings/core'
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react'
@@ -6,6 +6,7 @@ import type {
   DecklistReaderProps,
   OpponentDecklistLink,
 } from '@paper-pairings/core'
+import { LongList } from '@/components/shared/long-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -34,6 +35,13 @@ export function PublicDecklists({
     select: setLocalCode,
   }
   const [open, setOpen] = useState(!!code)
+  const read = useCallback(
+    (next?: string) => {
+      setOpen(true)
+      select(next)
+    },
+    [select],
+  )
   return (
     <Dialog
       open={open || !!code}
@@ -60,14 +68,7 @@ export function PublicDecklists({
             </DialogHeader>
           )}
         >
-          <Reader
-            {...event}
-            code={code}
-            select={(next) => {
-              setOpen(true)
-              select(next)
-            }}
-          />
+          <Reader {...event} code={code} select={read} />
         </CatchBoundary>
       </DialogContent>
     </Dialog>
@@ -113,41 +114,65 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
           {status}
         </DialogDescription>
       </DialogHeader>
-      <div
-        key={code ?? 'directory'}
-        className="-m-1 min-w-0 scroll-py-1 space-y-4 overflow-y-auto overscroll-contain p-1"
-      >
-        {players?.map((player) => (
-          <button
-            key={player.code}
-            type="button"
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
-            onClick={() => select(player.code)}
-          >
-            {player.name}
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
-            />
-          </button>
-        ))}
-        <Boards boards={boards} />
-        {code && boards.length > 0 && (
-          <Link
-            to="/tournaments/$tournamentId"
-            params={{ tournamentId: props.publicCode }}
-            search={{ decklist: code, invite: props.inviteCode }}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block rounded-sm underline underline-offset-4 focus-visible:focus-ring-outset"
-          >
-            Open decklist in a new tab
-          </Link>
-        )}
-      </div>
+      {!code && (
+        <div className="-m-1 min-w-0 scroll-py-1 overflow-y-auto overscroll-contain p-1">
+          <PlayerList players={players} select={select} />
+        </div>
+      )}
+      {code && (
+        <div
+          key={code}
+          className="-m-1 min-w-0 scroll-py-1 space-y-4 overflow-y-auto overscroll-contain p-1"
+        >
+          <Boards boards={boards} />
+          {boards.length > 0 && (
+            <Link
+              to="/tournaments/$tournamentId"
+              params={{ tournamentId: props.publicCode }}
+              search={{ decklist: code, invite: props.inviteCode }}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block rounded-sm underline underline-offset-4 focus-visible:focus-ring-outset"
+            >
+              Open decklist in a new tab
+            </Link>
+          )}
+        </div>
+      )}
     </>
   )
 }
+
+// Typing in the search box, or an update to the page around it, must not
+// redraw every name.
+const PlayerList = memo(function PlayerList({
+  players,
+  select,
+}: Pick<ReturnType<typeof usePublicDecklists>, 'players'> &
+  Pick<DecklistSelection, 'select'>) {
+  return (
+    <LongList
+      items={players ?? []}
+      getKey={(player) => player.code}
+      rowHeight={60}
+      betweenClassName="pt-4"
+    >
+      {(player) => (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
+          onClick={() => select(player.code)}
+        >
+          {player.name}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        </button>
+      )}
+    </LongList>
+  )
+})
 
 function Boards({
   boards,

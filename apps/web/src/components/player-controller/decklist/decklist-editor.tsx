@@ -3,7 +3,15 @@ import {
   decklistPolicyKey,
   issueText,
 } from '@paper-pairings/shared/decklist-legality'
-import { useEffect, useId, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { CatchBoundary, useBlocker } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
 import {
@@ -19,9 +27,9 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   mutationErrorMessage,
   savePlayerDecklist,
-  useCardCatalog,
   usePreviousDecklists,
 } from '@paper-pairings/core'
+import { useCardCatalog } from '@paper-pairings/core/card-catalog'
 import { MAX_DECK_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 import { PlayerPageEmpty } from '../player-access-shell'
 import { PasteList } from './paste-list'
@@ -37,7 +45,7 @@ import {
   setBoardQuantity,
 } from './decklist-draft'
 import type { Boards } from '@paper-pairings/shared/decklist'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { FunctionReturnType } from 'convex/server'
 
 import type { BoardId, DecklistDraft, DraftEntry } from './decklist-draft'
@@ -60,6 +68,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import './decklist-editor.css'
 
 type MyDecklist = NonNullable<
   FunctionReturnType<typeof api.tournaments.decklists.getMyDecklist>
@@ -136,10 +145,22 @@ export function DecklistEditor({
   const dirty = draftChanged || !!paste || !!reason
   const stale = revision !== data.revision
   const checkingDraft = draftChanged || stale
-  const check =
-    !checkingDraft && data.check
-      ? data.check
-      : checkDecklist(draft, data, revision + 1, now, catalog)
+  const savedCheck = checkingDraft ? null : data.check
+  // Only the cards decide this. Typing a deck name, a reason or a search must
+  // not check the whole list again.
+  const { maindeck, sideboard, companion: declared } = draft
+  const check = useMemo(
+    () =>
+      savedCheck ??
+      checkDecklist(
+        { maindeck, sideboard, companion: declared },
+        data,
+        revision + 1,
+        now,
+        catalog,
+      ),
+    [savedCheck, maindeck, sideboard, declared, data, revision, now, catalog],
+  )
   const mismatch =
     catalog &&
     data.dataVersion !== catalog.version &&
@@ -163,7 +184,7 @@ export function DecklistEditor({
   }, [dirty, onDirtyChange])
 
   // The flash is one-shot: clear it once the 0.9s highlight animation (see
-  // .deck-row-added in styles/app.css) has finished, so the row returns to
+  // .deck-row-added in decklist-editor.css) has finished, so the row returns to
   // its resting key/class and a later remount (e.g. switching board tabs)
   // doesn't replay the animation or re-scroll.
   useEffect(() => {
@@ -197,40 +218,37 @@ export function DecklistEditor({
     })
   }
 
-  function handleQuantity(boardId: BoardId, name: string, quantity: number) {
-    setDraft((current) => ({
-      ...current,
-      rawText: undefined,
-      [boardId]: setBoardQuantity(current[boardId], name, quantity),
-    }))
-  }
-
-  function handleRemove(boardId: BoardId, name: string) {
-    setDraft((current) => ({
-      ...current,
-      rawText: undefined,
-      companion:
-        boardId === 'sideboard' && current.companion === name
-          ? undefined
-          : current.companion,
-      [boardId]: removeFromBoard(current[boardId], name),
-    }))
-  }
-
-  function handleMove(boardId: BoardId, name: string) {
-    const to = otherBoard(boardId)
-    const total =
-      boardCount(draft[to]) +
-      (draft[boardId].find((entry) => entry.name === name)?.quantity ?? 0)
-    if (total > MAX_QUANTITY) {
-      toast.error('Too many cards on the destination board.')
-      return
-    }
-    setDraft({
-      ...moveBetweenBoards(draft, boardId, name),
-      rawText: undefined,
-    })
-  }
+  // Stable, so that an edit re-renders only its own row.
+  const handleQuantity = useCallback<RowActions['onQuantity']>(
+    (boardId, name, quantity) =>
+      setDraft((current) => ({
+        ...current,
+        rawText: undefined,
+        [boardId]: setBoardQuantity(current[boardId], name, quantity),
+      })),
+    [],
+  )
+  const handleRemove = useCallback<RowActions['onRemove']>(
+    (boardId, name) =>
+      setDraft((current) => ({
+        ...current,
+        rawText: undefined,
+        companion:
+          boardId === 'sideboard' && current.companion === name
+            ? undefined
+            : current.companion,
+        [boardId]: removeFromBoard(current[boardId], name),
+      })),
+    [],
+  )
+  const handleMove = useCallback<RowActions['onMove']>(
+    (boardId, name) =>
+      setDraft((current) => ({
+        ...moveBetweenBoards(current, boardId, name),
+        rawText: undefined,
+      })),
+    [],
+  )
 
   async function handleSubmit() {
     setSubmitting(true)
@@ -510,13 +528,18 @@ export function DecklistEditor({
           </TabsTrigger>
         </TabsList>
         {submissionOpen ? (
-          <CardSearchInput board={board} onAdd={handleAdd} />
+          <CardSearchInput
+            board={board}
+            cards={catalog?.cards}
+            onAdd={handleAdd}
+          />
         ) : null}
         {(['maindeck', 'sideboard'] as const).map((boardId) => (
           <TabsContent key={boardId} value={boardId}>
             <BoardList
               board={boardId}
               entries={draft[boardId]}
+              otherCount={boardId === 'maindeck' ? sideCount : mainCount}
               flash={flash}
               readOnly={!submissionOpen}
               onQuantity={handleQuantity}
@@ -696,22 +719,25 @@ function DecklistPicker({
   )
 }
 
-function BoardList({
-  board,
-  entries,
-  flash,
-  readOnly,
-  onQuantity,
-  onRemove,
-  onMove,
-}: {
-  board: BoardId
-  entries: Array<DraftEntry>
-  flash: FlashTarget | null
-  readOnly: boolean
+type RowActions = {
   onQuantity: (board: BoardId, name: string, quantity: number) => void
   onRemove: (board: BoardId, name: string) => void
   onMove: (board: BoardId, name: string) => void
+}
+
+function BoardList({
+  board,
+  entries,
+  otherCount,
+  flash,
+  readOnly,
+  ...actions
+}: RowActions & {
+  board: BoardId
+  entries: Array<DraftEntry>
+  otherCount: number
+  flash: FlashTarget | null
+  readOnly: boolean
 }) {
   // Scroll to the row the add bar just touched — exactly once per add, from
   // an effect keyed on the flash target. An inline ref callback would get a
@@ -743,87 +769,116 @@ function BoardList({
         const flashed =
           flash !== null && flash.board === board && flash.key === key
         return (
-          <li
+          <DeckRow
             // The nonce in the key remounts the flashed row so the animation
             // replays when the same card is added again back to back.
             key={flashed ? `${key}:${flash.nonce}` : key}
             ref={flashed ? flashedRowRef : undefined}
-            className={cn(
-              'flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
-              flashed && 'deck-row-added',
-            )}
-          >
-            {readOnly ? (
-              <span className="w-7 shrink-0 text-right text-sm text-muted-foreground tabular-nums">
-                {entry.quantity}
-              </span>
-            ) : null}
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {entry.name}
-            </span>
-            {readOnly ? null : (
-              <>
-                <div className="flex shrink-0 items-center">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove one ${entry.name}`}
-                    disabled={entry.quantity <= 1}
-                    onClick={() =>
-                      onQuantity(board, entry.name, entry.quantity - 1)
-                    }
-                  >
-                    <Minus aria-hidden="true" />
-                  </Button>
-                  <span className="w-7 text-center text-sm font-medium tabular-nums">
-                    {entry.quantity}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Add one ${entry.name}`}
-                    disabled={entry.quantity >= MAX_QUANTITY}
-                    onClick={() =>
-                      onQuantity(board, entry.name, entry.quantity + 1)
-                    }
-                  >
-                    <Plus aria-hidden="true" />
-                  </Button>
-                </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`More actions for ${entry.name}`}
-                    >
-                      <EllipsisVertical aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onSelect={() => onMove(board, entry.name)}
-                    >
-                      <ArrowRightLeft aria-hidden="true" />
-                      Move to {otherBoard(board)}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => onRemove(board, entry.name)}
-                    >
-                      <Trash2 aria-hidden="true" />
-                      Remove
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </>
-            )}
-          </li>
+            board={board}
+            entry={entry}
+            flashed={flashed}
+            readOnly={readOnly}
+            tooManyToMove={otherCount + entry.quantity > MAX_QUANTITY}
+            {...actions}
+          />
         )
       })}
     </ul>
   )
 }
+
+const DeckRow = memo(function DeckRow({
+  ref,
+  board,
+  entry,
+  flashed,
+  readOnly,
+  tooManyToMove,
+  onQuantity,
+  onRemove,
+  onMove,
+}: RowActions & {
+  ref?: Ref<HTMLLIElement>
+  board: BoardId
+  entry: DraftEntry
+  flashed: boolean
+  readOnly: boolean
+  tooManyToMove: boolean
+}) {
+  return (
+    <li
+      ref={ref}
+      className={cn(
+        'flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
+        flashed && 'deck-row-added',
+      )}
+    >
+      {readOnly ? (
+        <span className="w-7 shrink-0 text-right text-sm text-muted-foreground tabular-nums">
+          {entry.quantity}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
+      {readOnly ? null : (
+        <>
+          <div className="flex shrink-0 items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove one ${entry.name}`}
+              disabled={entry.quantity <= 1}
+              onClick={() => onQuantity(board, entry.name, entry.quantity - 1)}
+            >
+              <Minus aria-hidden="true" />
+            </Button>
+            <span className="w-7 text-center text-sm font-medium tabular-nums">
+              {entry.quantity}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Add one ${entry.name}`}
+              disabled={entry.quantity >= MAX_QUANTITY}
+              onClick={() => onQuantity(board, entry.name, entry.quantity + 1)}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`More actions for ${entry.name}`}
+              >
+                <EllipsisVertical aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onSelect={() => {
+                  if (tooManyToMove)
+                    toast.error('Too many cards on the destination board.')
+                  else onMove(board, entry.name)
+                }}
+              >
+                <ArrowRightLeft aria-hidden="true" />
+                Move to {otherBoard(board)}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => onRemove(board, entry.name)}
+              >
+                <Trash2 aria-hidden="true" />
+                Remove
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+    </li>
+  )
+})

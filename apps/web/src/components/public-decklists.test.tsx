@@ -26,8 +26,10 @@ vi.mock('./player-controller/use-player-tournament-access', () => ({
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useMyDecklist: saved,
-  useCardCatalog: () => null,
   usePreviousDecklists: previous,
+}))
+vi.mock('@paper-pairings/core/card-catalog', () => ({
+  useCardCatalog: () => null,
 }))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -73,6 +75,17 @@ function click(label: string) {
   act(() => button.click())
 }
 
+function type(value: string) {
+  const input = document.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
@@ -99,19 +112,34 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+test('typing or a page update does not draw the names again', () => {
+  let drawn = 0
+  const players = [
+    {
+      code: 'key',
+      get name() {
+        drawn++
+        return 'Alex'
+      },
+    },
+  ]
+  query.mockImplementation((_, args) => (args === 'skip' ? undefined : players))
+  show()
+  click('Decklists')
+  expect(drawn).toBeGreaterThan(0)
+  drawn = 0
+  type('A')
+  type('Al')
+  show()
+  expect(drawn).toBe(0)
+})
+
 test('search and detail retain the invite, announce totals and restore search focus', () => {
   show()
   expect(query).not.toHaveBeenCalled()
   click('Decklists')
-  const input = document.querySelector('input')!
-  expect(document.activeElement).toBe(input)
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )!.set!.call(input, 'Alex')
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  expect(document.activeElement).toBe(document.querySelector('input'))
+  type('Alex')
   expect(document.querySelector('[role=status]')?.textContent).toBe(
     '1 decklist',
   )

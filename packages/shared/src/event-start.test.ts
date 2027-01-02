@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   formatOnDemandHours,
   formatOpening,
+  registrationClosing,
   registrationOpening,
   registrationStatus,
   startsWithin,
@@ -83,6 +84,24 @@ test("registration opens by hand, at a scheduled time, or with an on-demand even
     expect(registrationStatus(input, now)).toBe(status);
     expect(registrationOpening(input, now)).toBe(opensAt);
   }
+});
+
+test("a closing time shows only while registration can still close", () => {
+  const event = {
+    lifecycle: "upcoming",
+    registration: "open" as const,
+    registrationClosesAt: 3000,
+  };
+  const closed = { ...event, registration: "closed" as const };
+  expect(registrationClosing(event)).toBe(3000);
+  expect(registrationClosing({ ...closed, registrationOpensAt: 2000 })).toBe(
+    3000,
+  );
+  expect(registrationClosing(closed)).toBeNull();
+  expect(registrationClosing({ ...closed, lifecycle: "setup" })).toBeNull();
+  expect(
+    registrationClosing({ ...event, registrationClosesAt: undefined }),
+  ).toBeNull();
 });
 
 test("an opening time names its day and zone", () => {

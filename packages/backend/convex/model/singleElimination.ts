@@ -1,32 +1,33 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import type { Pairing } from "./pairing";
+import { activeRegistrations } from "./registrations";
 import { bracketMatchWinner } from "./standings";
 import { roundMatchesWithPlayers } from "./tournaments";
 
 // A bracket seat's holder entering the next round: the registration that won
-// the seat's match, or null for a seat a double match loss emptied.
+// the seat's match, or null for a seat with nobody left to play it, because a
+// double match loss emptied it or its winner has left the tournament.
 export type BracketSeatWinner = Doc<"tournamentRegistrations"> | null;
 
 // The completed round's seat winners in bracket-seat order: the registrations
 // whose seats the next bracket round is built from. The stored bracketSeat is
 // what carries the order — the round's matches read back in table order
 // instead would hoist every bye (no table) out of its bracket position and
-// corrupt the bracket's halves. Departed winners are included deliberately —
-// bracket structure is sacred, so a drop never revives the defeated opponent;
-// the seat advances and the walkover materializes when the next round is
-// paired (see ADR 0001 and CONTEXT.md "Walkover"). The result is positional:
-// index i is seat i + 1, and a seat with no holder is null — one a double
-// match loss emptied, or one the round never had a match for because both
-// seats feeding it were already empty. Leaving such a seat out instead would
+// corrupt the bracket's halves. A departed winner's seat stays in the order
+// deliberately — bracket structure is sacred, so a drop never revives the
+// defeated opponent; the empty seat advances and the walkover materializes
+// when the next round is paired (see ADR 0001 and CONTEXT.md "Walkover"). The
+// result is positional: index i is seat i + 1, and a seat with no live holder
+// is null, as is one the round never had a match for because both seats
+// feeding it were already empty. Leaving such a seat out instead would
 // shift every later seat into the wrong half. Seats past the last match are
 // simply absent; an absent seat pairs like an empty one.
 export async function singleEliminationSeatWinners(
   ctx: QueryCtx,
-  roundId: Id<"tournamentRounds">,
+  round: Pick<Doc<"tournamentRounds">, "_id" | "tournamentId">,
 ): Promise<BracketSeatWinner[]> {
-  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, roundId);
+  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, round._id);
   const winnerIdBySeat = new Map<number, Id<"tournamentRegistrations">>();
   let lastSeat = 0;
   for (const matchWithPlayers of matchesWithPlayers) {
@@ -37,26 +38,18 @@ export async function singleEliminationSeatWinners(
       winnerIdBySeat.set(seat, winner.playerId);
     }
   }
-  return await mapAsyncInBatches(
-    Array.from(
-      { length: lastSeat },
-      (_, index) => winnerIdBySeat.get(index + 1) ?? null,
-    ),
-    DATABASE_IO_BATCH_SIZE,
-    async (playerId) => {
-      if (playerId === null) {
-        return null;
-      }
-      const registration = await ctx.db.get(
-        "tournamentRegistrations",
-        playerId,
-      );
-      if (!registration) {
-        throw new Error("Seat winner's registration not found");
-      }
-      return registration;
-    },
+  // Completing a bracket round eliminates everyone else, so the active field
+  // is the winners still in the event. One range reads it, however many seats.
+  const active = new Map(
+    (await activeRegistrations(ctx, round.tournamentId)).map((player) => [
+      player._id,
+      player,
+    ]),
   );
+  return Array.from({ length: lastSeat }, (_, index) => {
+    const winnerId = winnerIdBySeat.get(index + 1);
+    return (winnerId && active.get(winnerId)) ?? null;
+  });
 }
 
 // Whether a completed bracket round's seat winners leave no one to pair:

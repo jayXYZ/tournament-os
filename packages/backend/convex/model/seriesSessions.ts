@@ -13,6 +13,7 @@ import {
   restorePhaseOverrides,
 } from "./cloneTournament";
 import { userError } from "./errors";
+import { detailsMarkdown, setDetailsMarkdown } from "./eventDetails";
 import {
   inviteForSeries,
   moveInviteToSeries,
@@ -30,11 +31,14 @@ import { mintUniquePublicCode } from "./publicCodes";
 import { registrationForUser } from "./registrations";
 import {
   logRegistration,
-  requireOpensBeforeStart,
+  requireRegistrationTimes,
+  scheduleClosing,
   scheduleOpening,
+  settleClosing,
 } from "./registrationState";
 import { guestJoinAccess } from "./roster";
 import { placeInLine } from "./line";
+import { hasSeats, seatsTaken } from "./seats";
 import {
   createSeries,
   isOver,
@@ -134,6 +138,7 @@ async function copySession(
     | "refundDeadline"
     | "registration"
     | "registrationOpensAt"
+    | "registrationClosesAt"
   > & { lifecycle: "setup" | "upcoming" },
   organizer?: Doc<"users">,
 ) {
@@ -155,11 +160,17 @@ async function copySession(
     publicCode: await mintUniquePublicCode(ctx, "tournaments"),
     createdBy: organizer?._id ?? source.createdBy,
     conventionId: source.conventionId,
-    confirmedRegistrationCount: 0,
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
+  await setDetailsMarkdown(
+    ctx,
+    tournamentId,
+    await detailsMarkdown(ctx, source._id),
+  );
   await scheduleOpening(ctx, tournamentId, run);
+  if (run.lifecycle === "upcoming")
+    await scheduleClosing(ctx, tournamentId, run);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,
@@ -241,10 +252,11 @@ export async function unpublishedTimes(
 // registration as that one's stands.
 export async function addSessionTimes(
   ctx: MutationCtx,
-  source: Doc<"tournaments">,
+  event: Doc<"tournaments">,
   organizer: Doc<"users">,
   startDates: number[],
 ) {
+  const source = await settleClosing(ctx, event);
   requireCompetition(source);
   if (source.onDemand)
     throw userError(
@@ -283,7 +295,11 @@ export async function addSessionTimes(
     if (taken.has(startDate))
       throw userError("Two sessions can't start at the same time.");
     taken.add(startDate);
-    requireOpensBeforeStart({ ...source, startDate });
+    requireRegistrationTimes({
+      startDate,
+      registrationOpensAt: source.registrationOpensAt,
+      ...shiftedDeadlines(source, startDate, now),
+    });
   }
 
   let seriesId = series ? series._id : undefined;
@@ -319,16 +335,18 @@ export async function addSessionTimes(
     );
 }
 
-// Deadlines keep their distance from the start. A decklist deadline that would
-// already be over is dropped, since nobody could submit: the start still
-// closes submissions.
+// Deadlines keep their distance from the start. A decklist deadline or closing
+// time that would already be over is dropped, since nobody could submit or
+// register: the start still ends both.
 function shiftedDeadlines(
   source: Doc<"tournaments">,
   startDate: number,
   now: number,
 ) {
   const shift = startDate - source.startDate;
-  const { refundDeadline } = source;
+  const { refundDeadline, registrationClosesAt } = source;
+  const closesAt =
+    registrationClosesAt === undefined ? 0 : registrationClosesAt + shift;
   // Decklist deadlines fall on a minute.
   const decklistDeadline =
     source.decklistDeadline &&
@@ -338,6 +356,7 @@ function shiftedDeadlines(
       decklistDeadline && decklistDeadline > now ? decklistDeadline : undefined,
     refundDeadline:
       refundDeadline === undefined ? undefined : refundDeadline + shift,
+    registrationClosesAt: closesAt > now ? closesAt : undefined,
   };
 }
 
@@ -453,11 +472,12 @@ async function visibleSessions(
   );
   // Check-in can hold more full sessions than the page has room for. One with
   // a free seat is never among those left out.
-  listed[0] = listed[0].filter(
-    (event, index) =>
-      index < MAX_LIVE ||
-      event.confirmedRegistrationCount < event.playerCapacity,
+  const open = await Promise.all(
+    listed[0].map(
+      async (event, index) => index < MAX_LIVE || (await hasSeats(ctx, event)),
+    ),
   );
+  listed[0] = listed[0].filter((_, index) => open[index]);
   const sessions = [
     ...new Map(
       [...listed.flat(), ...(await ownSessions(ctx, series._id))].map(
@@ -600,7 +620,7 @@ async function viewLine(
       ),
       line,
     ),
-    registeredCount: line.confirmedRegistrationCount,
+    registeredCount: await seatsTaken(ctx, line._id),
     entryStatus: entry?.entryStatus,
     awaitingReview: !!entry?.awaitingReview,
     canClaim: !entry && (await guestJoinAccess(ctx, line, viewer)).canClaim,
@@ -632,6 +652,7 @@ export async function viewSeries(
       sessions.map(async (event) => {
         const entry =
           viewer && (await registrationForUser(ctx, event._id, viewer._id));
+        const registeredCount = await seatsTaken(ctx, event._id);
         return {
           ...project(
             session.omit(
@@ -647,7 +668,7 @@ export async function viewSeries(
             ),
             event,
           ),
-          registeredCount: event.confirmedRegistrationCount,
+          registeredCount,
           entryStatus: entry?.entryStatus,
           participationStatus: entry?.participationStatus,
           awaitingReview: !!entry?.awaitingReview,
@@ -657,7 +678,8 @@ export async function viewSeries(
               event.lifecycle === "upcoming") &&
             (await guestJoinAccess(ctx, event, viewer)).canClaim,
           queueBusy:
-            event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
+            event.lifecycle === "upcoming" &&
+            (await queueBusy(ctx, event, registeredCount)),
           forming: event.formingFrom !== undefined,
           checkInBy:
             event.formingFrom && event.checkInEnabled && !entry?.attendance

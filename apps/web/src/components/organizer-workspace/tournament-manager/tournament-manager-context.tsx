@@ -1,9 +1,7 @@
 import { createContext, useContext } from 'react'
 
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament as Tournament } from '@/components/organizer-workspace/managed-event'
 
 // The admin URL carries the public tournament code, but data queries need the
 // Convex id. The manager layout resolves the code once and shares both here so
@@ -12,7 +10,7 @@ import type {
 type ManagedTournament = {
   publicCode: string
   tournamentId: Id<'tournaments'>
-  tournament: Doc<'tournaments'>
+  tournament: Tournament
 }
 
 const ManagedTournamentContext = createContext<ManagedTournament | null>(null)

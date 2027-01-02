@@ -1,13 +1,15 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
-import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
+import { Suspense, lazy, memo, useMemo, useState } from 'react'
+import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   displayPlayerName,
   useCatalogClock,
+  useEventPages,
   useStaffDecklist,
 } from '@paper-pairings/core'
 import { PlayerNameButton } from './player/player-dialog'
+import type { FunctionReturnType } from 'convex/server'
 import type {
   Doc,
   Id,
@@ -17,6 +19,7 @@ import {
   decklistTag,
   decklistWindow,
 } from '@/components/shared/decklist-window'
+import { LongList } from '@/components/shared/long-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,6 +31,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock, useDeckClock } from '@/hooks/use-client-clock'
+import { restoreDialogFocus } from '@/lib/restore-dialog-focus'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 // Load the local card index only when staff open a submitted list.
 const DecklistEditor = lazy(async () => ({
@@ -43,27 +48,106 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
   return `${displayPlayerName(name)} · ${decklistTag(id)}`
 }
 
-// Both lists below read every entry, and again on each change to the event, so
-// they load only while staff have them open. A closed panel says so: silence
-// would read as nothing to review.
+// Both lists below read again as entries change, so they load only while staff
+// have them open. A closed panel says so: silence would read as nothing to
+// review.
 const unchecked = '· Open to check'
+
+const reviewList = {
+  rowHeight: 33,
+  className: '-mx-1 max-h-64 scroll-py-1 overflow-y-auto',
+  groupClassName: 'px-1',
+  rowClassName: 'flex items-center justify-between gap-2 py-1',
+  betweenClassName: 'border-t',
+}
+
+// The review to open, and the button that opened it. WebKit does not focus a
+// button that is clicked, so the dialog cannot find its opener by itself.
+export type Inspection = {
+  registrationId: RegistrationId
+  opener: HTMLElement
+}
+type Inspect = (inspection: Inspection) => void
+
+// The panels around these rows redraw every minute for their deadlines, and the
+// flagged list on each page it loads. Memoized, a row draws again only
+// when it changes or moves to another group of the list.
+const MissingRow = memo(function MissingRow({
+  row,
+  inspect,
+}: {
+  row: FunctionReturnType<
+    typeof api.tournaments.decklists.listMissingDecklists
+  >[number]
+  inspect: Inspect
+}) {
+  return (
+    <>
+      <PlayerNameButton
+        registrationId={row.registrationId}
+        className="wrap-anywhere"
+        name={entryLabel(row.playerName, row.registrationId)}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={({ currentTarget: opener }) =>
+          inspect({ registrationId: row.registrationId, opener })
+        }
+      >
+        Review
+      </Button>
+    </>
+  )
+})
+
+const FlaggedRow = memo(function FlaggedRow({
+  row,
+  inspect,
+}: {
+  row: FunctionReturnType<
+    typeof api.tournaments.decklists.listDecklistsForReview
+  >['page'][number]
+  inspect: Inspect
+}) {
+  return (
+    <>
+      <span className="wrap-anywhere">
+        <PlayerNameButton
+          registrationId={row.registrationId}
+          name={entryLabel(row.playerName, row.registrationId)}
+        />{' '}
+        · Now {row.status} · At save {row.acceptedStatus}
+      </span>
+      {row.companion && (
+        <span className="wrap-anywhere">Companion · {row.companion}</span>
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={({ currentTarget: opener }) =>
+          inspect({ registrationId: row.registrationId, opener })
+        }
+      >
+        Review
+      </Button>
+    </>
+  )
+})
 
 export function MissingDecklists({
   tournament,
   inspect,
 }: {
   tournament: Doc<'tournaments'>
-  inspect: (id: RegistrationId) => void
+  inspect: Inspect
 }) {
   const [open, setOpen] = useState(false)
   // A draft event takes lists until round one is paired, while it is already
   // under way.
   const drafting =
     tournament.format === 'draft' && tournament.lifecycle === 'in_progress'
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    drafting ? { tournamentId: tournament._id } : 'skip',
-  )
+  const board = usePairingsBoard(drafting ? tournament.publicCode : null)
   const missing = useQuery(
     api.tournaments.decklists.listMissingDecklists,
     open ? { tournamentId: tournament._id } : 'skip',
@@ -95,37 +179,22 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
-        {missing?.map((row) => (
-          <li
-            key={row.registrationId}
-            className="flex items-center justify-between gap-2 py-1"
-          >
-            <PlayerNameButton
-              registrationId={row.registrationId}
-              name={entryLabel(row.playerName, row.registrationId)}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => inspect(row.registrationId)}
-            >
-              Review
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <LongList
+        items={missing ?? []}
+        getKey={(row) => row.registrationId}
+        {...reviewList}
+      >
+        {(row) => <MissingRow row={row} inspect={inspect} />}
+      </LongList>
     </details>
   )
 }
 
 export function DecklistReview({
   registrationId,
+  opener,
   close,
-}: {
-  registrationId: RegistrationId
-  close: () => void
-}) {
+}: Inspection & { close: () => void }) {
   const data = useStaffDecklist(registrationId, useDeckClock())
   const setException = useMutation(
     api.tournaments.decklists.setDecklistException,
@@ -157,7 +226,16 @@ export function DecklistReview({
           close()
       }}
     >
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          // Radix returns focus only to its own trigger. Let this scroll, as a
+          // live update can have moved the row. If it has left the list, focus
+          // goes to the page instead.
+          if (document.activeElement === document.body) opener.focus()
+          restoreDialogFocus(event)
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             Decklist{' '}
@@ -284,24 +362,37 @@ export function DecklistReview({
 }
 
 export function FlaggedDecklists({
-  tournamentId,
+  tournament,
   inspect,
 }: {
-  tournamentId: Id<'tournaments'>
-  inspect: (id: RegistrationId) => void
+  tournament: Pick<Doc<'tournaments'>, '_id' | 'decklistRecheck'>
+  inspect: Inspect
 }) {
   const [open, setOpen] = useState(false)
   const now = useCatalogClock(useDeckClock({ enabled: open }), open)
-  const { results, status, loadMore } = usePaginatedQuery(
+  // Entries that have left the event drop out of a page, so look a few pages
+  // past an empty one. Staff ask for the rest of a long list.
+  const { results, status, loadMore } = useEventPages(
     api.tournaments.decklists.listDecklistsForReview,
-    !open || now === undefined ? 'skip' : { tournamentId, now },
-    { initialNumItems: 8 },
+    !open || now === undefined ? 'skip' : { tournamentId: tournament._id, now },
   )
-  // A page may contain only legal lists. Continue through empty pages too.
-  useEffect(() => {
-    if (status === 'CanLoadMore') loadMore(8)
-  }, [status, loadMore])
-  const complete = status === 'Exhausted'
+  const release = useQuery(api.cardCatalog.latest, open ? {} : 'skip')
+  const loading = status === 'LoadingMore'
+  const more = loading || status === 'CanLoadMore'
+  // After a format or card change, stored flags are brought up to date in the
+  // background. Until then an empty list doesn't mean nothing needs review.
+  const rechecking =
+    tournament.decklistRecheck !== undefined || !!release?.rechecking
+  const complete = status === 'Exhausted' && !rechecking
+  const sorted = useMemo(
+    () =>
+      [...results].sort(
+        (a, b) =>
+          Number(a.acceptedStatus === 'legal') -
+          Number(b.acceptedStatus === 'legal'),
+      ),
+    [results],
+  )
   return (
     <details
       className="rounded-lg border p-3 text-sm"
@@ -311,49 +402,42 @@ export function FlaggedDecklists({
         Submitted lists needing review{' '}
         {!open
           ? unchecked
-          : complete
-            ? `(${results.length})`
+          : !rechecking && (complete || more)
+            ? `(${results.length}${more ? '+' : ''})`
             : '· Checking submissions…'}
       </summary>
       <p className="my-2 text-muted-foreground">
         Current format checks include staff corrections. Previously accepted
         lists stay on file.
       </p>
+      {rechecking && (
+        <p role="status">
+          Rechecking every list after a format or card update. This list may
+          still change.
+        </p>
+      )}
       {complete && !results.length && <p>No submitted lists need review.</p>}
-      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
-        {[...results]
-          .sort(
-            (a, b) =>
-              Number(a.acceptedStatus === 'legal') -
-              Number(b.acceptedStatus === 'legal'),
-          )
-          .map((row) => (
-            <li
-              key={row.registrationId}
-              className="flex items-center justify-between gap-2 py-1"
-            >
-              <span>
-                <PlayerNameButton
-                  registrationId={row.registrationId}
-                  name={entryLabel(row.playerName, row.registrationId)}
-                />{' '}
-                · Now {row.status} · At save {row.acceptedStatus}
-              </span>
-              {row.companion && (
-                <span className="wrap-anywhere">
-                  Companion · {row.companion}
-                </span>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => inspect(row.registrationId)}
-              >
-                Review
-              </Button>
-            </li>
-          ))}
-      </ul>
+      <LongList
+        items={sorted}
+        getKey={(row) => row.registrationId}
+        {...reviewList}
+      >
+        {(row) => <FlaggedRow row={row} inspect={inspect} />}
+      </LongList>
+      {more && (
+        <Button
+          className="mt-2"
+          size="sm"
+          variant="outline"
+          // Stay focusable, so a keyboard keeps its place while a page loads.
+          aria-disabled={loading}
+          onClick={() => {
+            if (!loading) loadMore()
+          }}
+        >
+          {loading ? 'Loading…' : 'Load more'}
+        </Button>
+      )}
     </details>
   )
 }

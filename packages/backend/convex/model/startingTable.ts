@@ -4,6 +4,7 @@ import { LAST_TABLE } from "./fixedTables";
 import { participationCounts } from "./participation";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
+import { seatsTaken } from "./seats";
 
 type Tables = { from: number; to: number };
 
@@ -21,7 +22,7 @@ async function tablesNeeded(ctx: QueryCtx, tournament: Doc<"tournaments">) {
     tournament._id,
   );
   return Math.ceil(
-    (tournament.confirmedRegistrationCount -
+    ((await seatsTaken(ctx, tournament._id)) -
       (dropped + eliminated + disqualified)) /
       2,
   );
@@ -149,28 +150,35 @@ async function eventTables(
     return [];
   const roundId = selectCurrentPhase(phases)?.phaseCurrentRound;
   const round = roundId ? await ctx.db.get("tournamentRounds", roundId) : null;
-  const seats = await meetingTables(ctx, phases);
+  const seats = await meetingTables(
+    ctx,
+    phases,
+    // Before play this is where the opening meeting's first pair sat.
+    round ? undefined : event.meetingTable,
+  );
   if (!round && !seats) return [];
 
-  const from = laterStartingTable(event, round);
-  const end = from + (await tablesNeeded(ctx, event));
   const inUse = seats ? [seats] : [];
   // An open meeting on automatic numbers holds only its seats. If its field
   // outgrows them, round one moves and its neighbors stay put.
-  if (end > from && (round || !numbersAutomatically(event)))
-    inUse.push({ from, to: end - 1 });
+  if (!round && numbersAutomatically(event)) return inUse;
+  const from = laterStartingTable(event, round);
+  const end = from + (await tablesNeeded(ctx, event));
+  if (end > from) inUse.push({ from, to: end - 1 });
   if (!round) return inUse;
   const [below, above] = await Promise.all([
-    ctx.db
-      .query("tournamentMatches")
-      .withIndex("by_tournamentRoundId_and_tableNumber", (q) =>
-        // Byes have no table and sort before every number.
-        q
-          .eq("tournamentRoundId", round._id)
-          .gt("tableNumber", 0)
-          .lt("tableNumber", from),
-      )
-      .take(MAX_TOURNAMENT_PLAYERS),
+    from > 1
+      ? ctx.db
+          .query("tournamentMatches")
+          .withIndex("by_tournamentRoundId_and_tableNumber", (q) =>
+            // Byes have no table and sort before every number.
+            q
+              .eq("tournamentRoundId", round._id)
+              .gt("tableNumber", 0)
+              .lt("tableNumber", from),
+          )
+          .take(MAX_TOURNAMENT_PLAYERS)
+      : [],
     ctx.db
       .query("tournamentMatches")
       .withIndex("by_tournamentRoundId_and_tableNumber", (q) =>
@@ -184,10 +192,11 @@ async function eventTables(
 }
 
 // Meeting seats fill consecutive tables and never move, so the first and last
-// give the whole run.
+// give the whole run. Pass the first one if it's already known.
 async function meetingTables(
   ctx: QueryCtx,
   phases: Doc<"tournamentPhases">[],
+  from: number | undefined,
 ): Promise<Tables | null> {
   const live = phases.find(
     ({ playerMeetingStatus }) => playerMeetingStatus === "in_progress",
@@ -200,8 +209,13 @@ async function meetingTables(
         q.eq("tournamentPhaseId", live._id),
       );
   const [first, last] = await Promise.all([
-    seats().first(),
+    from ??
+      seats()
+        .first()
+        .then((seat) => seat?.tableNumber),
     seats().order("desc").first(),
   ]);
-  return first && last && { from: first.tableNumber, to: last.tableNumber };
+  return first !== undefined && last
+    ? { from: first, to: last.tableNumber }
+    : null;
 }

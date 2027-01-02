@@ -187,6 +187,11 @@ it had life changes or an imported score. Use the arrows in Life history to
 review previous games. Games stay on this device and work offline without
 signing in.
 
+The score on screen changes with each tap. The game is saved once taps pause
+for 300 ms, at most two seconds into a run of taps, and at once when the
+player leaves the app or resets the game. A failed save is tried again on the
+next tap or on leaving. A crash can lose the taps since the last save.
+
 Use the [live round rehearsal](../../docs/native-live-clock.md) to check
 the tracker clock, retained totals and notification preferences across two
 local events on iOS and Android.
@@ -412,6 +417,12 @@ redirects, wallets or settlement. See the separate
   Expo/Metro's recommended pnpm layout.
 - `metro.config.js` uses `getSentryExpoConfig` with browser replay and
   feedback excluded from native bundles. Expo detects the monorepo.
+- Metro evaluates a module when one of its exports is first used
+  (`inlineRequires`). Code that must run at launch belongs in
+  `src/app/_layout.tsx` or a bare `import "./file"`.
+- Android icons come from a subset of Material Symbols. To add one, add it to
+  `src/lib/android-symbols.ts` and run `node scripts/subset-symbols.mjs`,
+  which needs `brew install harfbuzz`. iOS uses SF Symbols.
 
 ## Delivery and next steps
 

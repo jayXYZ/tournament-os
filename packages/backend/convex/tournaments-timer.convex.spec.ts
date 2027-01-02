@@ -19,6 +19,8 @@ import {
   playOutCurrentRound,
   playerIdentity,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -373,7 +375,7 @@ async function storedTimer(
   // Read the field outside t.run: its return value is serialized, which would
   // turn a top-level undefined (timer removed) into null.
   const tournament = await t.run(
-    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+    async (ctx) => await tournamentState(ctx, tournamentId),
   );
   return tournament?.roundTimer;
 }
@@ -384,12 +386,12 @@ async function forceTimerIntoOvertime(
   overtimeMs: number,
 ) {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get("tournaments", tournamentId);
+    const tournament = await tournamentState(ctx, tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "running") {
       throw new Error("Expected a running timer in test setup");
     }
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       roundTimer: { ...timer, endsAt: Date.now() - overtimeMs },
     });
   });
