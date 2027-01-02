@@ -8,8 +8,10 @@ import {
 } from "convex/react";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -168,13 +170,15 @@ export function PlayerConnectionProvider({
   )
     setVerified({ scope, connection: connectionCount });
   else if (!scope && verified) setVerified(null);
-  function retry() {
+  const restarts = !probing && !recovery && (!identity || mismatch);
+  const retry = useCallback(() => {
     setWake((n) => n + 1);
-    if (!probing && !recovery && (!identity || mismatch)) restart();
-  }
-  return (
-    <PlayerConnection value={{ live, scope, subject, status, retry }}>
-      {children}
-    </PlayerConnection>
+    if (restarts) restart();
+  }, [setWake, restarts, restart]);
+  // Every screen reads this, including the ones behind other tabs.
+  const connection = useMemo(
+    () => ({ live, scope, subject, status, retry }),
+    [live, scope, subject, status, retry],
   );
+  return <PlayerConnection value={connection}>{children}</PlayerConnection>;
 }
