@@ -766,6 +766,10 @@ const pages: Record<string, Array<unknown>> = {
   'tournaments/lifecycle:listPublic': [
     {
       ...tournament,
+      lifecycle: 'upcoming',
+      // The longest action: a scheduled opening.
+      registration: 'closed',
+      registrationOpensAt: startDate - 3600000,
       registeredCount: 24,
       organizationName: organization.name,
       venue: {
@@ -783,7 +787,13 @@ const pages: Record<string, Array<unknown>> = {
     ...listedSessions('con'),
   ],
   'conventions/lifecycle:listPublic': [
-    { ...convention, registeredCount: 12, organizationName: organization.name },
+    {
+      ...convention,
+      registeredCount: 12,
+      organizationName: organization.name,
+      // The longest action: badges that go on sale later.
+      sales: [{ opensAt: startDate - 3600000, closesAt: startDate }],
+    },
   ],
   'tournaments/lifecycle:listForOrganization': [
     { ...tournament, registeredCount: 24 },

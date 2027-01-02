@@ -130,8 +130,7 @@ test("an unreviewed organization can publish a tournament only privately", async
     visibility: "public",
   });
   const page = await t.query(lifecycle.listPublic, {
-    now: Date.now(),
-    view: "upcoming",
+    today: Date.now(),
     paginationOpts: { numItems: 10, cursor: null },
   });
   expect(page.page.map((row) => row.organizationName)).toEqual([

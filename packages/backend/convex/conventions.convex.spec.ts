@@ -540,8 +540,7 @@ test("a private parent convention never leaks through its public child's page", 
   expect(before?.convention?.name).toBe("Winter Gathering");
   const schedule = () =>
     t.query(api.tournaments.lifecycle.listPublic, {
-      now: START,
-      view: "upcoming",
+      today: START,
       paginationOpts: { numItems: 10, cursor: null },
     });
   expect((await schedule()).page[0].conventionId).toBe(conventionId);

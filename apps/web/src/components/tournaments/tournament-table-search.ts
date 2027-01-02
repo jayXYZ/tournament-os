@@ -27,17 +27,6 @@ export type TournamentTableSearchParams = {
   to?: number
 }
 
-// The schedule view lives outside the column filters. Keep it on public
-// URLs only, and leave the default upcoming view out of shared links.
-export function parsePublicScheduleSearch(
-  search: Record<string, unknown>,
-): TournamentTableSearchParams & { view?: 'open' } {
-  return {
-    ...parseTournamentTableSearch(search),
-    view: search.view === 'open' ? 'open' : undefined,
-  }
-}
-
 export const ALL_STATUSES = 'all'
 
 // validateSearch: keeps only well-formed values so a hand-edited URL can

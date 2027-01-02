@@ -158,10 +158,11 @@ export function useEventPages<Query extends PaginatedQueryReference>(
   };
 }
 
+// Null filters skip the query.
 export function useMyTournaments(
   filters: PaginatedQueryArgs<
     typeof api.tournaments.registrations.listMyTournaments
-  > = {},
+  > | null = {},
 ) {
   return useEventPages(
     api.tournaments.registrations.listMyTournaments,
