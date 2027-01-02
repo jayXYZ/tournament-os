@@ -1,7 +1,6 @@
 import type { RoundTimer } from "@paper-pairings/core";
 import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 import type { MatchTimeExtension } from "@paper-pairings/shared/timer-utils";
-import { useIsFocused } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
@@ -27,16 +26,14 @@ export function RoundTimerPill({
 }: {
   timer: RoundTimer | null | undefined;
   extension?: MatchTimeExtension | null;
-  // False while the screen keeps this mounted but hidden. The screen's own
-  // focus is already covered here.
+  // False stops the clock while the pill is mounted out of sight.
   visible?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
-  const focused = useIsFocused();
   const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(timer, {
     extension,
-    enabled: visible && focused,
+    enabled: visible,
   });
   if (phase === "idle") {
     return null;

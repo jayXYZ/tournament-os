@@ -275,7 +275,7 @@ async function audit({ client, url }) {
       life
         ? "Ready: start | extend | pause | resume | restart | expire | status | override | defaults | verify | quit"
         : deck
-          ? "Ready: down | hold | up | preflight | loss | catalog | correct | deadline | relax | close | reopen | status | verify | quit"
+          ? "Ready: down | hold | up | loss | catalog | correct | deadline | relax | close | reopen | status | verify | quit"
           : "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
     );
     for await (const cmd of lines) {
@@ -291,7 +291,7 @@ async function audit({ client, url }) {
         mode = "up";
         for (const socket of sockets.clients) socket.emit("release");
       }
-      if (cmd === "preflight" || cmd === "loss") fault = cmd;
+      if (cmd === "loss" || (cmd === "preflight" && !deck)) fault = cmd;
       if (deck) await command(cmd);
       else if (cmd === "next" && mode === "down") await next();
       const view = await current();
