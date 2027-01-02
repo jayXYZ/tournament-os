@@ -124,6 +124,7 @@ test("the counts stay exact through every way a player leaves or returns", async
     revision,
     date: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
   expect(await checkedCounts(t, copy.tournamentId)).toEqual(none);

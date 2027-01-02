@@ -7,6 +7,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   formatOpening,
   onDemandRegistration,
+  registrationClosing,
   registrationOpening,
 } from '@paper-pairings/shared/event-start'
 import { OpeningTimeField } from './registration-choice'
@@ -34,6 +35,7 @@ export function RegistrationStatusBar({
   const { registration, registrationOpensAt, onDemand, timeZone } = tournament
   const isOpen = registration === 'open'
   const opensAt = registrationOpening(tournament, now)
+  const closesAt = registrationClosing(tournament)
   // An on-demand event past its last start takes nobody, whatever this says.
   const hoursOver = onDemandRegistration(tournament, now) === 'over'
   const save = async (next: RegistrationChoice, done: string) => {
@@ -56,6 +58,11 @@ export function RegistrationStatusBar({
               ? 'Registration is open'
               : 'Registration is closed'}
         </p>
+        {closesAt === null ? null : (
+          <p className="text-muted-foreground">
+            It closes {formatOpening(closesAt, timeZone)}.
+          </p>
+        )}
         {isOpen || hoursOver ? null : (
           <p className="text-muted-foreground">
             Players can’t sign up. You can still add players and decide

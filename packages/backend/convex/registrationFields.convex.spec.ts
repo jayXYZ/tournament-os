@@ -347,6 +347,7 @@ test("a copy takes policy only and terminal events hide answers before archive c
     revision,
     date: "2027-03-08",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
   expect(
@@ -795,6 +796,7 @@ test.each([false, true])(
       revision,
       date: "2027-03-08",
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     });
     const draft = await t.run((ctx) =>

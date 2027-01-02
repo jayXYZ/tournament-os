@@ -113,6 +113,21 @@ test('an organizer closes, opens and schedules registration', async () => {
   })
 })
 
+test('says when registration will close', () => {
+  const closes = 'It closes Friday, March 6, 2099 at 6:00 PM EST.'
+  const text = () => document.body.textContent.replaceAll('\u202f', ' ')
+  show({ registrationClosesAt: friday })
+  expect(text()).toContain(closes)
+  show({
+    registration: 'closed',
+    registrationOpensAt: friday - 1,
+    registrationClosesAt: friday,
+  })
+  expect(text()).toContain(closes)
+  show({ registration: 'closed', registrationClosesAt: friday })
+  expect(text()).not.toContain('It closes')
+})
+
 test('only an upcoming event has controls, and some choices are left out', () => {
   show({ lifecycle: 'in_progress', registration: 'closed' })
   expect(buttons()).toEqual([])

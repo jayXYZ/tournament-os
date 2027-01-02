@@ -890,3 +890,25 @@ test('Advanced starts from the structure, and Simple keeps what it changed', asy
   expect(picked()).toBe('Swiss only')
   expect(container.textContent).not.toContain('Uses your setup from Advanced')
 })
+
+test('registration has no closing time unless the organizer sets one', async () => {
+  await open(convention)
+  expect(input('registration-closes').value).toBe('')
+  await submit()
+  expect(create.mock.lastCall![0].registrationClosesAt).toBeUndefined()
+})
+
+test('a closing time is read in the event’s zone, and on demand has none', async () => {
+  await open(convention)
+  change('registration-closes', '2027-11-06T18:00')
+  await submit()
+  expect(create.mock.lastCall![0].registrationClosesAt).toBe(
+    Date.parse('2027-11-06T22:00Z'),
+  )
+  await act(() => root.unmount())
+  root = createRoot(container)
+  await open(convention)
+  change('registration-closes', '2027-11-06T18:00')
+  act(() => input('on-demand').click())
+  expect(input('registration-closes')).toBeNull()
+})

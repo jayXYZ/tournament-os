@@ -1006,6 +1006,9 @@ export default defineSchema({
     // When a closed "upcoming" event opens by itself. Cleared by opening or
     // closing registration by hand, and by starting play.
     registrationOpensAt: v.optional(v.number()),
+    // When an open event closes by itself, off when absent. A setting rather
+    // than a state, so it outlives its moment and copies of the event keep it.
+    registrationClosesAt: v.optional(v.number()),
     // Set while the organization is suspended (model/suspension.ts). Kept here
     // so every visibility and entry check sees it without another read.
     suspended: v.optional(v.literal(true)),

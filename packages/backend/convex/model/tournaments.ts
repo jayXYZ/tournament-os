@@ -25,6 +25,7 @@ import {
 import { inviteCodeGrantsAccess } from "./invites";
 import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { validRegistrationClosing } from "./registrationState";
 import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
@@ -475,6 +476,7 @@ export async function createTournament(
     onDemand?: OnDemandHours;
     // On demand, open another session whenever this one fills or starts.
     repeats?: boolean;
+    registrationClosesAt?: number;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -511,6 +513,7 @@ export async function createTournament(
     ...(args.onDemand
       ? { ...onDemandStart(args.onDemand, venue.timeZone), seriesId }
       : { startDate: validStartDate(args.startDate!) }),
+    registrationClosesAt: validRegistrationClosing(args),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,

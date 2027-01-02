@@ -12,10 +12,15 @@ import type { registrationChoice } from "../validators";
 // Whether players can enter a tournament by themselves (ADR 0005). It is stored
 // apart from the lifecycle: an upcoming event is open or closed, and every other
 // event is closed. Only an organizer's choice or its scheduled time opens it.
-// Undoing a start never does.
+// Undoing a start never does. A scheduled closing time does just what closing by
+// hand does.
 
 type Tournament = Doc<"tournaments">;
 type Fields = Pick<Tournament, "registration" | "registrationOpensAt">;
+type Times = Pick<
+  Tournament,
+  "startDate" | "registrationOpensAt" | "registrationClosesAt"
+>;
 export type RegistrationChoice = Infer<typeof registrationChoice>;
 
 // Spread into every patch that takes an event out of "upcoming".
@@ -27,7 +32,10 @@ export const closedRegistration = {
 // The stored fields for an organizer's choice. A time that has passed opens
 // registration now.
 export function registrationFieldsFor(
-  tournament: Pick<Tournament, "startDate" | "onDemand">,
+  tournament: Pick<
+    Tournament,
+    "startDate" | "onDemand" | "registrationClosesAt"
+  >,
   choice: RegistrationChoice,
 ): Fields {
   if (typeof choice === "string")
@@ -37,18 +45,73 @@ export function registrationFieldsFor(
       "An on-demand event takes players during its hours. Change those instead.",
     );
   const registrationOpensAt = validStartDate(choice.opensAt);
-  requireOpensBeforeStart({ ...tournament, registrationOpensAt });
+  requireRegistrationTimes({ ...tournament, registrationOpensAt });
   return registrationOpensAt <= Date.now()
     ? { registration: "open", registrationOpensAt: undefined }
     : { registration: "closed", registrationOpensAt };
 }
 
-export function requireOpensBeforeStart({
+// Registration opens before it closes, and both happen by the start.
+export function requireRegistrationTimes({
   startDate,
-  registrationOpensAt,
-}: Pick<Tournament, "startDate" | "registrationOpensAt">) {
-  if (registrationOpensAt !== undefined && registrationOpensAt > startDate)
+  registrationOpensAt: opensAt,
+  registrationClosesAt: closesAt,
+}: Times) {
+  if (opensAt !== undefined && opensAt > startDate)
     throw userError("Registration can't open after the event starts.");
+  if (closesAt !== undefined && closesAt > startDate)
+    throw userError("Registration can't close after the event starts.");
+  if (opensAt !== undefined && closesAt !== undefined && opensAt >= closesAt)
+    throw userError("Registration has to open before it closes.");
+}
+
+// The closing time an event is given at creation. A draft's can be in the past,
+// like its start: publishing is what refuses it.
+export function validRegistrationClosing({
+  startDate,
+  registrationClosesAt: closesAt,
+}: Partial<Times>) {
+  if (closesAt === undefined) return undefined;
+  if (startDate === undefined)
+    throw userError(
+      "An on-demand event takes players during its hours. Change those instead.",
+    );
+  requireRegistrationTimes({
+    startDate,
+    registrationClosesAt: validStartDate(closesAt),
+  });
+  return closesAt;
+}
+
+// The closing time an event has after a settings edit, checked against the start
+// that edit leaves it with. null clears it.
+export function editedClosing(
+  tournament: Tournament,
+  { startDate }: Pick<Tournament, "startDate">,
+  next: number | null,
+) {
+  if (next === null) return undefined;
+  if (tournament.format === "registration only")
+    throw userError(
+      "Closing registration completes this event, so it can't be scheduled.",
+    );
+  const closesAt = validRegistrationClosing({
+    startDate: tournament.onDemand ? undefined : startDate,
+    registrationClosesAt: next,
+  });
+  if (
+    tournament.lifecycle === "upcoming" &&
+    closesAt !== tournament.registrationClosesAt &&
+    closingPassed({ registrationClosesAt: closesAt })
+  )
+    throw userError("Choose a closing time that is still to come.");
+  return closesAt;
+}
+
+export function closingPassed({
+  registrationClosesAt: closesAt,
+}: Pick<Tournament, "registrationClosesAt">) {
+  return closesAt !== undefined && closesAt <= Date.now();
 }
 
 // Each job carries the time it was scheduled for, so changing or clearing the
@@ -66,6 +129,19 @@ export async function scheduleOpening(
     );
 }
 
+export async function scheduleClosing(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  { registrationClosesAt: closesAt }: Pick<Tournament, "registrationClosesAt">,
+) {
+  if (closesAt !== undefined)
+    await ctx.scheduler.runAt(
+      closesAt,
+      internal.tournaments.lifecycle.closeScheduledRegistration,
+      { tournamentId, closesAt },
+    );
+}
+
 export async function setRegistration(
   ctx: MutationCtx,
   { tournament, user }: { tournament: Tournament; user: Doc<"users"> },
@@ -75,7 +151,12 @@ export async function setRegistration(
     throw userError(
       "Registration can only open or close while the event is upcoming.",
     );
-  const fields = registrationFieldsFor(tournament, choice);
+  // Opening again after the closing time sets that time aside.
+  const reopens = choice !== "closed" && closingPassed(tournament);
+  const fields = registrationFieldsFor(
+    reopens ? { ...tournament, registrationClosesAt: undefined } : tournament,
+    choice,
+  );
   if (
     fields.registration === tournament.registration &&
     fields.registrationOpensAt === tournament.registrationOpensAt
@@ -90,10 +171,14 @@ export async function setRegistration(
     throw userError(
       "Closing registration completes this event. Use Close registration in Registrations.",
     );
+  if (reopens)
+    await ctx.db.patch("tournaments", tournament._id, {
+      registrationClosesAt: undefined,
+    });
   await writeRegistration(ctx, tournament, fields, user);
 }
 
-// The scheduled job. A suspension doesn't stop it: `suspended` blocks entry by
+// The scheduled jobs. A suspension doesn't stop it: `suspended` blocks entry by
 // itself, so the event is open once the organization is reinstated.
 export async function openScheduledRegistration(
   ctx: MutationCtx,
@@ -114,6 +199,24 @@ export async function openScheduledRegistration(
   );
 }
 
+export async function closeScheduledRegistration(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  closesAt: number,
+) {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (
+    tournament?.lifecycle !== "upcoming" ||
+    tournament.registrationClosesAt !== closesAt ||
+    // A scheduled opening comes first, so if its job is late it must not open
+    // registration now.
+    (tournament.registration === "closed" &&
+      tournament.registrationOpensAt === undefined)
+  )
+    return;
+  await writeRegistration(ctx, tournament, closedRegistration, null);
+}
+
 async function writeRegistration(
   ctx: MutationCtx,
   tournament: Tournament,
@@ -130,7 +233,7 @@ async function writeRegistration(
   if (fields.registration === "open") await requestPromotion(ctx, tournament);
 }
 
-// `user` is null when a scheduled time opened registration.
+// `user` is null when a scheduled time opened or closed registration.
 export async function logRegistration(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,

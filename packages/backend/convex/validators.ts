@@ -392,6 +392,8 @@ export const tournamentCreationArgs = {
   onDemand: v.optional(onDemandHoursValidator),
   // On demand only: keep opening sessions (CONTEXT.md "Series").
   repeats: v.optional(v.boolean()),
+  // When registration closes by itself. Scheduled events only.
+  registrationClosesAt: v.optional(v.number()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),

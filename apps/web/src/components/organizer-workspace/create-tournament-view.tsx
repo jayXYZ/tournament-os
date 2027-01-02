@@ -30,6 +30,7 @@ import { SectionStack } from '@/components/shared/section-stack'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import {
   KeepRunningDescription,
+  RegistrationClosesField,
   TournamentDetailsFields,
   TournamentScheduleFields,
 } from '@/components/tournaments'
@@ -60,7 +61,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
-import { editedHours, editedTimestamp, venueInput } from '@/lib/venue-time'
+import {
+  editedHours,
+  editedTimestamp,
+  venueInput,
+  venueTimestamp,
+} from '@/lib/venue-time'
 
 const swissOnly = tournamentStructures.find(({ id }) => id === 'swiss')!
 const initialSettings = {
@@ -141,6 +147,7 @@ function CreateTournamentForm({
 
   // Only edited fields are recorded. The rest follow a live convention.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const [closes, setCloses] = useState('')
   const conventionStart = convention
     ? venueInput(convention.startDate, convention.timeZone)
     : ''
@@ -228,7 +235,10 @@ function CreateTournamentForm({
   }
 
   const dirty =
-    !created && (Object.keys(draft).length > 0 || settings !== initialSettings)
+    !created &&
+    (Object.keys(draft).length > 0 ||
+      closes !== '' ||
+      settings !== initialSettings)
   // Stay until a submission settles, so its outcome is never missed.
   const mayLeave = () =>
     !busy &&
@@ -247,6 +257,7 @@ function CreateTournamentForm({
       if (!mayLeave()) return false
       // Signing out ends in a navigation, which must not ask again.
       setDraft({})
+      setCloses('')
       setSettings(initialSettings)
       return true
     })
@@ -285,6 +296,9 @@ function CreateTournamentForm({
                   ? convention?.startDate
                   : undefined,
               ),
+              registrationClosesAt: closes
+                ? venueTimestamp(closes, basics.timeZone)
+                : undefined,
             }),
         timeZone: basics.timeZone,
         venue: basics.venue,
@@ -414,6 +428,15 @@ function CreateTournamentForm({
                   value={basics}
                   onChange={changeBasics}
                 />
+                {!basics.onDemand && (
+                  <RegistrationClosesField
+                    disabled={disabled}
+                    idPrefix="tournament"
+                    max={basics.startDateTime}
+                    value={closes}
+                    onChange={setCloses}
+                  />
+                )}
               </FieldGroup>
               {basics.onDemand && (
                 <Field orientation="horizontal" data-disabled={disabled}>

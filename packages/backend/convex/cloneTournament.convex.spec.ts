@@ -66,6 +66,7 @@ async function setup(start = spring, isTestEvent = false) {
       revision,
       date,
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     };
   }
@@ -541,6 +542,7 @@ test("a staff copy belongs to the actor, and stale membership cannot create anot
     revision,
     date: "2027-03-14",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   };
   await expect(

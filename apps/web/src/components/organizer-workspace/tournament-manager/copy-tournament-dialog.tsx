@@ -46,6 +46,7 @@ type CopyArgs = {
   hours?: { opensAt: string; closesAt: string }
   decklistDeadline: string | null
   refundDeadline: string | null
+  registrationClosesAt: string | null
 }
 type CopyFormProps = {
   preview: Preview
@@ -204,6 +205,7 @@ function OnDemandCopyForm({ preview, busy, onSubmit }: CopyFormProps) {
           },
           decklistDeadline: null,
           refundDeadline: null,
+          registrationClosesAt: null,
         })
       }}
       className="flex flex-col gap-4"
@@ -258,9 +260,12 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
   const [date, setDate] = useState(() => addDays(original, 7))
   const [decklist, setDecklist] = useState<string>()
   const [refund, setRefund] = useState<string>()
+  const [closes, setCloses] = useState<string>()
   const [reviewed, setReviewed] = useState(false)
   const deadlines =
-    source.decklistRequired || source.entryFeeCents !== undefined
+    source.decklistRequired ||
+    source.entryFeeCents !== undefined ||
+    source.registrationClosesAt !== null
   const stale = source.revision !== preview.revision
   const validDate = parseWallTime(date) !== undefined && date !== original
   const inPast =
@@ -274,8 +279,14 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
     refund === undefined
       ? asWallTime(source.refundDeadline, days)
       : asWallTime(refund)
+  const registrationClosesAt =
+    closes === undefined
+      ? asWallTime(source.registrationClosesAt, days)
+      : asWallTime(closes)
   const invalidDeadline =
-    decklistDeadline === undefined || refundDeadline === undefined
+    decklistDeadline === undefined ||
+    refundDeadline === undefined ||
+    registrationClosesAt === undefined
   const disabled =
     busy || stale || !validDate || invalidDeadline || (deadlines && !reviewed)
 
@@ -288,6 +299,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
       date,
       decklistDeadline,
       refundDeadline,
+      registrationClosesAt,
     })
   }
 
@@ -307,6 +319,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
             setDate(event.target.value)
             setDecklist(undefined)
             setRefund(undefined)
+            setCloses(undefined)
             setReviewed(false)
           }}
         />
@@ -330,6 +343,29 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
             Changing the date resets deadlines to the same local times relative
             to the event day. Edit or clear them below.
           </p>
+          {source.registrationClosesAt !== null && (
+            <Field>
+              <FieldLabel htmlFor="copy-registration-closes">
+                Registration closes
+              </FieldLabel>
+              <Input
+                id="copy-registration-closes"
+                aria-invalid={registrationClosesAt === undefined}
+                type="datetime-local"
+                max="9999-12-31T23:59:59.999"
+                step="any"
+                disabled={busy}
+                value={closes ?? registrationClosesAt ?? ''}
+                onChange={(event) => {
+                  setCloses(event.target.value)
+                  setReviewed(false)
+                }}
+              />
+              <FieldDescription>
+                Leave blank to keep it open until play starts or you close it.
+              </FieldDescription>
+            </Field>
+          )}
           {source.decklistRequired && (
             <Field>
               <FieldLabel htmlFor="copy-decklist">Decklist deadline</FieldLabel>
@@ -382,6 +418,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
                 onClick={() => {
                   if (decklistDeadline === undefined) setDecklist('')
                   if (refundDeadline === undefined) setRefund('')
+                  if (registrationClosesAt === undefined) setCloses('')
                   setReviewed(false)
                 }}
               >

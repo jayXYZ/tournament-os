@@ -70,6 +70,21 @@ export function registrationOpening(
     : null;
 }
 
+// When registration will close by itself, or null once it's closed or if nobody
+// set a time. A closed event that is still to open closes after that.
+export function registrationClosing(
+  event: MaybeWaiting & {
+    registration: "open" | "closed";
+    registrationOpensAt?: number;
+    registrationClosesAt?: number;
+  },
+): number | null {
+  return event.lifecycle === "upcoming" &&
+    (event.registration === "open" || event.registrationOpensAt !== undefined)
+    ? (event.registrationClosesAt ?? null)
+    : null;
+}
+
 // What a list or heading says about an upcoming event's registration. "early"
 // means it has a time to open.
 export type RegistrationStatus = "open" | "early" | "closed";
@@ -102,9 +117,9 @@ export function formatOnDemandHours(
     : `${opens} – ${day(closesAt)}, ${last}`;
 }
 
-// When registration opens, in full.
-export function formatOpening(opensAt: number, timeZone: string) {
-  return `${formatDay(opensAt, timeZone, "long")} at ${formatTime(opensAt, timeZone, true)}`;
+// When registration opens or closes, in full.
+export function formatOpening(instant: number, timeZone: string) {
+  return `${formatDay(instant, timeZone, "long")} at ${formatTime(instant, timeZone, true)}`;
 }
 
 function formatDay(

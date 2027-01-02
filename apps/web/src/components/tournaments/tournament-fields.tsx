@@ -108,6 +108,45 @@ export function OnDemandHoursFields({
   )
 }
 
+// When a scheduled event stops taking players. Blank, as by default, leaves
+// registration open until play starts. Like the hours, it is read in the zone
+// shown in `${idPrefix}-zone-note`.
+export function RegistrationClosesField({
+  disabled,
+  idPrefix,
+  max,
+  onChange,
+  value,
+}: {
+  disabled: boolean
+  idPrefix: string
+  // The start, in the same wall time.
+  max?: string
+  onChange: (value: string) => void
+  value: string
+}) {
+  const id = `${idPrefix}-registration-closes`
+  return (
+    <Field data-disabled={disabled || undefined}>
+      <FieldLabel htmlFor={id}>Registration closes (optional)</FieldLabel>
+      <Input
+        id={id}
+        type="datetime-local"
+        value={value}
+        max={max || undefined}
+        onChange={(event) => onChange(event.target.value)}
+        aria-describedby={`${id}-note ${idPrefix}-zone-note`}
+        disabled={disabled}
+      />
+      <FieldDescription id={`${id}-note`}>
+        Closes registration for you at this time. You can still add players, and
+        reopen it until play starts. Leave blank to keep it open until play
+        starts or you close it.
+      </FieldDescription>
+    </Field>
+  )
+}
+
 function formatWallDay(day: string) {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'UTC',

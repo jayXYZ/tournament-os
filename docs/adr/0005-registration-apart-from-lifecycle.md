@@ -25,6 +25,13 @@ not a third state. Readers that only need to know whether players can enter
 never look at the time. The job carries the time it was scheduled for and does
 nothing if the stored one has changed, so no job is ever cancelled.
 
+A scheduled closing is `registrationClosesAt`, with a job of the same kind. It is
+a setting an organizer makes at creation rather than a state, so closing early
+leaves it in place and copies carry it. Only opening registration again after it
+has passed clears it. The job does what closing by hand does and no more: one
+meaning of "closed" was worth more than a stricter cut-off for payments already
+underway.
+
 Two checks follow from the split. `admissionOpen` asks whether anyone can still
 be given a seat, which staff and payments already underway need.
 `registrationOpen` also asks whether players can enter by themselves. Closing

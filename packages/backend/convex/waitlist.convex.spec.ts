@@ -819,6 +819,7 @@ test("a copy preserves admission and qualifier policies without invitations, fil
     revision,
     date: "2027-03-08",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
   const draft = await t.run((ctx) =>
