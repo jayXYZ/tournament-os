@@ -176,9 +176,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm --filter @paper-pairings/web exec playwright install --with-deps chromium
-      # pdftotext reads the printed sheets back.
-      - run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+      # Not Playwright's image: it has no pdftotext, which reads the printed
+      # sheets back, and no root to install it. The runner already has every
+      # library Chromium needs, so --with-deps would only download fonts.
+      - run: pnpm --filter @paper-pairings/web exec playwright install --only-shell chromium
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends poppler-utils
       - name: Install the local Convex backend
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/backend.zip" \
@@ -194,6 +198,8 @@ jobs:
         run: node scripts/pilot/run.mjs
       - name: Repeat a weekly event across both clock changes
         run: node scripts/pilot/weekly.mjs
+      - name: Copy, correct and share player decklists
+        run: node scripts/pilot/player-decks.mjs
 
   # The one check the main ruleset requires, so adding or renaming a job above
   # never needs a settings change. List every job here.
