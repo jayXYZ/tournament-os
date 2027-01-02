@@ -248,7 +248,11 @@ test('the organizer workspace reads and shows no player alerts', () => {
   show(match)
   expect(toasts()).toHaveLength(1)
   mocks.events.mockClear()
-  for (const pathname of ['/admin', '/admin/tournaments/FRIDAY/pairings']) {
+  for (const pathname of [
+    '/admin',
+    '/admin/tournaments/FRIDAY/pairings',
+    '/Admin/tournaments/FRIDAY',
+  ]) {
     mocks.pathname = pathname
     show(clock)
     expect(toasts()).toEqual([])

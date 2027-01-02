@@ -176,6 +176,31 @@ test('two sessions with different tokens do not keep undoing each other', async 
   expect(upsertMe).toHaveBeenCalledTimes(3)
 })
 
+test('an account changed back to what it was is stored again', async () => {
+  vi.useFakeTimers()
+  await renderWith('ready', false, 'email B')
+  await renderWith('ready', false)
+  await renderWith('ready', false, 'email A')
+  await renderWith('ready', false)
+  expect(upsertMe).toHaveBeenCalledTimes(2)
+  // Still due with nothing else happening, as when a session with an old token
+  // wrote last and closed: this one puts it right without a reload.
+  await renderWith('ready', false, 'email B')
+  await settle(() => vi.advanceTimersByTime(119_000))
+  expect(upsertMe).toHaveBeenCalledTimes(2)
+  await settle(() => vi.advanceTimersByTime(1_000))
+  expect(upsertMe).toHaveBeenCalledTimes(3)
+  await renderWith('ready', false)
+  await settle(() => vi.advanceTimersByTime(600_000))
+  expect(upsertMe).toHaveBeenCalledTimes(3)
+  // A refusal is not repeated.
+  upsertMe.mockRejectedValue(new ConvexError('Your account has no name.'))
+  await renderWith('ready', false, 'no name')
+  await settle(() => vi.advanceTimersByTime(600_000))
+  expect(upsertMe).toHaveBeenCalledTimes(4)
+  vi.useRealTimers()
+})
+
 test('an enrollment landing while the app is open runs the sign-in again; a Guest the Claim leaves whole does not', async () => {
   await renderWith('ready', false)
   expect(upsertMe).not.toHaveBeenCalled()

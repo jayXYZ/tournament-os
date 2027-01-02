@@ -100,12 +100,15 @@ export function useLatestStandings({
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
     ended,
-    ({ standings }) => standingsAreFinal(tournament.lifecycle, standings),
+    (answer) =>
+      answer !== null &&
+      standingsAreFinal(tournament.lifecycle, answer.standings),
   );
   const restricted = useSettledQuery(
     api.tournaments.player.getLatestStandings,
     open ? "skip" : args,
     ended,
+    // Null is an empty table here. A refusal throws.
     (standings) => standingsAreFinal(tournament.lifecycle, standings),
   );
   const own = useQuery(api.tournaments.player.getMyStanding, args);

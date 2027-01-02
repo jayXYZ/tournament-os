@@ -176,4 +176,10 @@ test("a cancelled event releases nothing more, so a provisional table settles", 
   render(true);
   expect(asked[OPEN]).toBe("skip");
   expect(latest?.rows).toHaveLength(2);
+  // Nor will an empty one fill.
+  results.set(RESTRICTED, null);
+  render(false);
+  render(false);
+  expect(asked[RESTRICTED]).toBe("skip");
+  expect(latest).toBeNull();
 });

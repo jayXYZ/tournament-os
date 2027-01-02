@@ -17,7 +17,7 @@ import { useAppAuth } from '@/lib/use-app-auth'
 export function PlayerAlerts() {
   const { userId } = useAppAuth()
   const organizing = useLocation({
-    select: ({ pathname }) => /^\/admin(\/|$)/.test(pathname),
+    select: ({ pathname }) => /^\/admin(\/|$)/i.test(pathname),
   })
   if (!userId || organizing) return null
   return (

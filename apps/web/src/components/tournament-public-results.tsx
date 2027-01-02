@@ -44,10 +44,11 @@ type PublicRound = PublicMatches['phases'][number]['rounds'][number] & {
 // Both read reactive queries, so a result the organizer enters or a round
 // they complete shows here without a reload. Once the event has ended the
 // results are final, so each is read once and its subscription ends
-// (useSettledQuery). A player renamed later shows the next time it opens. The page's own event query stays live and takes this
-// section away if the viewer loses access. The queries take the page's
-// public code and invite code and apply the page's own access rule
-// server-side; nothing here decides who may see what.
+// (useSettledQuery). A player renamed later shows the next time it opens. The
+// page's own event query stays live and takes this section away if the viewer
+// loses access. The queries take the page's public code and invite code and
+// apply the page's own access rule server-side; nothing here decides who may
+// see what.
 export function TournamentPublicResults({
   publicCode,
   inviteCode,
@@ -151,8 +152,12 @@ function PublicStandingsView({
     api.tournaments.publicResults.getPublicStandings,
     { publicCode, inviteCode },
     final || cancelled,
-    ({ standings: table }) =>
-      standingsAreFinal(cancelled ? 'cancelled' : 'completed', table),
+    (answer) =>
+      answer !== null &&
+      standingsAreFinal(
+        cancelled ? 'cancelled' : 'completed',
+        answer.standings,
+      ),
   )
 
   if (result === undefined) {

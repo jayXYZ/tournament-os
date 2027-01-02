@@ -13,6 +13,10 @@ import { mutationErrorMessage } from "./mutation-error";
 export const ACCOUNT_SETUP_FAILED_MESSAGE =
   "Something went wrong while setting up your player account. Check your connection and try again.";
 
+// How long before one session may sign in again for the same thing. A session's
+// token lasts about a minute, so by then one that was out of date has caught up.
+const SIGN_IN_AGAIN_MS = 2 * 60_000;
+
 // The app's sign-in: runs the backend's upsertMe when Convex has verified the
 // viewer and their account has something to settle, and again whenever that
 // becomes true while the app stays open. An account already in order is only
@@ -26,7 +30,7 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 //   and Convex reactivity re-renders any subscribed query once it lands;
 // - name, avatar and email follow the identity, and invitations to an
 //   organization are accepted (users.ts signInDue names what there is of
-//   this to do, and each is signed in for once);
+//   this to do);
 // - the Claim (CONTEXT.md "Claim") hands the account every Guest entry an
 //   organizer enrolled under its email. Player pages only query, so without
 //   this the enrolled player opening their event page would read as not
@@ -82,10 +86,14 @@ export function useEnsureUserRow(
     failedConnection?: number;
   } | null>(null);
   // What this session has signed in for. A Guest signal that stays true is one
-  // the Claim leaves alone. An account key is signed in for only once: another
-  // session with a different token can bring it back, and answering each time
-  // would have the two undo each other until a token refreshed.
-  const signedInWith = useRef({ guest: false, accounts: new Set<string>() });
+  // the Claim leaves alone. An account key can come back when another session
+  // with a different token writes its own version. Answering at once would have
+  // the two undo each other, so the same key waits, by when it last ran.
+  const signedInWith = useRef({
+    guest: false,
+    accounts: new Map<string, number>(),
+  });
+  const [rechecks, recheck] = useState(0);
 
   const [settingUp, setSettingUp] = useState(false);
   const retry = useCallback(() => {
@@ -113,7 +121,7 @@ export function useEnsureUserRow(
       // Signed out, or not yet verified: nothing to run, and a failure from
       // an earlier session does not carry into the next.
       setFailure(null);
-      signedInWith.current = { guest: false, accounts: new Set() };
+      signedInWith.current = { guest: false, accounts: new Map() };
       return;
     }
     if (
@@ -135,17 +143,31 @@ export function useEnsureUserRow(
     // different socket verifies this session and the Guest signal resolves.
     // Keep native server refusals for manual retry, even when a new
     // Guest arrived while the failed request was in flight.
+    const now = Date.now();
+    const ranAt =
+      accountDue === null ? undefined : last.accounts.get(accountDue);
+    const wait = ranAt === undefined ? 0 : ranAt + SIGN_IN_AGAIN_MS - now;
     const due =
       write && failure
         ? failure.failedConnection !== undefined &&
           failure.failedConnection !== connectionCount
         : (unclaimedGuest && !last.guest) ||
-          (accountDue !== null && !last.accounts.has(accountDue));
+          (accountDue !== null &&
+            (ranAt === undefined || (wait <= 0 && !failure)));
     last.guest = unclaimedGuest;
-    if (accountDue !== null) last.accounts.add(accountDue);
+    if (accountDue !== null && (due || ranAt === undefined))
+      last.accounts.set(accountDue, now);
     if (due) {
       retry();
     }
+    // Look again then, in case it is still due. A refusal waits for a manual
+    // retry instead.
+    if (accountDue === null || failure) return;
+    const timer = setTimeout(
+      () => recheck((count) => count + 1),
+      due || wait <= 0 ? SIGN_IN_AGAIN_MS : wait,
+    );
+    return () => clearTimeout(timer);
   }, [
     readiness,
     unclaimedGuest,
@@ -157,6 +179,7 @@ export function useEnsureUserRow(
     connectionCount,
     settingUp,
     write,
+    rechecks,
   ]);
 
   return { failure: failure?.message ?? null, retry };

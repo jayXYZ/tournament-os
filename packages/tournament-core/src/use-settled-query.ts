@@ -11,13 +11,15 @@ import { useState } from "react";
 // to the live query.
 //
 // The caller must watch who may read the result through another live query and
-// unmount this when access ends: a kept answer cannot notice. An empty (null)
-// answer is never kept, because it can be a refusal.
+// unmount this when access ends: a kept answer cannot notice. `isFinal` also
+// decides on an empty (null) answer. It must turn that down where null can be a
+// refusal, as the default does.
 export function useSettledQuery<TQuery extends FunctionReference<"query">>(
   query: TQuery,
   args: TQuery["_args"] | "skip",
   settled: boolean,
-  isFinal: (result: NonNullable<TQuery["_returnType"]>) => boolean = () => true,
+  isFinal: (result: TQuery["_returnType"]) => boolean = (result) =>
+    result !== null,
 ): TQuery["_returnType"] | undefined {
   const key =
     settled && args !== "skip"
@@ -35,7 +37,7 @@ export function useSettledQuery<TQuery extends FunctionReference<"query">>(
   if (hit) return hit.result;
   if (key === null) {
     if (kept) setKept(null);
-  } else if (live !== undefined && live !== null && isFinal(live)) {
+  } else if (live !== undefined && isFinal(live)) {
     setKept({ key, result: live });
   }
   return live;
