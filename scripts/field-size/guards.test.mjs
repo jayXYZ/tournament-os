@@ -111,6 +111,18 @@ test("never retries other failures or a run that started", async () => {
   assert.equal(attempts, 2);
 });
 
+test("never retries after a backend crash", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    retrySetup(async () => {
+      attempts++;
+      throw Object.assign(new CommandTimeout(), { crashed: true });
+    }),
+    CommandTimeout,
+  );
+  assert.equal(attempts, 1);
+});
+
 test("never retries after a stop, but does after an earlier soft failure", async (t) => {
   t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {});

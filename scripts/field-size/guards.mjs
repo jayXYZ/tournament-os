@@ -22,8 +22,11 @@ export function diskUsage(...roots) {
   return roots.reduce((sum, root) => sum + blocks(root), 0) / 2;
 }
 
-// A command that hit its time limit. The only failure worth a second setup.
-export class CommandTimeout extends Error {}
+// A command that hit its time limit. The only failure worth a second setup,
+// unless the backend had crashed.
+export class CommandTimeout extends Error {
+  crashed = false;
+}
 
 // Runs `attempt(run)`, and once more from scratch if a command timed out
 // before `run` started. Once it has started, a second attempt could hide a
@@ -41,6 +44,7 @@ export async function retrySetup(attempt, run) {
     if (
       started ||
       !(error instanceof CommandTimeout) ||
+      error.crashed ||
       process.exitCode === 130
     )
       throw error;

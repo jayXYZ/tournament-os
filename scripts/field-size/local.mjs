@@ -121,7 +121,9 @@ async function attempt(
     try {
       process.kill(-backend.pid, "SIGKILL");
     } catch (error) {
-      if (error.code !== "ESRCH") throw error;
+      // Nothing left to stop. macOS reports EPERM for a group of exited
+      // processes.
+      if (error.code !== "ESRCH" && error.code !== "EPERM") throw error;
     }
   }
   function stop() {
@@ -144,7 +146,7 @@ async function attempt(
     }
   }
   const guard = setInterval(checkDisk, 1000);
-  let timedOut = false;
+  let timeout;
   try {
     for (let i = 0; i < 100; i++) {
       if (backend.exitCode !== null || backend.signalCode) throw Error(tail);
@@ -230,11 +232,11 @@ async function attempt(
         stdio: "pipe",
       });
       if (result.error?.code === "ETIMEDOUT") {
-        timedOut = true;
         // The output is the only clue to where the command hung.
-        throw new CommandTimeout(
+        timeout = new CommandTimeout(
           [result.error.message, result.stdout, result.stderr].join("\n"),
         );
+        throw timeout;
       }
       if (result.error) throw result.error;
       if (result.status !== 0) throw Error(result.stderr);
@@ -343,19 +345,17 @@ async function attempt(
     }
   } finally {
     clearInterval(guard);
+    // A blocking command holds up the disk guard, signals and news of the
+    // backend. Catch up on all three before stopping it.
+    if (!killed) checkDisk();
+    await sleep(50);
+    if (timeout) {
+      const exit = backend.signalCode ?? backend.exitCode;
+      timeout.crashed = !killed && exit !== null;
+      console.error("Backend at timeout:", exit ?? "running", tail);
+    }
     killGroup();
     await stopped;
-    // Blocking commands hold up signals, backend output and the disk guard.
-    // Let the first two arrive, then measure what the guard missed.
-    await sleep(50);
-    checkDisk();
-    if (timedOut)
-      // SIGKILL means it was still running when this stopped it.
-      console.error(
-        "Backend exit:",
-        backend.signalCode ?? backend.exitCode,
-        tail,
-      );
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     backend.stderr.destroy();
