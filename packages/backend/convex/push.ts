@@ -28,6 +28,7 @@ export const settings = query({
     v.null(),
     v.object({
       settings: preferences,
+      configured: v.boolean(),
       limits: v.optional(channels),
       effective: channels,
     }),

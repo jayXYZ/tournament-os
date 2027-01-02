@@ -45,7 +45,8 @@ zone. Choose **Change** below the start to override it. API calls without a
 venue or zone default to UTC on standalone creation. For a new child, omit
 `venue` to inherit or send `null` to opt out. A child always uses its
 convention's zone, so a saved venue must be in that zone. Always pair wall
-times with their zone before submitting epoch milliseconds.
+times with their zone before submitting epoch milliseconds. Keep the
+backend's time zone database, `moment-timezone`, up to date.
 
 To repeat a tournament, open its **Settings** and choose **Copy
 event**. The date defaults to one week later. A warning flags past starts

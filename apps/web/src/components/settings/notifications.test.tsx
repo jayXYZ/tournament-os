@@ -57,7 +57,7 @@ const click = (index: number) =>
   })
 
 test('each account alert saves alone on click and keeps its focus', async () => {
-  mocks.data.mockReturnValue({ settings })
+  mocks.data.mockReturnValue({ configured: true, settings })
   const saves: Array<() => void> = []
   mocks.write.mockImplementation(
     () => new Promise<void>((resolve) => saves.push(resolve)),
@@ -85,7 +85,7 @@ test('each account alert saves alone on click and keeps its focus', async () => 
 })
 
 test('a failed save puts the switch back and says why', async () => {
-  mocks.data.mockReturnValue({ settings })
+  mocks.data.mockReturnValue({ configured: false, settings })
   act(() => root.render(<AccountNotifications />))
   mocks.write.mockRejectedValueOnce(new Error('Event disconnected.'))
   await click(1)
@@ -99,7 +99,7 @@ test('a failed save puts the switch back and says why', async () => {
 })
 
 test('an event can only mute what the account allows', async () => {
-  mocks.data.mockReturnValue({ settings })
+  mocks.data.mockReturnValue({ configured: true, settings })
   act(() => root.render(<EventNotifications ownerId={ownerId} />))
   expect(states()).toEqual([true, true, false, false])
   expect(switches().map((el) => el.disabled)).toEqual([
@@ -115,7 +115,7 @@ test('an event can only mute what the account allows', async () => {
     on: false,
   })
   const limits = { inApp: { ...inApp, tournament: false }, push }
-  mocks.data.mockReturnValue({ settings, limits })
+  mocks.data.mockReturnValue({ configured: true, settings, limits })
   act(() => root.render(<EventNotifications ownerId={ownerId} />))
   expect(states()).toEqual([false, true, false, false])
 })

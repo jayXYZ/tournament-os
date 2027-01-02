@@ -90,8 +90,7 @@ export async function read(ctx: QueryCtx, ownerId?: Owner) {
   const user = await currentUserOrNull(ctx);
   if (!user || (ownerId && !(await canCustomize(ctx, user._id, ownerId))))
     return null;
-  const { settings, limits, effective } = await choices(ctx, user._id, ownerId);
-  return { settings, limits, effective };
+  return choices(ctx, user._id, ownerId);
 }
 
 export async function save(ctx: MutationCtx, settings: Settings) {
