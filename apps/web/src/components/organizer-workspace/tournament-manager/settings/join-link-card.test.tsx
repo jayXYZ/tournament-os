@@ -42,6 +42,7 @@ const series = (newest: Partial<Doc<'tournaments'>> = {}) => ({
   repeats: true,
   newest: { ...openSession(), ...newest },
   registering: openSession(),
+  line: null,
   upcoming: [openSession(), ...others],
 })
 let newest: Partial<Doc<'tournaments'>> = {}

@@ -12,6 +12,7 @@ import { setBadgeEntryStatus } from "./conventions";
 import { parseMoneyRowEntry, parseMoneyRowOwner } from "./paidEventOwner";
 import { setRegistrationState } from "./participation";
 import { requestPromotion } from "./waitlist";
+import { returnToLine } from "./lineEntries";
 import type { PaidEventRef } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
@@ -202,6 +203,7 @@ export async function releaseLapsedSeat(
       player: auditPlayerRef(registration),
     },
   });
+  await returnToLine(ctx, tournament, registration._id);
 }
 
 // Withdraws a pending entry whose payment could not seat it (or whose

@@ -8,6 +8,7 @@ import {
   tournamentParticipationStatusValidator,
 } from "../validators";
 import { currentUserOrNull } from "./access";
+import { checkInDeadline } from "./lineEntries";
 import { participantForUser } from "./participants";
 import { currentPhaseOrNull } from "./phases";
 import { alertSettings } from "./playerView";
@@ -23,8 +24,8 @@ const event = v.object({
   }),
   myRegistrationId: v.id("tournamentRegistrations"),
   myRegistrationStatus: tournamentParticipationStatusValidator,
-  // Absent before play. Nothing but the start can alert then, and the
-  // settings are read again once it does.
+  // Absent before play. Nothing but the start and a seat to check in to can
+  // alert then. The settings are read again once it starts.
   alerts: v.optional(alertSettings),
 });
 
@@ -33,6 +34,13 @@ export const playerAlertsValidator = v.array(
     event.extend({
       // "waiting" is every state with no pairing to announce.
       kind: v.union(v.literal("waiting"), v.literal("pairings_pending")),
+      // A session their line seated them in, until they check in.
+      checkIn: v.optional(
+        v.object({
+          tournamentId: v.id("tournaments"),
+          by: v.number(),
+        }),
+      ),
     }),
     event.extend({
       kind: v.literal("match"),
@@ -102,7 +110,16 @@ async function alertEvent(
     myRegistrationId: registration._id,
     myRegistrationStatus: registration.participationStatus,
   };
-  if (tournament.lifecycle === "upcoming") return { ...base, kind: "waiting" };
+  if (tournament.lifecycle === "upcoming") {
+    const by = checkInDeadline(tournament, registration);
+    return {
+      ...base,
+      kind: "waiting",
+      ...(by !== undefined && {
+        checkIn: { tournamentId: tournament._id, by },
+      }),
+    };
+  }
 
   const { settings, effective } = await choices(ctx, user._id, tournament._id);
   const alerts = {

@@ -1,5 +1,5 @@
 import {
-  onDemandHours,
+  MAX_SESSION_PLAYERS,
   onDemandRegistration,
   type OnDemandHours,
 } from "@paper-pairings/shared/event-start";
@@ -8,19 +8,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "./errors";
-import { requestNextSession } from "./series";
 import { validStartDate } from "./tournaments";
-
-type OnDemandState = Pick<
-  Doc<"tournaments">,
-  | "_id"
-  | "onDemand"
-  | "lifecycle"
-  | "pendingCleanup"
-  | "confirmedRegistrationCount"
-  | "playerCapacity"
-  | "seriesId"
->;
 
 // The start fields of an event waiting on these hours. Its opening time can be
 // past, which opens it at once. Its last start can't.
@@ -58,8 +46,8 @@ export function requireHoursAhead({ closesAt }: OnDemandHours) {
     );
 }
 
-// Every seat in a waiting event is taken within its hours, whoever takes it, so
-// the event can never fill and start before it opens.
+// Everyone joins a line within its hours, whoever adds them, so no session is
+// created before it opens.
 export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
   const state = onDemandRegistration(tournament, Date.now());
   if (state === "early")
@@ -74,68 +62,65 @@ export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
     );
 }
 
-// Scheduled once an event with these hours can take players. As it opens (now,
-// if it already has), a field filled by test players starts and a waitlist
-// moves. An unfilled event ends after its last start. Each job checks the
-// event's current hours, so changing them only adds jobs.
+// Scheduled once an event with these hours can take players: its line starts
+// moving as it opens (now, if it already has) and closes after its last start.
+// The job checks the event's current hours, so changing them only adds jobs.
 export async function scheduleOnDemandHours(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
   hours: OnDemandHours,
 ) {
-  const { lifecycle, registrations } = internal.tournaments;
-  for (const job of [lifecycle.startOnDemand, registrations.advanceWaitlist])
-    await ctx.scheduler.runAt(Math.max(hours.opensAt, Date.now()), job, {
-      tournamentId,
+  for (const at of [Math.max(hours.opensAt, Date.now()), hours.closesAt + 1])
+    await ctx.scheduler.runAt(at, internal.series.seat, {
+      lineId: tournamentId,
     });
-  await ctx.scheduler.runAt(
-    hours.closesAt + 1,
-    internal.tournaments.lifecycle.closeOnDemand,
-    { tournamentId },
-  );
 }
 
-// Whether an on-demand event (CONTEXT.md "On-demand Event") has the field it
-// was waiting for. Only confirmed seats count: an application or an unpaid
-// order never starts play.
-export function onDemandFieldComplete(tournament: OnDemandState) {
+// Called wherever a write can give a line's players seats or let a session
+// start (an entry, a departure, a name, a check-in, a settings change). The
+// seating runs in its own transaction and re-checks everything, so the
+// triggering write never fails over it, and duplicate requests are harmless.
+export async function requestSeating(
+  ctx: MutationCtx,
+  {
+    _id,
+    onDemand,
+    formingFrom,
+    lifecycle,
+  }: Pick<Doc<"tournaments">, "_id" | "onDemand" | "formingFrom" | "lifecycle">,
+) {
+  const lineId = onDemand ? _id : formingFrom;
+  if (lineId && lifecycle === "upcoming")
+    await ctx.scheduler.runAfter(0, internal.series.seat, { lineId });
+}
+
+// Whether the event's players have only had their cards held. A session charges
+// them once it starts, and an event that ends first never does.
+export function holdsCards(
+  event: Pick<Doc<"tournaments">, "onDemand" | "formingFrom" | "lifecycle">,
+) {
   return (
-    tournament.lifecycle === "upcoming" &&
-    onDemandHours(tournament) !== null &&
-    tournament.pendingCleanup === undefined &&
-    tournament.confirmedRegistrationCount >= tournament.playerCapacity
+    event.lifecycle === "upcoming" &&
+    (event.onDemand !== undefined || event.formingFrom !== undefined)
   );
 }
 
-// Called wherever a write can complete the field or clear what held its start
-// (a seat, a name, a check-in, a settings change). The start runs in its own
-// transaction and re-checks everything, so the triggering write never fails
-// over a start that cannot happen yet, and duplicate requests are harmless.
-export async function requestOnDemandStart(
-  ctx: MutationCtx,
-  tournament: OnDemandState,
-) {
-  if (!onDemandFieldComplete(tournament)) return;
-  // Asked for separately, so whatever holds or fails this start never turns
-  // the next player away.
-  await requestNextSession(ctx, tournament);
-  await ctx.scheduler.runAfter(
-    0,
-    internal.tournaments.lifecycle.startOnDemand,
-    { tournamentId: tournament._id },
-  );
+// Players join a line, and it plays through its sessions.
+export function requirePlayable(tournament: Doc<"tournaments">) {
+  if (tournament.onDemand) throw userError(LINE_NEVER_PLAYS);
 }
+export const LINE_NEVER_PLAYS =
+  "Players wait in line here and play in the sessions created from it.";
 
-// A full event outlives its last start for the organizer to start. Once it
-// loses a seat it can no longer fill, so it ends like any other that didn't.
-export async function requestOnDemandClose(
-  ctx: MutationCtx,
-  tournament: OnDemandState,
-) {
-  if (onDemandRegistration(tournament, Date.now()) === "over")
-    await ctx.scheduler.runAfter(
-      0,
-      internal.tournaments.lifecycle.closeOnDemand,
-      { tournamentId: tournament._id },
+export function requireSessionSize(playerCapacity: number) {
+  if (playerCapacity > MAX_SESSION_PLAYERS)
+    throw userError(
+      `An on-demand event can have at most ${MAX_SESSION_PLAYERS} players per session.`,
     );
+}
+
+export function validCheckInMinutes(minutes: number) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60)
+    throw userError("Give players 1 to 60 minutes to check in.");
+  return minutes;
 }

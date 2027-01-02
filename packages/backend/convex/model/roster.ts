@@ -83,6 +83,12 @@ import {
   registrationOpen,
 } from "./registrations";
 import { requireOnDemandOpen } from "./onDemand";
+import {
+  enteredThroughLine,
+  requireOnePlace,
+  requireOwnEntries,
+  returnToLine,
+} from "./lineEntries";
 import { tiebreakRandom } from "./random";
 import {
   claimEmail,
@@ -447,6 +453,7 @@ export async function cancelEntry(
     actor,
     actorRole,
   });
+  await returnToLine(ctx, tournament, registration._id);
 }
 
 // Whether re-admitting an entry skips the entry-fee order: an organizer
@@ -488,6 +495,8 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireOnDemandOpen(tournament);
+  await requireOwnEntries(ctx, tournament);
+  await requireOnePlace(ctx, tournament, registration.participantId, "staff");
   requireCapacityAvailable(tournament);
   if (
     tournament.registrationFields &&
@@ -596,6 +605,8 @@ export async function approveEntry(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireOnDemandOpen(tournament);
+  await requireOwnEntries(ctx, tournament);
+  await requireOnePlace(ctx, tournament, registration.participantId, "staff");
   requireCapacityAvailable(tournament);
   if (approveEffect === "rejected") {
     // A pending approval never sends an intake object. Reversing rejection
@@ -749,6 +760,7 @@ export async function rejectEntry(
     actor,
     actorRole,
   });
+  await returnToLine(ctx, tournament, registration._id);
 }
 
 // The organizer holds a pending application on the waitlist instead of
@@ -1043,7 +1055,8 @@ export async function registerEntry(
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&
-      !(await inviteCodeGrantsAccess(ctx, tournament, inviteCode)))
+      !(await inviteCodeGrantsAccess(ctx, tournament, inviteCode)) &&
+      !(await enteredThroughLine(ctx, tournament, user._id)))
   ) {
     throw userError("Tournament is not open for registration");
   }
@@ -1083,6 +1096,11 @@ export async function registerEntry(
       throw userError(blockedBecause);
     }
   }
+  await requireOnePlace(
+    ctx,
+    tournament,
+    (await participantForUser(ctx, user._id))?._id,
+  );
 
   // Approval never disappears at capacity. Only an organizer can place
   // an application on the automatic queue, authorizing later admission.
@@ -1101,6 +1119,7 @@ export async function registerEntry(
           entryStatus: "confirmed" as const,
           participationStatus: "active" as const,
         };
+  const confirmedAt = admission.entryStatus === "confirmed" ? now : undefined;
   const nameStamp = registrationNameStamp(user);
   const participant = await ensureParticipantForUser(ctx, user._id);
   const registrationId =
@@ -1110,6 +1129,7 @@ export async function registerEntry(
       participantId: participant._id,
       tournamentStartDate: tournament.startDate,
       ...admission,
+      confirmedAt,
       ...nameStamp,
       awaitingReview: requiresApproval ? true : undefined,
       admissionRevision: initialAdmissionRevision(tournament, !!invitation),
@@ -1262,6 +1282,7 @@ async function requireEnrollmentOpen(
     throw userError("Tournament is not open for registration");
   }
   requireOnDemandOpen(tournament);
+  await requireOwnEntries(ctx, tournament);
   requireCapacityAvailable(tournament);
   if (await queueMoving(ctx, tournament))
     throw userError("Players are waiting. Allow the queue to advance first.");
@@ -1296,6 +1317,7 @@ export async function seatEnrolledEntry(
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const { tournament, actor, participant, nameStamp } = args;
+  await requireOnePlace(ctx, tournament, participant._id, "staff");
   const now = Date.now();
   const existing =
     args.existing && !args.late
@@ -1321,6 +1343,7 @@ export async function seatEnrolledEntry(
       participantId: participant._id,
       tournamentStartDate: tournament.startDate,
       ...admission,
+      confirmedAt: now,
       ...nameStamp,
       admissionRevision: initialAdmissionRevision(tournament),
       createdAt: now,

@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 
-import { awaitsOnDemandStart } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -14,16 +13,19 @@ import {
   registrationForOrder,
   releaseLapsedSeat,
 } from "../model/paidEvents";
+import { holdsCards } from "../model/onDemand";
 import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { patchOrder } from "../model/payments";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
 import { queueRefund } from "./refunds";
 
-// Card holds for on-demand events. Nobody knows at signup whether the event
-// will fill, so Checkout only authorizes the card: the order is "authorized"
-// and its seat confirmed. The event starting captures the money; anything that
-// ends the entry first cancels the PaymentIntent, which costs nobody a fee.
+// Card holds for on-demand events. Nobody knows at signup whether a player in
+// line will get a session, so Checkout only authorizes the card: the order is
+// "authorized" and its entry confirmed. The order follows the entry into a
+// session (model/lineEntries.ts), and that session starting captures the money.
+// Anything that ends the entry first cancels the PaymentIntent, which costs
+// nobody a fee.
 //
 // order.hold tracks what Stripe holds, apart from what the order means here:
 // "requested" from creation, "held" once the card is authorized, "settled"
@@ -35,16 +37,16 @@ const SWEEP_BATCH = 32;
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 6 * 60 * 60 * 1000;
 
-// What should become of a held card now, or null while its event still waits.
-// An authorized order whose event no longer waits is owed: the event started,
-// even if the start was since undone.
+// What should become of a held card now, or null while its line or its session
+// still waits. A line never plays, so one that closed owes nothing. A session
+// that no longer waits is owed: it started, even if that was since undone.
 async function holdGoal(ctx: MutationCtx, order: Doc<"paymentOrders">) {
   if (order.status !== "authorized") return "release" as const;
   const ref = await paidEventForOrder(ctx, order);
   if (!ref || ref.event.lifecycle === "cancelled") return "release" as const;
-  return ref.kind === "tournament" && awaitsOnDemandStart(ref.event)
-    ? null
-    : ("capture" as const);
+  if (ref.kind !== "tournament") return "capture" as const;
+  if (holdsCards(ref.event)) return null;
+  return ref.event.onDemand ? ("release" as const) : ("capture" as const);
 }
 
 export async function scheduleSettlement(
@@ -188,10 +190,10 @@ async function recordCapture(
 }
 
 // Stripe no longer holds the card. That is expected for an order this app
-// released. An authorized one lapsed or was cancelled in Stripe: while the
-// event waits the player loses the seat it paid for. Once it has started, even
-// if that was since undone, they keep the seat and the order reads failed for
-// the organizer to follow up.
+// released. An authorized one lapsed or was cancelled in Stripe: until play
+// starts the player loses the place it paid for. Once it has started, even if
+// that was since undone, they keep the seat and the order reads failed for the
+// organizer to follow up.
 export async function recordRelease(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
@@ -203,7 +205,7 @@ export async function recordRelease(
   }
   const entry = await registrationForOrder(ctx, order);
   const ref = await paidEventForOrder(ctx, order);
-  const waiting = ref?.kind === "tournament" && awaitsOnDemandStart(ref.event);
+  const waiting = ref?.kind === "tournament" && holdsCards(ref.event);
   const cancelled = ref?.event.lifecycle === "cancelled";
   await patchOrder(ctx, order, {
     status: waiting ? "expired" : cancelled ? "canceled" : "failed",
@@ -241,7 +243,7 @@ export async function releaseHold(
   await scheduleSettlement(ctx, order._id);
 }
 
-// Charges every card an event holds, once it starts.
+// Charges every card a session holds, once it starts.
 export const captureSweep = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),

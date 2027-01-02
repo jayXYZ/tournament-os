@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
 import {
+  cancelOutcomeNote,
   paymentReturnState,
   unpaidEntry,
   useViewerAuthGate,
@@ -58,6 +59,8 @@ export function paymentReturnSearch(search: Record<string, unknown>): {
 
 // The strings that differ between the two paid-entry kinds.
 export type PaymentReturnCopy = {
+  // "You're registered!" unless the entry leads somewhere else.
+  confirmedTitle?: string
   noOrderDescription: string
   paidConfirmedDescription: string
   paidUnconfirmedTitle: string
@@ -78,26 +81,6 @@ export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
   )
 }
 
-// The server-computed consequence of cancelling right now (see
-// useMyEntryOrder), so page copy can never promise something the cancel
-// mutation won't do. Only the partial-refund line differs per entry kind
-// (repeat drop vs repeat cancellation), so callers supply it.
-export function cancelOutcomeNote(
-  outcome: 'hold_released' | 'full_refund' | 'entry_only_refund' | 'no_refund',
-  entryOnlyNote: string,
-) {
-  switch (outcome) {
-    case 'hold_released':
-      return 'Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.'
-    case 'full_refund':
-      return 'Cancelling refunds your payment in full.'
-    case 'entry_only_refund':
-      return entryOnlyNote
-    case 'no_refund':
-      return 'The refund deadline has passed, so cancelling will not refund your payment.'
-  }
-}
-
 type CancellationProps = {
   order: EntryOrder | null | undefined
   pending: boolean
@@ -108,6 +91,8 @@ type CancellationProps = {
   ) => Promise<unknown>
   entryOnlyNote: string
   successMessage: string
+  // What the button says when nothing is left to load.
+  label?: string
 }
 
 // A new purchase or a refreshed outcome discards any previous correction.
@@ -129,6 +114,7 @@ function Cancellation({
   onCancel,
   entryOnlyNote,
   successMessage,
+  label = 'Cancel registration',
 }: CancellationProps) {
   const { busy, run } = useBusyAction()
   const [correction, setCorrection] =
@@ -177,12 +163,12 @@ function Cancellation({
         variant="outline"
         disabled={pending || busy || loading}
         onClick={() => {
-          if (note && !window.confirm('Cancel registration? ' + note)) return
+          if (note && !window.confirm(`${label}? ${note}`)) return
           void run(cancel, 'Could not cancel your registration.')
         }}
       >
         {pending || busy || loading ? <Spinner /> : null}
-        {loading ? 'Checking refund terms' : 'Cancel registration'}
+        {loading ? 'Checking refund terms' : label}
       </Button>
       {note ? (
         <p className="w-full text-sm text-muted-foreground">{note}</p>
@@ -345,7 +331,7 @@ export function PaymentReturnOutcome({
       return (
         <PaymentOutcomeCard
           icon={<BadgeCheck aria-hidden="true" />}
-          title="You're registered!"
+          title={copy.confirmedTitle ?? "You're registered!"}
           description={copy.paidConfirmedDescription}
           backLink={backLink}
         />
@@ -354,8 +340,8 @@ export function PaymentReturnOutcome({
       return (
         <PaymentOutcomeCard
           icon={<BadgeCheck aria-hidden="true" />}
-          title="You're registered!"
-          description="Your card is on hold, not charged. You pay when play starts, and cancelling before then releases the hold."
+          title={copy.confirmedTitle ?? "You're registered!"}
+          description="Your card is on hold, not charged. You pay when your session starts, and leaving before then releases the hold."
           backLink={backLink}
         />
       )

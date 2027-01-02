@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requireOwnEntries } from "./lineEntries";
 import { validStartDate } from "./tournaments";
 import { requestPromotion } from "./waitlist";
 import type { registrationChoice } from "../validators";
@@ -75,6 +76,7 @@ export async function setRegistration(
     throw userError(
       "Registration can only open or close while the event is upcoming.",
     );
+  if (choice !== "closed") await requireOwnEntries(ctx, tournament);
   const fields = registrationFieldsFor(tournament, choice);
   if (
     fields.registration === tournament.registration &&

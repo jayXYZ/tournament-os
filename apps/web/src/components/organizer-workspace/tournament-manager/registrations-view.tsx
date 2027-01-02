@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import {
   ClipboardList,
@@ -10,10 +11,11 @@ import {
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
-import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
+import { entryLimit } from '@paper-pairings/shared/event-start'
 import { effectiveRegistrationStatus } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { FavoriteButton, FavoritesFilter, NoFavorites } from './favorites'
+import { LinePanel } from './line-panel'
 import { RegistrationControls } from './registration-controls'
 import { RegistrationStatusBar } from './registration-status-bar'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
@@ -32,6 +34,7 @@ import { isRegistrationFilter, statusFilterLabel } from './registration-filter'
 import { AddGuestDialog, EnrollPlayerDialog } from './enrollment-dialogs'
 import { PlayerNameButton } from './player/player-dialog'
 import { useRegistrationActions } from './player/registration-actions'
+import { useEventSeries } from './use-event-series'
 import { registrationStatusTone } from './player/registration-status'
 import type { Mode } from './conduct/conduct-dialog'
 import type { PairingsBoard } from './pairings-board'
@@ -167,6 +170,13 @@ export function RegistrationsView({
     useState<Id<'tournamentRegistrations'> | null>(null)
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
+  const line = tournament.onDemand !== undefined
+  const series = useEventSeries(tournament)
+  // While its line is open, a session's players all come from there.
+  const feedingLine =
+    tournament.formingFrom && series?.line?.lifecycle === 'upcoming'
+      ? series.line
+      : null
   const live = !registrationOnly && tournament.lifecycle === 'in_progress'
   const upcoming = tournament.lifecycle === 'upcoming'
   // Nobody joins once the draft is seated, staff late entry included.
@@ -192,7 +202,8 @@ export function RegistrationsView({
       !rosterFilters.has(requestedFilter)) ||
     (requestedFilter === 'awaiting_check_in' && attendance?.canRecord === false)
       ? undefined
-      : requestedFilter
+      : // Everyone waiting, in order. An ordinary roster starts with all of them.
+        (requestedFilter ?? (line ? 'confirmed' : undefined))
   // The Payment chip's selected labels, and the order statuses they stand
   // for. Like the status filter this narrows on the server (both roster
   // queries take it), so it sees every row — not just the pages loaded so
@@ -311,6 +322,8 @@ export function RegistrationsView({
     <section className="flex flex-col gap-4">
       {registrationOnly ? (
         <RegistrationControls tournament={tournament} />
+      ) : line && tournament.lifecycle !== 'setup' ? (
+        <LinePanel tournament={tournament} />
       ) : (
         <SectionHeader
           title="Player registrations"
@@ -322,6 +335,8 @@ export function RegistrationsView({
         <AttendanceSummary
           tournamentId={tournamentId}
           summary={attendance}
+          line={line}
+          forming={!!tournament.formingFrom}
           onShowAwaiting={() => {
             handleSearchTermChange('')
             setFavoritesOnly(false)
@@ -354,9 +369,20 @@ export function RegistrationsView({
           Waitlist tickets advance in order. Moving an application to the
           waitlist approves automatic admission when a spot opens.
           {!!tournament.entryFeeCents &&
-            (awaitsOnDemandStart(tournament)
-              ? ' Unpaid offers expire at the last start.'
-              : ' Unpaid offers expire after 24 hours.')}
+            ' Unpaid offers expire after 24 hours.'}
+        </p>
+      ) : null}
+      {feedingLine ? (
+        <p className="text-sm text-muted-foreground">
+          Empty seats go to the next players in{' '}
+          <Link
+            to="/admin/tournaments/$tournamentId/registrations"
+            params={{ tournamentId: feedingLine.publicCode }}
+            className="underline underline-offset-4"
+          >
+            the line
+          </Link>
+          . Add players there.
         </p>
       ) : null}
       {drafted ? (
@@ -369,7 +395,9 @@ export function RegistrationsView({
         <RegistrationsTable
           registrationOnly={registrationOnly}
           live={live}
-          checkIn={attendance?.canRecord ?? false}
+          // Players check in once they have a seat in a session.
+          checkIn={!line && (attendance?.canRecord ?? false)}
+          line={line}
           collectsDecklists={collectsDecklists}
           fields={tournament.registrationFields}
           inspect={setInspecting}
@@ -391,56 +419,62 @@ export function RegistrationsView({
             !registrationOnly && (tournament.entryFeeCents ?? 0) > 0
           }
           actions={
-            <>
-              {(upcoming || live) && !drafted && (
-                <EntrantImportDialog
-                  key={`csv-${tournamentId}-${tournament.lifecycle}`}
-                  fields={tournament.registrationFields}
-                  tournamentId={tournamentId}
-                  mode={
-                    registrationOnly ? 'roster' : live ? 'late' : 'registration'
-                  }
-                />
-              )}
-              {live && !drafted ? (
-                <LateEntryDialog
-                  fields={tournament.registrationFields}
-                  key={tournamentId}
-                  tournamentId={tournamentId}
-                  onAdmitted={(registrationId) => {
-                    setFilter(undefined)
-                    setFavoritesOnly(false)
-                    setPaymentLabels([])
-                    handleSearchTermChange(decklistTag(registrationId))
-                  }}
-                />
-              ) : (
-                <>
-                  {upcoming && (
-                    <InviteByEmail
-                      key={tournamentId}
-                      tournamentId={tournamentId}
-                      registrationOpen={tournament.registration === 'open'}
-                    />
-                  )}
-                  {!drafted && (!registrationOnly || upcoming) && (
-                    <>
-                      <EnrollPlayerDialog
-                        key={`email-${tournamentId}`}
-                        tournament={tournament}
+            feedingLine ? null : (
+              <>
+                {(upcoming || live) && !drafted && (
+                  <EntrantImportDialog
+                    key={`csv-${tournamentId}-${tournament.lifecycle}`}
+                    fields={tournament.registrationFields}
+                    tournamentId={tournamentId}
+                    mode={
+                      registrationOnly
+                        ? 'roster'
+                        : live
+                          ? 'late'
+                          : 'registration'
+                    }
+                  />
+                )}
+                {live && !drafted ? (
+                  <LateEntryDialog
+                    fields={tournament.registrationFields}
+                    key={tournamentId}
+                    tournamentId={tournamentId}
+                    onAdmitted={(registrationId) => {
+                      setFilter(undefined)
+                      setFavoritesOnly(false)
+                      setPaymentLabels([])
+                      handleSearchTermChange(decklistTag(registrationId))
+                    }}
+                  />
+                ) : (
+                  <>
+                    {upcoming && (
+                      <InviteByEmail
+                        key={tournamentId}
+                        tournamentId={tournamentId}
+                        registrationOpen={tournament.registration === 'open'}
                       />
-                      <AddGuestDialog
-                        key={`guest-${tournamentId}`}
-                        tournament={tournament}
-                      />
-                    </>
-                  )}
-                  {!registrationOnly && (
-                    <RegistrationSettingsMenu tournament={tournament} />
-                  )}
-                </>
-              )}
-            </>
+                    )}
+                    {!drafted && (!registrationOnly || upcoming) && (
+                      <>
+                        <EnrollPlayerDialog
+                          key={`email-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                        <AddGuestDialog
+                          key={`guest-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                      </>
+                    )}
+                    {!registrationOnly && (
+                      <RegistrationSettingsMenu tournament={tournament} />
+                    )}
+                  </>
+                )}
+              </>
+            )
           }
         />
         {!searching ? (
@@ -490,7 +524,11 @@ function RegistrationSettingsMenu({
   const remainingSeats =
     tournament === undefined
       ? 0
-      : Math.max(tournament.playerCapacity - activeRegistrations, 0)
+      : Math.min(
+          Math.max(entryLimit(tournament) - activeRegistrations, 0),
+          // Enough for a session, rather than the whole line.
+          tournament.playerCapacity,
+        )
   const canGenerate =
     tournament !== undefined &&
     tournament.isTestEvent &&
@@ -550,6 +588,7 @@ function getRegistrationColumns({
   registrationOnly,
   live,
   checkIn,
+  place,
   fields,
   collectsDecklists,
   inspect,
@@ -560,6 +599,8 @@ function getRegistrationColumns({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  // Rows are everyone in line, front first, so each can carry its number.
+  place: boolean
   fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
@@ -604,6 +645,11 @@ function getRegistrationColumns({
       meta: { className: 'w-full' },
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-2">
+          {place ? (
+            <span className="w-6 text-right text-muted-foreground tabular-nums">
+              {row.index + 1}
+            </span>
+          ) : null}
           <FavoriteButton
             row={row.original}
             returnFocus={returnFocus}
@@ -727,6 +773,7 @@ function RegistrationsTable({
   registrationOnly,
   live,
   checkIn,
+  line,
   fields,
   collectsDecklists,
   inspect,
@@ -747,6 +794,8 @@ function RegistrationsTable({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  // An on-demand event's line, listed in order.
+  line: boolean
   fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
@@ -778,6 +827,12 @@ function RegistrationsTable({
         registrationOnly,
         live,
         checkIn,
+        place:
+          line &&
+          filter === 'confirmed' &&
+          !searching &&
+          !favoritesOnly &&
+          paymentLabels.length === 0,
         fields,
         collectsDecklists,
         inspect,
@@ -789,6 +844,10 @@ function RegistrationsTable({
       registrationOnly,
       live,
       checkIn,
+      line,
+      filter,
+      searching,
+      paymentLabels.length,
       fields,
       collectsDecklists,
       inspect,
@@ -830,8 +889,16 @@ function RegistrationsTable({
       // the organizer can switch it back off.
       <TableEmptyState
         icon={ClipboardList}
-        title={emptyFilterCopy[filter].title}
-        description={emptyFilterCopy[filter].description}
+        title={
+          line && filter === 'confirmed'
+            ? 'Nobody is waiting'
+            : emptyFilterCopy[filter].title
+        }
+        description={
+          line && filter === 'confirmed'
+            ? 'Players in line are listed here in the order they joined.'
+            : emptyFilterCopy[filter].description
+        }
         className="min-h-48"
       />
     ) : (

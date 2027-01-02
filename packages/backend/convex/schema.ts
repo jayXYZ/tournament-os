@@ -18,6 +18,7 @@ import {
   venueAddress,
   missedRoundsValidator,
   attendanceDecisionValidator,
+  missedCheckInValidator,
   attendanceTotalsValidator,
   auditActorRoleValidator,
   conventionAuditEventValidator,
@@ -172,6 +173,7 @@ export default defineSchema({
       v.literal("result_deadline"),
       v.literal("start_push"),
       v.literal("round_push"),
+      v.literal("check_in_push"),
     ),
     cursor: v.union(v.string(), v.null()),
     dueAt: v.optional(v.number()),
@@ -200,16 +202,17 @@ export default defineSchema({
         ...deliveryFields,
         ownerId: v.id("tournaments"),
         channel: v.literal("push"),
-        notice: push.notice,
+        notice: push.deliveryNotice,
         userId: v.id("users"),
         reference: v.string(),
         combined: v.optional(v.boolean()),
-        renderedNotice: v.optional(push.notice),
+        renderedNotice: v.optional(push.deliveryNotice),
         schedule: v.optional(v.string()),
         simulated: v.boolean(),
         retryIndividually: v.optional(v.boolean()),
         registrationId: v.id("tournamentRegistrations"),
-        roundId: v.id("tournamentRounds"),
+        // Absent only when asking a player to check in, before any round.
+        roundId: v.optional(v.id("tournamentRounds")),
         matchId: v.optional(v.id("tournamentMatches")),
         installationId: push.installationId,
         tokenVersion: v.number(),
@@ -974,13 +977,16 @@ export default defineSchema({
   }).index("by_conventionId", ["conventionId"]),
 
   // The parent of an event that runs more than once (model/series.ts). Its
-  // name and sharing are those of its newest session, a tournament.
+  // name and sharing are its line's, or its newest session's without one.
   eventSeries: defineTable({
     // Shares /join/<code> with tournaments, so no tournament holds it either.
     publicCode: v.string(),
     organizationId: v.id("organizations"),
     createdBy: v.id("users"),
-    // Open another on-demand session whenever none is taking players.
+    // The on-demand event whose line its sessions take players from.
+    lineId: v.optional(v.id("tournaments")),
+    // Keep creating sessions from the line until its last start. Otherwise the
+    // line closes once its session starts.
     repeats: v.boolean(),
     updatedAt: v.number(),
   }).index("by_publicCode", ["publicCode"]),
@@ -1009,14 +1015,15 @@ export default defineSchema({
     // Set while the organization is suspended (model/suspension.ts). Kept here
     // so every visibility and entry check sees it without another read.
     suspended: v.optional(v.literal(true)),
-    // While an on-demand event waits for players this is its last start
-    // (shared/event-start), and the actual start once play begins.
+    // For a line this is its last start (shared/event-start).
     startDate: v.number(),
-    // Play begins once confirmed entries fill playerCapacity (CONTEXT.md
-    // "On-demand Event"). Kept after the start so a copy waits for players
-    // too. Undoing the start clears it: the organizer then runs the next one.
-    // Holds the hours it takes players and can start in, chosen at creation.
+    // Set on a line: an on-demand event's waiting players (CONTEXT.md
+    // "On-demand Event"). Holds the hours it takes players and creates sessions
+    // in. A line never plays. Its playerCapacity is the size of each session.
     onDemand: v.optional(onDemandHoursValidator),
+    // The line a session takes its players from until it starts (model/line.ts).
+    // Starting clears it, and undoing the start doesn't bring it back.
+    formingFrom: v.optional(v.id("tournaments")),
     // Set when an on-demand event is created or a scheduled one gets more start
     // times, then kept.
     seriesId: v.optional(v.id("eventSeries")),
@@ -1049,6 +1056,8 @@ export default defineSchema({
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
+    // How long a player has to check in once a line gives them a seat.
+    checkInMinutes: v.optional(v.number()),
     // A rewind reopens attendance review, but the first meeting or pairing
     // permanently closes configuration until a test event is reset.
     checkInLocked: v.optional(v.literal(true)),
@@ -1176,6 +1185,7 @@ export default defineSchema({
     // Sorts a series' sessions by age.
     // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_seriesId", ["seriesId"])
+    .index("by_formingFrom", ["formingFrom"])
     .index("by_seriesId_and_lifecycle", ["seriesId", "lifecycle"])
     .index("by_conventionId_and_lifecycle_and_meetingTable", [
       "conventionId",
@@ -1310,6 +1320,13 @@ export default defineSchema({
       missedRoundsValidator.extend({ seatNumber: v.number() }),
     ),
     attendanceRevision: v.optional(v.number()),
+    // When the entry last became confirmed, which is its place in a line.
+    confirmedAt: v.optional(v.number()),
+    // When a seat from a line goes to the next player unless this one has
+    // checked in.
+    checkInBy: v.optional(v.number()),
+    // The seat this entry lost by not checking in, until it enters again.
+    missedCheckIn: v.optional(missedCheckInValidator),
     // Present (true) only on a pending application the organizer has yet to
     // decide — the Registrations tab's review queue (CONTEXT.md "Review
     // Queue"). A pending row without it is pending for another reason: an
@@ -1422,6 +1439,11 @@ export default defineSchema({
       "tournamentId",
       "entryStatus",
       "participationStatus",
+    ])
+    .index("by_tournamentId_and_entryStatus_and_confirmedAt", [
+      "tournamentId",
+      "entryStatus",
+      "confirmedAt",
     ])
     .index("by_tournamentId_and_participationStatus_and_attendance_kind", [
       "tournamentId",

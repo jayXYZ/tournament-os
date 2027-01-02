@@ -15,7 +15,6 @@ import {
   requireOrganizerAccess,
   requireTournament,
 } from "./tournaments";
-import { limitsAdmission } from "./series";
 import { project, storedDoc } from "./views";
 
 // Allowlist only configuration. In particular, a running clock, attendance
@@ -24,6 +23,7 @@ export const policies = storedDoc("tournaments").pick(
   "autoPublishPairings",
   "startingTable",
   "checkInEnabled",
+  "checkInMinutes",
   "registrationRequiresApproval",
   "inviteOnly",
   "automaticWaitlist",
@@ -97,7 +97,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
   const settings = project(basics, tournament);
   const options = project(policies, tournament);
   const series =
-    tournament.onDemand && tournament.seriesId && !limitsAdmission(tournament)
+    tournament.onDemand && tournament.seriesId && !tournament.inviteOnly
       ? await ctx.db.get("eventSeries", tournament.seriesId)
       : null;
   const repeats = !!series?.repeats;
@@ -111,7 +111,6 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.venueId,
     tournament.venue,
     tournament.conventionId,
-    // Starting an on-demand source changes nothing the copy would use.
     tournament.onDemand ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,

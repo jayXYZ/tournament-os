@@ -20,11 +20,13 @@ export function observePlayerView(view: MyCurrentMatch) {
 export function foregroundBehavior(
   target: {
     registrationId: string;
-    notice: keyof Categories;
+    notice: keyof Categories | "check_in";
   } | null,
 ) {
   const categories = target && visible.get(target.registrationId);
-  const show = !!target && !categories?.[target.notice];
+  // A phone left open on the table still has to say that a seat is waiting.
+  const show =
+    !!target && (target.notice === "check_in" || !categories?.[target.notice]);
   return {
     shouldShowBanner: show,
     shouldShowList: show,

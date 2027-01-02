@@ -11,7 +11,10 @@ import {
 } from './events'
 import { openSandbox } from './sandbox'
 import type { Page } from '@playwright/test'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { EventFixture } from './events'
 import type { Sandbox } from './sandbox'
 
@@ -68,7 +71,9 @@ async function checkout(page: Page, sandbox: Sandbox, event: EventFixture) {
       ? 'Get this badge'
       : event.kind === 'approval'
         ? /^Complete payment/
-        : /^Register — /
+        : event.kind === 'onDemand'
+          ? /^Join the line — /
+          : /^Register — /
   await page.getByRole('button', { name }).click()
   await page.waitForURL(
     /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_test_/,
@@ -411,6 +416,7 @@ test.describe('card hold', () => {
   async function hold(page: Page, sandbox: Sandbox, event: EventFixture) {
     if (event.kind === 'badge') throw new Error('Expected tournament')
     await payAtCheckout(page, sandbox, event)
+    await expect(page.getByText('You’re in line!')).toBeVisible()
     await expect(
       page.getByText('Your card is on hold, not charged.', { exact: false }),
     ).toBeVisible()
@@ -418,7 +424,11 @@ test.describe('card hold', () => {
     expect(held).toMatchObject({
       count: 1,
       lifecycle: 'upcoming',
-      order: { status: 'authorized', hold: 'held' },
+      order: {
+        tournamentId: event.id,
+        status: 'authorized',
+        hold: 'held',
+      },
       registration: { entryStatus: 'confirmed' },
     })
     const id = held.order.stripePaymentIntentId!
@@ -431,16 +441,52 @@ test.describe('card hold', () => {
     return { id, tournamentId: event.id, order: held.order }
   }
 
-  test('filling the event starts it and charges the card', async ({
+  // A guest is fee-exempt, and makes enough players for a session.
+  async function seat(
+    page: Page,
+    sandbox: Sandbox,
+    tournamentId: Id<'tournaments'>,
+  ) {
+    await sandbox.organize(api.tournaments.registrations.addGuest, {
+      tournamentId,
+      displayName: 'E2E Guest',
+    })
+    // The payment page they were left on shows the seat.
+    await expect(page.getByRole('region', { name: 'Your seat' })).toContainText(
+      'You have a seat in',
+    )
+  }
+
+  test('the card is charged once their session starts', async ({
     page,
     sandbox,
     event,
   }) => {
     const { id, tournamentId, order } = await hold(page, sandbox, event)
-    // A guest is fee-exempt and takes the last seat.
-    await sandbox.organize(api.tournaments.registrations.addGuest, {
-      tournamentId,
-      displayName: 'E2E Guest',
+    await seat(page, sandbox, tournamentId)
+    // The order moved with them, and is still only held.
+    const seated = await state(sandbox, event)
+    expect(seated).toMatchObject({
+      count: 2,
+      lifecycle: 'upcoming',
+      order: { _id: order._id, status: 'authorized', hold: 'held' },
+    })
+    const session = seated.order.tournamentId!
+    expect(session).not.toBe(tournamentId)
+
+    await page
+      .getByRole('region', { name: 'Your seat' })
+      .getByRole('button', { name: 'Check in' })
+      .click()
+    const guest = await sandbox.query<Doc<'tournamentRegistrations'>>(`
+      return (await ctx.db.query("tournamentRegistrations")
+        .withIndex("by_tournamentId_and_participantId",q=>q.eq("tournamentId","${session}")).take(5))
+        .find(row=>row._id!=="${seated.registration._id}")`)
+    await sandbox.organize(api.tournaments.registrations.setAttendance, {
+      tournamentId: session,
+      registrationId: guest._id,
+      expectedRevision: guest.attendanceRevision ?? 0,
+      decision: { kind: 'checked_in' },
     })
     await expect
       .poll(() => state(sandbox, event))
@@ -458,7 +504,31 @@ test.describe('card hold', () => {
     })
   })
 
-  test('cancelling before the start releases the card without a charge', async ({
+  test('missing check-in releases the card without a charge', async ({
+    page,
+    sandbox,
+    event,
+  }) => {
+    if (event.kind === 'badge') throw new Error('Expected tournament')
+    await sandbox.organize(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId: event.id,
+      checkInMinutes: 1,
+    })
+    const { id, tournamentId } = await hold(page, sandbox, event)
+    await seat(page, sandbox, tournamentId)
+    await expect
+      .poll(() => state(sandbox, event), { timeout: 100_000 })
+      .toMatchObject({
+        order: { status: 'canceled', hold: 'settled' },
+        registration: { entryStatus: 'cancelled' },
+      })
+    expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({
+      status: 'canceled',
+      amount_received: 0,
+    })
+  })
+
+  test('leaving the line releases the card without a charge', async ({
     page,
     sandbox,
     event,
@@ -466,7 +536,7 @@ test.describe('card hold', () => {
     const { id } = await hold(page, sandbox, event)
     await page.goto(event.path)
     page.once('dialog', (dialog) => dialog.accept())
-    await page.getByRole('button', { name: 'Cancel registration' }).click()
+    await page.getByRole('button', { name: 'Leave the line' }).click()
     await expect
       .poll(() => state(sandbox, event))
       .toMatchObject({
@@ -480,7 +550,7 @@ test.describe('card hold', () => {
     })
   })
 
-  test('a hold that lapses frees the seat', async ({
+  test('a hold that lapses gives up the place', async ({
     page,
     sandbox,
     event,

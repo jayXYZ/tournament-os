@@ -17,13 +17,15 @@ export function OrganizerDropDialog({
   registrationId: Id<'tournamentRegistrations'>
   name: string
   dropToken: string
-  action: 'remove' | 'cancel' | 'drop'
+  // 'skip' gives the seat to the next player in an on-demand event's line.
+  action: 'remove' | 'cancel' | 'drop' | 'skip'
   close: () => void
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const drop = useMutation(api.tournaments.registrations.dropRegistration)
   const remove = action === 'remove'
-  const cancels = remove || action === 'cancel'
+  const skip = action === 'skip'
+  const cancels = remove || skip || action === 'cancel'
   // Whether the drop concedes a match, and which payments it refunds (a
   // reused seat can have older ones). Subscribe only while reviewing this
   // entry and pin the first complete review.
@@ -43,7 +45,7 @@ export function OrganizerDropDialog({
 
   const expectedDropToken = reviewedToken
   const description = cancels
-    ? cancellationDescription(review, remove)
+    ? `${skip ? 'Their seat goes to the next player in line. They can join the line again. ' : ''}${cancellationDescription(review, remove)}`
     : !review
       ? 'Checking their current match…'
       : review.concedes
@@ -58,10 +60,12 @@ export function OrganizerDropDialog({
       onCloseAutoFocus={onCloseAutoFocus}
       icon={<UserMinus />}
       destructive
-      title={remove ? `Remove ${name}?` : `Drop ${name}?`}
+      title={`${remove ? 'Remove' : skip ? 'Skip' : 'Drop'} ${name}?`}
       description={description}
       actionDisabled={!expectedDropToken}
-      actionLabel={remove ? 'Remove entry' : 'Drop player'}
+      actionLabel={
+        remove ? 'Remove entry' : skip ? 'Skip player' : 'Drop player'
+      }
       failureMessage={
         remove ? 'Could not remove entry.' : 'Could not drop player.'
       }
@@ -71,9 +75,11 @@ export function OrganizerDropDialog({
         toast.success(
           remove
             ? `${name}'s entry has been removed.`
-            : cancels
-              ? `${name}'s registration has been cancelled.`
-              : `${name} has been dropped.`,
+            : skip
+              ? `${name} has been skipped.`
+              : cancels
+                ? `${name}'s registration has been cancelled.`
+                : `${name} has been dropped.`,
         )
       }}
     />

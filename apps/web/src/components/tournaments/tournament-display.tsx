@@ -166,10 +166,20 @@ export function TournamentStatusBadge({
   tournament: Pick<
     Doc<'tournaments'>,
     'lifecycle' | 'registration' | 'registrationOpensAt' | 'onDemand'
-  >
+  > &
+    Partial<Pick<Doc<'tournaments'>, 'formingFrom'>> & { forming?: true }
   suspended?: boolean
 }) {
   const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
+  // A line ends by closing. Its sessions may still be playing.
+  if (tournament.onDemand && tournament.lifecycle === 'cancelled')
+    return <StatusDot tone="neutral">Closed</StatusDot>
+  if (
+    !suspended &&
+    tournament.lifecycle === 'upcoming' &&
+    (tournament.forming || tournament.formingFrom)
+  )
+    return <StatusDot tone="accent">Checking in</StatusDot>
   return (
     <TournamentLifecycleBadge
       lifecycle={tournament.lifecycle}

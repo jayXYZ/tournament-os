@@ -140,6 +140,10 @@ test("only suppress the foreground banner for a focused event with the correspon
   expect(
     foregroundBehavior({ ...target, notice: "reminder" }).shouldShowBanner,
   ).toBe(true);
+  // A seat is lost if nobody hears it.
+  expect(
+    foregroundBehavior({ ...target, notice: "check_in" }).shouldShowBanner,
+  ).toBe(true);
   close();
   const stop = observePlayerView({
     myRegistrationId: "seat",

@@ -17,6 +17,8 @@ const queries = vi.hoisted(() => ({
   order: vi.fn(),
   redirect: vi.fn(),
   entry: vi.fn(),
+  seat: vi.fn(),
+  missed: vi.fn(),
 }))
 
 beforeEach(() => {
@@ -69,6 +71,9 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   useRestartConvexAuth: () => vi.fn(),
   useMyRegistration: queries.entry,
   useMyBadge: queries.entry,
+  useMySeat: (id: string | null) => (id ? queries.seat() : undefined),
+  useMissedCheckIn: (id: string | null) => (id ? queries.missed() : undefined),
+  useCheckInSelf: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
   useQuery: (_query: unknown, { publicCode }: { publicCode: string }) =>
@@ -218,6 +223,48 @@ describe.each([
     expect(pending.textContent).toContain('Confirming your payment')
     expect(pending.textContent).not.toMatch(/refund|registered/i)
   })
+})
+
+test('paying for an on-demand event says they are in line, then that they have a seat', () => {
+  queries.event.mockReturnValue({
+    tournament: {
+      _id: 'line',
+      format: 'draft',
+      onDemand: { opensAt: 0, closesAt: 1 },
+    },
+  })
+  queries.order.mockReturnValue({ status: 'authorized' })
+  queries.entry.mockReturnValue({ entryStatus: 'confirmed' })
+  queries.seat.mockReturnValue(undefined)
+  expect(renderTournament().textContent).toBe('Checking your payment')
+  queries.seat.mockReturnValue(null)
+  const waiting = renderTournament().textContent
+  expect(waiting).toContain('You’re in line!')
+  expect(waiting).toContain('You pay when your session starts')
+
+  // The entry left the line with them.
+  queries.entry.mockReturnValue(null)
+  queries.seat.mockReturnValue({
+    tournamentId: 'session',
+    publicCode: 'POD003',
+    name: 'Friday Draft #3',
+    lifecycle: 'upcoming',
+    checkIn: { by: Date.now() + 60_000, done: false, waitingFor: 4 },
+  })
+  const seated = renderTournament().textContent
+  expect(seated).toContain('You have a seat in Friday Draft #3')
+  expect(seated).toContain('Check in')
+  expect(seated).toContain('not charged')
+  expect(seated).not.toContain('seat not confirmed')
+
+  // Their hold is released with the seat, which isn't a failed payment.
+  queries.entry.mockReturnValue({ entryStatus: 'cancelled' })
+  queries.order.mockReturnValue({ status: 'canceled' })
+  queries.seat.mockReturnValue(null)
+  queries.missed.mockReturnValue({ session: 'Friday Draft #3', held: true })
+  const missed = renderTournament().textContent
+  expect(missed).toContain('so you lost your seat. Your card wasn’t charged.')
+  expect(missed).not.toContain('Payment not completed')
 })
 
 const attempt = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

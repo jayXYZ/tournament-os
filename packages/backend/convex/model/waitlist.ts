@@ -1,4 +1,3 @@
-import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { mayActAlone } from "./access";
 import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
@@ -44,6 +43,10 @@ export async function configureAdmission(
     (args.automaticWaitlist !== undefined &&
       args.automaticWaitlist !== !!t.automaticWaitlist);
   if (!changed) return {};
+  if (args.automaticWaitlist && t.onDemand)
+    throw userError(
+      "Players already wait in line for an on-demand event, so it needs no waitlist.",
+    );
   const existing = await ctx.db
     .query("tournamentRegistrations")
     .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
@@ -167,8 +170,6 @@ export async function advanceWaitlist(
     if (
       // Paused until registration opens again.
       !registrationOpen(t) ||
-      // An on-demand event's seats are taken within its hours.
-      onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||
       !(await mayActAlone(ctx, t))
     )

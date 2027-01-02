@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import {
   organizerIdentity,
   playerIdentity,
@@ -27,7 +26,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// A two-player on-demand event that keeps running, unless told otherwise.
+// An on-demand event of two-player sessions that keeps running and needs no
+// check-in, unless told otherwise.
 async function setup(
   options: {
     onDemand?: boolean;
@@ -37,6 +37,7 @@ async function setup(
     draft?: boolean;
     isTestEvent?: boolean;
     publish?: boolean;
+    checkIn?: boolean;
   } = {},
 ) {
   const t = createConvexTest();
@@ -59,6 +60,11 @@ async function setup(
     },
   );
   const event = { tournamentId };
+  if (onDemand && !options.checkIn && !options.isTestEvent)
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: false,
+    });
   if (options.publish !== false)
     await owner.mutation(lifecycle.publishTournament, event);
   const as = (n: number) => t.withIdentity(playerIdentity(n));
@@ -69,19 +75,16 @@ async function setup(
       await t.finishInProgressScheduledFunctions();
     }
   };
-  async function join(session: Id<"tournaments">, ...players: number[]) {
+  async function join(...players: number[]) {
     for (const n of players)
-      await as(n).mutation(registrations.registerSelf, {
-        tournamentId: session,
-      });
+      await as(n).mutation(registrations.registerSelf, event);
     await settle();
   }
-  // Adds a player who has an account but has yet to claim the seat, which
-  // holds a full event.
-  async function addGuest(session: Id<"tournaments">, n: number) {
+  // Adds a player who has an account but has yet to claim the seat.
+  async function addGuest(n: number) {
     await as(n).mutation(api.users.upsertMe, {});
     await owner.mutation(registrations.enrollPlayer, {
-      tournamentId: session,
+      ...event,
       email: playerIdentity(n).email,
     });
     await settle();
@@ -94,15 +97,16 @@ async function setup(
       ? await t.run((ctx) => ctx.db.get("eventSeries", seriesId))
       : null;
   };
-  // Oldest first.
+  // Oldest first, without the line.
   const sessions = async () => {
     const parent = await series();
-    return await t.run((ctx) =>
+    const events = await t.run((ctx) =>
       ctx.db
         .query("tournaments")
         .withIndex("by_seriesId", (q) => q.eq("seriesId", parent!._id))
         .take(10),
     );
+    return events.filter((row) => !row.onDemand);
   };
   return {
     t,
@@ -120,42 +124,46 @@ async function setup(
   };
 }
 
-describe("a series that keeps running", () => {
-  test("a player too late for one session is first in the next", async () => {
+describe("an on-demand event's sessions", () => {
+  test("each has the line's settings and a code of its own", async () => {
     const { t, owner, event, tournamentId, join, read, sessions } =
       await setup();
     await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
       format: "modern",
+      decklistRequired: true,
+      enforceDecklistLegality: false,
       entryFeeCents: 0,
     });
-    await join(tournamentId, 1);
-    expect(await sessions()).toHaveLength(1);
-    await join(tournamentId, 2);
-    const first = await read();
-    expect(first.lifecycle).toBe("in_progress");
-    const [, second, ...rest] = await sessions();
-    expect(rest).toEqual([]);
-    expect(second).toMatchObject({
-      name: "Pod #2",
-      lifecycle: "upcoming",
-      startDate: today.closesAt,
-      onDemand: today,
-      confirmedRegistrationCount: 0,
-      playerCapacity: 2,
-      format: "modern",
-      autoPublishPairings: true,
-      organizationId: first.organizationId,
+    await owner.mutation(lifecycle.updateTournamentPhases, {
+      ...event,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseType: "swiss",
+          phaseRoundMode: "dynamic",
+          powerPairFinalRound: false,
+        },
+      ],
     });
-    expect(second.publicCode).not.toBe(first.publicCode);
-
-    // A player from the first can also play in the second.
-    await join(second._id, 3, 1);
-    expect((await sessions()).map((row) => [row.name, row.lifecycle])).toEqual([
-      ["Pod", "in_progress"],
-      ["Pod #2", "in_progress"],
-      ["Pod #3", "upcoming"],
-    ]);
+    await join(1, 2, 3, 4);
+    const line = await read();
+    const [first, second, ...rest] = await sessions();
+    expect(rest).toEqual([]);
+    for (const [index, session] of [first, second].entries())
+      expect(session).toMatchObject({
+        name: `Pod #${index + 1}`,
+        lifecycle: "in_progress",
+        confirmedRegistrationCount: 2,
+        playerCapacity: 2,
+        format: "modern",
+        decklistRequired: true,
+        autoPublishPairings: true,
+        organizationId: line.organizationId,
+      });
+    expect(
+      new Set([line, first, second].map((row) => row.publicCode)).size,
+    ).toBe(3);
     const { phases, audit } = await t.run(async (ctx) => ({
       phases: await ctx.db
         .query("tournamentPhases")
@@ -169,72 +177,45 @@ describe("a series that keeps running", () => {
           row.tournamentId !== tournamentId,
       ),
     }));
-    expect(phases).toHaveLength(1);
+    expect(phases.map((phase) => phase.powerPairFinalRound)).toEqual([false]);
     expect(audit.map((row) => row.actorRole)).toEqual(["system", "system"]);
   });
 
-  test("the next session keeps power pairing off", async () => {
-    const { t, owner, event, tournamentId, join, sessions } = await setup();
-    await owner.mutation(lifecycle.updateTournamentPhases, {
-      ...event,
-      phases: [
-        {
-          phaseOrder: 1,
-          phaseType: "swiss",
-          phaseRoundMode: "dynamic",
-          powerPairFinalRound: false,
-        },
-      ],
-    });
-    await join(tournamentId, 1, 2);
-    const [, second] = await sessions();
-    const phases = await t.run((ctx) =>
-      ctx.db
-        .query("tournamentPhases")
-        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
-          q.eq("tournamentId", second._id),
-        )
-        .take(5),
-    );
-    expect(phases.map((phase) => phase.powerPairFinalRound)).toEqual([false]);
-  });
-
-  test("changing the open session changes the ones after it", async () => {
-    const { owner, tournamentId, join, sessions } = await setup();
-    await join(tournamentId, 1, 2);
+  test("changing the line changes only the sessions after it", async () => {
+    const { owner, event, join, sessions } = await setup();
+    await join(1, 2);
     await owner.mutation(lifecycle.updateTournamentSetup, {
-      tournamentId: (await sessions())[1]._id,
+      ...event,
       name: "Late pod",
       format: "legacy",
     });
-    await join((await sessions())[1]._id, 3, 4);
-    expect((await sessions())[2]).toMatchObject({
-      name: "Late pod #2",
-      format: "legacy",
-    });
+    await join(3, 4);
+    expect(await sessions()).toMatchObject([
+      { name: "Pod #1", format: "standard" },
+      { name: "Late pod #2", format: "legacy" },
+    ]);
   });
 
-  test("nothing opens when it is off, and turning it on opens one", async () => {
-    const { owner, event, tournamentId, join, read, sessions, settle } =
-      await setup({ repeats: false });
-    await join(tournamentId, 1, 2);
-    expect((await read()).lifecycle).toBe("in_progress");
-    expect(await sessions()).toHaveLength(1);
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    await settle();
-    expect((await sessions())[1]).toMatchObject({
-      name: "Pod #2",
-      lifecycle: "upcoming",
+  test("turning Keep running on gives those already waiting a session", async () => {
+    const { owner, join, sessions, settle } = await setup({
+      checkIn: true,
+      repeats: false,
     });
-    const next = (await sessions())[1]._id;
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
-    await join(next, 3, 4);
+    await join(1, 2, 3, 4);
+    const [first, ...others] = await sessions();
+    expect(others).toEqual([]);
+    // From the session's own page too.
+    await owner.mutation(api.series.setRepeats, {
+      tournamentId: first._id,
+      repeats: true,
+    });
+    await settle();
     expect(await sessions()).toHaveLength(2);
   });
 
   test("only organizers can turn it on or off", async () => {
-    const { event, as, tournamentId, join } = await setup();
-    await join(tournamentId, 1);
+    const { event, as, join } = await setup();
+    await join(1);
     await expect(
       as(1).mutation(api.series.setRepeats, { ...event, repeats: false }),
     ).rejects.toThrow();
@@ -243,551 +224,167 @@ describe("a series that keeps running", () => {
     ).rejects.toThrow();
   });
 
-  test("an early start opens the next, and cancelling that stops the series", async () => {
-    const { t, owner, event, tournamentId, join, series, sessions, settle } =
-      await setup();
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      playerCapacity: 4,
+  test("closing the line leaves its sessions alone, and it can't reopen", async () => {
+    const { owner, event, as, join, sessions, settle } = await setup({
+      checkIn: true,
     });
-    await join(tournamentId, 1, 2, 3);
-    await owner.mutation(rounds.startTournament, event);
-    await settle();
-    const [, second] = await sessions();
-    expect(second.lifecycle).toBe("upcoming");
-    await owner.mutation(lifecycle.cancelTournament, {
-      tournamentId: second._id,
-    });
-    expect((await series())!.repeats).toBe(false);
-    await t.mutation(internal.series.openNext, {
-      seriesId: (await series())!._id,
-    });
-    expect(await sessions()).toHaveLength(2);
-
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    await settle();
-    expect((await sessions()).map((row) => row.name)).toEqual([
-      "Pod",
-      "Pod #2",
-      "Pod #3",
-    ]);
-  });
-
-  test("cancelling a session under way leaves the series running", async () => {
-    const { owner, event, tournamentId, join, series, sessions } =
-      await setup();
-    await join(tournamentId, 1, 2);
-    await owner.mutation(lifecycle.cancelTournament, event);
-    expect((await series())!.repeats).toBe(true);
-    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "cancelled",
-      "upcoming",
-    ]);
-  });
-
-  test("cancelling a full session that check-in holds leaves it running", async () => {
-    const { owner, event, tournamentId, join, series, sessions, settle } =
-      await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await join(tournamentId, 1, 2);
-    // The next one waits on another day, so none has room today.
-    const second = (await sessions())[1]._id;
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      tournamentId: second,
-      onDemand: wholeDay(nextWeek),
-    });
+    await join(1, 2, 3);
     await owner.mutation(lifecycle.cancelTournament, event);
     await settle();
-    expect((await series())!.repeats).toBe(true);
-    expect(await sessions()).toHaveLength(2);
-    await owner.mutation(lifecycle.cancelTournament, { tournamentId: second });
-    expect((await series())!.repeats).toBe(false);
-  });
-
-  test("a session cancelled as it fills is still followed", async () => {
-    const { owner, event, tournamentId, as, series, sessions, settle } =
-      await setup();
+    const [{ _id }] = await sessions();
+    await expect(
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+    ).rejects.toThrow("line has closed");
+    await expect(
+      owner.mutation(api.series.createSession, event),
+    ).rejects.toThrow("no open line");
     for (const n of [1, 2])
-      await as(n).mutation(registrations.registerSelf, { tournamentId });
-    // Before it could start.
-    await owner.mutation(lifecycle.cancelTournament, event);
+      await as(n).mutation(api.tournaments.player.checkInSelf, {
+        tournamentId: _id,
+      });
+    await settle();
+    expect(await sessions()).toMatchObject([{ lifecycle: "in_progress" }]);
+  });
+
+  test("cancelling a session lets go of its players, and the line goes on", async () => {
+    const { owner, join, read, series, sessions, settle } = await setup({
+      checkIn: true,
+    });
+    await join(1, 2);
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: (await sessions())[0]._id,
+    });
     await settle();
     expect((await series())!.repeats).toBe(true);
+    expect(await read()).toMatchObject({
+      lifecycle: "upcoming",
+      confirmedRegistrationCount: 0,
+    });
+    // Its number isn't used again.
+    await join(1, 2);
+    expect((await sessions()).map((row) => [row.name, row.lifecycle])).toEqual([
+      ["Pod #1", "cancelled"],
+      ["Pod #2", "upcoming"],
+    ]);
+  });
+
+  test("cancelling the last session of a line that doesn't keep running lets another form", async () => {
+    const { owner, join, sessions, settle } = await setup({
+      checkIn: true,
+      repeats: false,
+    });
+    await join(1, 2, 3, 4);
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: (await sessions())[0]._id,
+    });
+    await settle();
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "cancelled",
       "upcoming",
     ]);
   });
 
-  test.each([
-    ["an older session moved to a later day", 0, 1],
-    ["an older session with room today", 1, 1],
-  ])("cancelling the newest stops it despite %s", async (_, moved, gone) => {
-    const { owner, event, tournamentId, as, join, series, sessions, settle } =
-      await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
+  test("one that can't start by itself doesn't hold up the next", async () => {
+    const { t, owner, event, join, sessions, as, settle } = await setup({
+      checkIn: true,
     });
-    await join(tournamentId, 1, 2);
-    await as(1).mutation(registrations.cancelMyRegistration, event);
-    const ids = (await sessions()).map((row) => row._id);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      tournamentId: ids[moved],
-      onDemand: wholeDay(nextWeek),
-    });
-    await settle();
-    await owner.mutation(lifecycle.cancelTournament, {
-      tournamentId: ids[gone],
-    });
-    await settle();
-    expect((await series())!.repeats).toBe(false);
-    expect(await sessions()).toHaveLength(2);
-  });
-
-  test.each([false, true])(
-    "undoing the newest session's start turns it off (draft: %s)",
-    async (draft) => {
-      const {
-        t,
-        owner,
-        event,
-        tournamentId,
-        as,
-        join,
-        read,
-        series,
-        sessions,
-      } = await setup({ draft });
-      await owner.mutation(registrations.setCheckInEnabled, {
-        ...event,
-        enabled: true,
-      });
-      await join(tournamentId, 1, 2);
-      await as(1).mutation(registrations.cancelMyRegistration, event);
-      // The first has room again, so nothing follows the second.
-      const second = { tournamentId: (await sessions())[1]._id };
-      await owner.mutation(registrations.setCheckInEnabled, {
-        ...second,
-        enabled: false,
-      });
-      await join(second.tournamentId, 3, 4);
-      expect(await sessions()).toHaveLength(2);
-      expect((await series())!.repeats).toBe(true);
-      if (draft) {
-        const phase = await t.run((ctx) =>
-          ctx.db
-            .query("tournamentPhases")
-            .withIndex("by_tournamentId_and_phaseOrder", (q) =>
-              q.eq("tournamentId", second.tournamentId),
-            )
-            .first(),
-        );
-        await owner.mutation(api.tournaments.draft.undoDraft, {
-          phaseId: phase!._id,
-          expectedRevision:
-            (await read(second.tournamentId)).progressionRevision ?? 0,
-        });
-      } else await owner.mutation(rounds.rewindLatestRound, second);
-      expect((await series())!.repeats).toBe(false);
-    },
-  );
-
-  test("a session that fails to start by itself is still followed", async () => {
-    const { t, owner, event, tournamentId, join, read, sessions } =
-      await setup();
     await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
       playerCapacity: 4,
     });
-    await join(tournamentId, 1, 2, 3);
+    await join(1, 2, 3, 4);
+    const [{ _id }] = await sessions();
     const entries = await t.run((ctx) =>
       ctx.db
         .query("tournamentRegistrations")
         .withIndex("by_tournamentId_and_participantId", (q) =>
-          q.eq("tournamentId", tournamentId),
+          q.eq("tournamentId", _id),
         )
-        .take(3),
+        .take(4),
     );
-    // Two of the three must meet, and can't sit at two tables.
+    // Two of the four must meet, and can't sit at two tables.
     for (const [index, entry] of entries.entries())
       await owner.mutation(registrations.setFixedTable, {
         registrationId: entry._id,
         table: index + 1,
         expectedTable: null,
       });
-    await join(tournamentId, 4);
-    expect((await read()).lifecycle).toBe("upcoming");
-    expect((await sessions())[1]).toMatchObject({
-      name: "Pod #2",
-      lifecycle: "upcoming",
-    });
-  });
-
-  test("a session moved to another day doesn't hold back the next", async () => {
-    const { owner, event, tournamentId, as, join, sessions } = await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await join(tournamentId, 1, 2);
-    await as(1).mutation(registrations.cancelMyRegistration, event);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: wholeDay(nextWeek),
-    });
-    await join((await sessions())[1]._id, 3, 4);
-    expect((await sessions()).map((row) => row.name)).toEqual([
-      "Pod",
-      "Pod #2",
-      "Pod #3",
+    for (const n of [1, 2, 3, 4])
+      await as(n).mutation(api.tournaments.player.checkInSelf, {
+        tournamentId: _id,
+      });
+    await settle();
+    await join(5, 6, 7, 8);
+    expect(await sessions()).toMatchObject([
+      { name: "Pod #1", lifecycle: "upcoming", confirmedRegistrationCount: 4 },
+      { name: "Pod #2", lifecycle: "upcoming", confirmedRegistrationCount: 4 },
     ]);
   });
 
-  test("an earlier session with room stays shared after the newest is cancelled", async () => {
-    const { t, owner, event, tournamentId, as, join, series, sessions } =
-      await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
+  test("undoing a start leaves the line running", async () => {
+    const { owner, join, series, sessions, settle } = await setup();
+    await join(1, 2);
+    await owner.mutation(rounds.rewindLatestRound, {
+      tournamentId: (await sessions())[0]._id,
     });
-    await join(tournamentId, 1, 2);
-    await as(1).mutation(registrations.cancelMyRegistration, event);
-    const next = { tournamentId: (await sessions())[1]._id };
-    await owner.mutation(lifecycle.cancelTournament, next);
+    await settle();
+    await join(3, 4);
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "upcoming",
+      "in_progress",
+    ]);
     expect((await series())!.repeats).toBe(true);
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
-      newest: { _id: next.tournamentId, lifecycle: "cancelled" },
-      registering: { _id: tournamentId },
-    });
-    // One with room is described ahead of a newer full one.
-    await rawSeed(t, "a newer full session at another price", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "upcoming",
-        confirmedRegistrationCount: 2,
-        entryFeeCents: 900,
-      }),
-    );
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
-      registering: { _id: tournamentId },
-    });
-    await rawSeed(t, "the newest cancelled again", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "cancelled",
-      }),
-    );
-    // One already open is described ahead of a newer one that ends first.
-    await rawSeed(t, "a newer session opening later the same day", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "upcoming",
-        registration: "open",
-        confirmedRegistrationCount: 0,
-        startDate: today.closesAt - 3_600_000,
-        onDemand: {
-          opensAt: today.closesAt - 7_200_000,
-          closesAt: today.closesAt - 3_600_000,
-        },
-      }),
-    );
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
-      registering: { _id: tournamentId },
-    });
-    // Unless its Player Meeting is under way, so the next one is a better bet.
-    const inMeeting = (playerMeetingStatus: "in_progress" | undefined) =>
-      rawSeed(t, "the earlier session's meeting", async (ctx) => {
-        const phase = await ctx.db
-          .query("tournamentPhases")
-          .withIndex("by_tournamentId_and_phaseOrder", (q) =>
-            q.eq("tournamentId", tournamentId),
-          )
-          .first();
-        await ctx.db.patch("tournamentPhases", phase!._id, {
-          playerMeetingStatus,
-        });
-      });
-    await inMeeting("in_progress");
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
-      registering: { _id: next.tournamentId },
-    });
-    await inMeeting(undefined);
-    // Or unless the organizer closed it while another is open.
-    await owner.mutation(lifecycle.setRegistration, {
+  });
+
+  test("the line decides what is shared, whichever session the organizer is on", async () => {
+    const { owner, event, tournamentId, join, sessions } = await setup();
+    await join(1, 2);
+    const session = { tournamentId: (await sessions())[0]._id };
+    await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
-      registration: "closed",
+      name: "Evening pod",
     });
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
-      registering: { _id: next.tournamentId },
-    });
-    await owner.mutation(lifecycle.setRegistration, {
-      ...event,
-      registration: "open",
-    });
-    await rawSeed(t, "the newest cancelled once more", (ctx) =>
-      ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "cancelled",
-      }),
-    );
-    // The public code of the newest session opens no private one.
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
       visibility: "private",
     });
-    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+    const about = () => owner.query(api.series.forTournament, session);
+    expect(await about()).toMatchObject({
+      name: "Evening pod",
+      repeats: true,
+      repeatHours: today,
+      line: { _id: tournamentId, lifecycle: "upcoming" },
+      newest: { _id: tournamentId, visibility: "private" },
+      registering: { _id: tournamentId },
+      upcoming: [],
+    });
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(await about()).toMatchObject({
+      line: { _id: tournamentId, lifecycle: "cancelled" },
+      newest: { _id: tournamentId },
       registering: null,
     });
   });
 
-  test("turned on ahead of time, it opens a session as its hours begin", async () => {
-    const { t, owner, event, series, sessions, settle } = await setup({
-      startDate: Date.parse("2027-03-08T12:00Z"),
-    });
-    await owner.mutation(lifecycle.cancelTournament, event);
-    expect((await series())!.repeats).toBe(false);
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    await settle();
-    expect(await sessions()).toHaveLength(1);
-    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
-    await t.finishInProgressScheduledFunctions();
-    await settle();
-    expect((await sessions())[1]).toMatchObject({
-      name: "Pod #2",
-      lifecycle: "upcoming",
-    });
-  });
-
-  test("a full session that check-in holds opens one next session", async () => {
-    const { owner, event, tournamentId, as, join, read, sessions, settle } =
-      await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await join(tournamentId, 1, 2);
-    expect((await read()).lifecycle).toBe("upcoming");
-    expect(await sessions()).toHaveLength(2);
-    // A seat opens again and is taken again. The second still has room.
-    await as(1).mutation(registrations.cancelMyRegistration, event);
-    await settle();
-    await join(tournamentId, 3);
-    expect(await sessions()).toHaveLength(2);
-  });
-
-  test("rewinding round one keeps the next session", async () => {
-    const { owner, event, tournamentId, join, series, sessions, settle } =
-      await setup();
-    await join(tournamentId, 1, 2);
-    await owner.mutation(rounds.rewindLatestRound, event);
-    await settle();
-    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "upcoming",
-      "upcoming",
-    ]);
-    expect((await series())!.repeats).toBe(true);
-  });
-
-  test("the last session ends after its last start and none follows", async () => {
-    const { t, tournamentId, join, sessions, series, settle } = await setup();
-    await join(tournamentId, 1, 2);
-    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
-    await t.finishInProgressScheduledFunctions();
-    await settle();
-    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "in_progress",
-      "cancelled",
-    ]);
-    await t.mutation(internal.series.openNext, {
-      seriesId: (await series())!._id,
-    });
-    expect(await sessions()).toHaveLength(2);
-  });
-
-  test("a session filled before it opens is followed as its hours begin", async () => {
-    const { t, owner, event, sessions, read, settle } = await setup({
-      startDate: Date.parse("2027-03-08T12:00Z"),
-      isTestEvent: true,
-    });
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await owner.mutation(api.tournaments.testing.seedTestPlayers, {
-      ...event,
-      count: 2,
-    });
-    await settle();
-    expect((await read()).confirmedRegistrationCount).toBe(2);
-    expect(await sessions()).toHaveLength(1);
-    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
-    await t.finishInProgressScheduledFunctions();
-    await settle();
-    expect(await sessions()).toHaveLength(2);
-  });
-
-  test("a queue or personal invitations rule it out", async () => {
-    const { owner, event, tournamentId, join, sessions } = await setup();
-    for (const conflict of [{ inviteOnly: true }, { automaticWaitlist: true }])
-      await expect(
-        owner.mutation(lifecycle.updateTournamentSetup, {
-          ...event,
-          ...conflict,
-        }),
-      ).rejects.toThrow("Turn off Keep running first");
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      inviteOnly: true,
-    });
-    await expect(
-      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
-    ).rejects.toThrow("for Pod first");
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      inviteOnly: false,
-    });
-    await join(tournamentId, 1, 2);
-    expect(await sessions()).toHaveLength(1);
-  });
-
-  test("the newest session decides, whichever one the organizer is on", async () => {
-    const { owner, event, tournamentId, join, sessions, settle } =
-      await setup();
-    await join(tournamentId, 1, 2);
-    const next = { tournamentId: (await sessions())[1]._id };
+  test("personal invitations rule out Keep running", async () => {
+    const { owner, event } = await setup();
     const setRepeats = (repeats: boolean) =>
       owner.mutation(api.series.setRepeats, { ...event, repeats });
+    const setInviteOnly = (inviteOnly: boolean) =>
+      owner.mutation(lifecycle.updateTournamentSetup, { ...event, inviteOnly });
+    await expect(setInviteOnly(true)).rejects.toThrow(
+      "Turn off Keep running first",
+    );
     await setRepeats(false);
-    for (const limit of ["inviteOnly", "automaticWaitlist"]) {
-      await owner.mutation(lifecycle.updateTournamentSetup, {
-        ...next,
-        [limit]: true,
-      });
-      await expect(setRepeats(true)).rejects.toThrow("for Pod #2 first");
-      await owner.mutation(lifecycle.updateTournamentSetup, {
-        ...next,
-        [limit]: false,
-      });
-    }
-
+    await setInviteOnly(true);
+    await expect(setRepeats(true)).rejects.toThrow("Invite only for Pod first");
+    await setInviteOnly(false);
     await setRepeats(true);
-    await settle();
-    expect(await sessions()).toHaveLength(2);
-
-    // Shared links follow it too.
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...next,
-      name: "Evening pod",
-    });
-    await owner.mutation(lifecycle.updateTournamentVisibility, {
-      ...next,
-      visibility: "private",
-    });
-    expect(await owner.query(api.series.forTournament, event)).toMatchObject({
-      name: "Evening pod",
-      newest: { _id: next.tournamentId, visibility: "private" },
-    });
   });
 
-  test("a session ending before the others leaves the series one with room", async () => {
-    const { t, owner, event, tournamentId, as, join, sessions, settle } =
+  test("a paid one is created only while the organization can be paid", async () => {
+    const { t, owner, organizationId, event, read, sessions, settle } =
       await setup();
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await join(tournamentId, 1, 2);
-    await as(1).mutation(registrations.cancelMyRegistration, event);
-    const closesAt = Date.now() + 3_600_000;
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: { opensAt: today.opensAt, closesAt },
-    });
-    // The seat left in the first is why none follows the second yet.
-    await join((await sessions())[1]._id, 3, 4);
-    expect(await sessions()).toHaveLength(2);
-    vi.advanceTimersByTime(closesAt + 1 - Date.now());
-    await t.finishInProgressScheduledFunctions();
-    await settle();
-    expect(
-      (await sessions()).map((row) => [row.name, row.lifecycle]),
-    ).toMatchObject([
-      ["Pod", "cancelled"],
-      ["Pod #2", expect.any(String)],
-      ["Pod #3", "upcoming"],
-    ]);
-  });
-
-  test("a later last start reopens a series that check-in was holding", async () => {
-    const { t, owner, event, tournamentId, join, sessions, settle } =
-      await setup({ repeats: false });
-    await owner.mutation(registrations.setCheckInEnabled, {
-      ...event,
-      enabled: true,
-    });
-    await join(tournamentId, 1, 2);
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    vi.setSystemTime(today.closesAt + 1);
-    await t.finishInProgressScheduledFunctions();
-    await settle();
-    expect(await sessions()).toHaveLength(1);
-    const onDemand = {
-      opensAt: Date.now() - 3_600_000,
-      closesAt: Date.now() + 3_600_000,
-    };
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand,
-    });
-    await settle();
-    expect((await sessions())[1]).toMatchObject({ name: "Pod #2", onDemand });
-  });
-
-  test("a series moves with its newest session", async () => {
-    const { t, owner, event, tournamentId, join, series, sessions, settle } =
-      await setup();
-    await join(tournamentId, 1, 2);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      tournamentId: (await sessions())[1]._id,
-      onDemand: wholeDay(nextWeek),
-    });
-    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    await settle();
-    expect(await sessions()).toHaveLength(2);
-    expect((await series())!.repeats).toBe(true);
-    vi.setSystemTime(nextWeek);
-    await join((await sessions())[1]._id, 3, 4);
-    expect((await sessions()).map((row) => row.name)).toEqual([
-      "Pod",
-      "Pod #2",
-      "Pod #3",
-    ]);
-    await t.finishInProgressScheduledFunctions();
-  });
-
-  test("seating a draft opens the next one", async () => {
-    const { tournamentId, join, read, sessions } = await setup({ draft: true });
-    await join(tournamentId, 1, 2);
-    expect((await read()).lifecycle).toBe("in_progress");
-    expect((await sessions())[1]).toMatchObject({
-      name: "Pod #2",
-      format: "draft",
-      lifecycle: "upcoming",
-    });
-  });
-
-  test("a paid session is followed only while the organization can be paid", async () => {
-    const {
-      t,
-      owner,
-      organizationId,
-      event,
-      addGuest,
-      read,
-      sessions,
-      settle,
-    } = await setup();
     const { createdBy } = await read();
     const account = await rawSeed(t, "payouts without Stripe", (ctx) =>
       ctx.db.insert("organizationStripeAccounts", {
@@ -804,47 +401,46 @@ describe("a series that keeps running", () => {
       ...event,
       entryFeeCents: 1500,
     });
-    const fill = async (session: Id<"tournaments">, players: number[]) => {
-      for (const n of players) await addGuest(session, n);
+    // Staff take these players' money themselves.
+    const addPlayer = async (n: number) => {
+      await owner.mutation(registrations.addGuest, {
+        ...event,
+        displayName: `Player ${n}`,
+      });
+      await settle();
     };
-    await fill(event.tournamentId, [1, 2]);
-    const [, second] = await sessions();
-    expect(second.entryFeeCents).toBe(1500);
+    for (const n of [1, 2]) await addPlayer(n);
+    expect(await sessions()).toMatchObject([{ entryFeeCents: 1500 }]);
     const setReady = (payoutsReady: boolean) =>
       rawSeed(t, "change payouts", (ctx) =>
         ctx.db.patch("organizationStripeAccounts", account, { payoutsReady }),
       );
     await setReady(false);
-    await fill(second._id, [3, 4]);
-    expect(await sessions()).toHaveLength(2);
-    const restart = () =>
-      owner.mutation(api.series.setRepeats, { ...event, repeats: true });
-    await expect(restart()).rejects.toThrow("Stripe account");
-    await setReady(true);
-    await restart();
-    await settle();
-    expect(await sessions()).toHaveLength(3);
-  });
-
-  test("an inactive organization opens nothing", async () => {
-    const { t, organizationId, tournamentId, join, series, sessions } =
-      await setup({ repeats: false });
-    await join(tournamentId, 1, 2);
-    const { _id: seriesId } = (await series())!;
-    await t.run(async (ctx) => {
-      await ctx.db.patch("eventSeries", seriesId, {
-        repeats: true,
-      });
-      await ctx.db.patch("organizations", organizationId, {
-        status: "archived",
-      });
-    });
-    await t.mutation(internal.series.openNext, { seriesId });
+    for (const n of [3, 4]) await addPlayer(n);
     expect(await sessions()).toHaveLength(1);
+    await expect(
+      owner.mutation(api.series.createSession, event),
+    ).rejects.toThrow("Stripe account");
+    await setReady(true);
+    await owner.mutation(api.series.createSession, event);
+    await settle();
+    expect(await sessions()).toHaveLength(2);
   });
 
-  test("a convention's next session stays on its schedule", async () => {
-    const { t, owner, organizationId, join } = await setup();
+  test("an inactive organization creates none", async () => {
+    const { t, organizationId, tournamentId, as, event, sessions } =
+      await setup();
+    for (const n of [1, 2])
+      await as(n).mutation(registrations.registerSelf, event);
+    await t.run((ctx) =>
+      ctx.db.patch("organizations", organizationId, { status: "archived" }),
+    );
+    await t.mutation(internal.series.seat, { lineId: tournamentId });
+    expect(await sessions()).toEqual([]);
+  });
+
+  test("a convention's sessions stay on its schedule", async () => {
+    const { t, owner, as, organizationId, settle } = await setup();
     const conventionId = await owner.mutation(
       api.conventions.lifecycle.createConvention,
       {
@@ -862,7 +458,7 @@ describe("a series that keeps running", () => {
       api.conventions.events.createTournamentForConvention,
       {
         conventionId,
-        name: "Draft #7",
+        name: "Draft",
         onDemand: today,
         repeats: true,
         playerCapacity: 2,
@@ -871,11 +467,15 @@ describe("a series that keeps running", () => {
       },
     );
     await owner.mutation(lifecycle.publishTournament, { tournamentId });
-    await join(tournamentId, 1, 2);
-    const next = await t.run((ctx) =>
-      ctx.db.query("tournaments").order("desc").first(),
-    );
-    expect(next).toMatchObject({ name: "Draft #8", conventionId });
+    const fill = async (...players: number[]) => {
+      for (const n of players)
+        await as(n).mutation(registrations.registerSelf, { tournamentId });
+      await settle();
+    };
+    await fill(1, 2);
+    const newest = () =>
+      t.run((ctx) => ctx.db.query("tournaments").order("desc").first());
+    expect(await newest()).toMatchObject({ name: "Draft #1", conventionId });
     const attached = await t.run(async (ctx) =>
       (await ctx.db.query("conventionAuditEvents").take(50)).filter(
         (row) => row.event.type === "tournament_attached",
@@ -885,76 +485,112 @@ describe("a series that keeps running", () => {
       "organizer",
       "system",
     ]);
+    for (const n of [3, 4])
+      await as(n).mutation(registrations.registerSelf, { tournamentId });
     await t.run((ctx) =>
       ctx.db.patch("conventions", conventionId, { lifecycle: "completed" }),
     );
+    await settle();
+    expect((await newest())?.name).toBe("Draft #1");
     await expect(
-      owner.mutation(api.series.setRepeats, { tournamentId, repeats: true }),
+      owner.mutation(api.series.createSession, { tournamentId }),
     ).rejects.toThrow("is over");
   });
 });
 
 describe("a series' own link", () => {
   test("each code always opens the page it was printed for", async () => {
-    const { t, as, tournamentId, join, series, sessions } = await setup();
+    const { t, as, join, read, series, sessions } = await setup();
     const parent = (await series())!;
-    await join(tournamentId, 1, 2);
-    const [first, second] = await sessions();
+    await join(1, 2);
+    const line = await read();
+    const [first] = await sessions();
     for (const client of [t, as(1), as(3)]) {
       const opens = (code: string) =>
         client.query(invites.resolveJoinCode, { code });
-      expect(await opens(first.publicCode)).toEqual({
-        publicCode: first.publicCode,
-      });
-      expect(await opens(second.publicCode)).toEqual({
-        publicCode: second.publicCode,
-      });
+      for (const { publicCode } of [line, first])
+        expect(await opens(publicCode)).toEqual({ publicCode });
       expect(await opens(parent.publicCode)).toEqual({
         seriesCode: parent.publicCode,
       });
     }
-    const page = await t.query(lifecycle.getPublicTournament, {
-      publicCode: first.publicCode,
-    });
-    expect(page?.series).toEqual({ publicCode: parent.publicCode });
+    for (const { publicCode } of [line, first]) {
+      const page = await t.query(lifecycle.getPublicTournament, { publicCode });
+      expect(page?.series).toEqual({ publicCode: parent.publicCode });
+    }
   });
 
-  test("the page shows a player's seats and the session with room", async () => {
-    const { t, as, tournamentId, join, addGuest, series, sessions } =
-      await setup();
+  test("the page shows the line, a player's place in it and their seat", async () => {
+    const { t, as, join, addGuest, read, series, sessions } = await setup({
+      checkIn: true,
+    });
     const { publicCode } = (await series())!;
-    await join(tournamentId, 1, 2);
-    const [first, second] = await sessions();
-    await addGuest(second._id, 3);
-    const page = (client: { query: typeof t.query }) =>
-      client.query(api.series.get, { publicCode });
+    await join(1, 2);
+    await addGuest(3);
+    const [first] = await sessions();
+    const page = async (client: { query: typeof t.query }) =>
+      (await client.query(api.series.get, { publicCode }))!;
     expect(await page(t)).toMatchObject({
       name: "Pod",
       publicCode,
+      line: {
+        publicCode: (await read()).publicCode,
+        lifecycle: "upcoming",
+        registeredCount: 1,
+        playerCapacity: 2,
+        place: null,
+        canClaim: false,
+        checkInMinutes: 5,
+        repeats: true,
+      },
       sessions: [
-        { publicCode: first.publicCode, lifecycle: "in_progress" },
         {
-          publicCode: second.publicCode,
-          name: "Pod #2",
+          publicCode: first.publicCode,
+          name: "Pod #1",
           lifecycle: "upcoming",
-          registeredCount: 1,
-          canClaim: false,
+          forming: true,
+          checkedIn: false,
         },
       ],
     });
-    expect((await page(as(1)))!.sessions.map((row) => row.entryStatus)).toEqual(
-      ["confirmed", undefined],
-    );
-    expect((await page(as(3)))!.sessions.map((row) => row.canClaim)).toEqual([
-      false,
-      true,
-    ]);
+    expect((await page(t)).sessions[0].checkInBy).toBeUndefined();
+    expect((await page(as(1))).sessions[0]).toMatchObject({
+      entryStatus: "confirmed",
+      checkInBy: expect.any(Number),
+      checkedIn: false,
+    });
+    await as(1).mutation(api.tournaments.player.checkInSelf, {
+      tournamentId: first._id,
+    });
+    const own = (await page(as(1))).sessions[0];
+    expect(own.checkedIn).toBe(true);
+    expect(own.checkInBy).toBeUndefined();
+    expect((await page(as(3))).line).toMatchObject({ canClaim: true });
+    await as(4).mutation(registrations.registerSelf, {
+      tournamentId: (await read())._id,
+    });
+    expect((await page(as(4))).line).toMatchObject({
+      entryStatus: "confirmed",
+      place: 2,
+    });
   });
 
-  test("a session links to its series only when it lists another", async () => {
-    const { owner, as, t, event, tournamentId, join, read, series, sessions } =
-      await setup();
-    const { publicCode } = await read();
+  test("a closed line leaves the page to its sessions", async () => {
+    const { t, owner, event, join, series } = await setup();
+    const { publicCode } = (await series())!;
+    await join(1, 2);
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(await t.query(api.series.get, { publicCode })).toMatchObject({
+      name: "Pod",
+      line: null,
+      sessions: [{ name: "Pod #1" }],
+    });
+  });
+
+  test("a session links to its series only when the viewer could open more there", async () => {
+    const { owner, as, t, event, join, series, sessions } = await setup();
+    await join(1, 2);
+    const [{ publicCode }] = await sessions();
     const parent = (await series())!.publicCode;
     const link = async (n?: number, inviteCode?: string) =>
       (
@@ -963,48 +599,45 @@ describe("a series' own link", () => {
           inviteCode,
         })
       )?.series;
-    expect(await link()).toBeNull();
-    await join(tournamentId, 1, 2);
     expect(await link()).toEqual({ publicCode: parent });
     await owner.mutation(lifecycle.updateTournamentVisibility, {
-      tournamentId: (await sessions())[1]._id,
+      ...event,
       visibility: "private",
     });
-    expect(await link(1)).toBeNull();
+    expect(await link(3)).toBeNull();
     const code = await owner.mutation(invites.createInviteLink, event);
-    expect(await link(1, code)).toEqual({
+    expect(await link(3, code)).toEqual({
       publicCode: parent,
       inviteCode: code,
     });
     await owner.mutation(invites.regenerateInviteLink, event);
-    expect(await link(1, code)).toBeNull();
+    expect(await link(3, code)).toBeNull();
   });
 
   test("a session with room stays listed however many full ones follow it", async () => {
-    const { t, tournamentId, series, read } = await setup();
+    const { t, join, series, sessions } = await setup({ checkIn: true });
     const { publicCode } = (await series())!;
-    const first = await read();
+    await join(1, 2);
+    const [first] = await sessions();
     await rawSeed(t, "a long day of full sessions", async (ctx) => {
       const { _id, _creationTime, ...copy } = first;
+      await ctx.db.patch("tournaments", _id, { confirmedRegistrationCount: 1 });
       for (let i = 0; i < 60; i++)
-        await ctx.db.insert("tournaments", {
-          ...copy,
-          publicCode: `X${i}`,
-          confirmedRegistrationCount: copy.playerCapacity,
-        });
+        await ctx.db.insert("tournaments", { ...copy, publicCode: `X${i}` });
     });
     const page = await t.query(api.series.get, { publicCode });
     expect(page?.sessions).toHaveLength(51);
-    expect(page?.sessions.at(-1)?._id).toBe(tournamentId);
+    expect(page?.sessions.at(-1)?._id).toBe(first._id);
   });
 
   test("finished sessions stay listed behind private ones, ten at most", async () => {
-    const { t, tournamentId, series, read } = await setup();
+    const { t, join, series, sessions } = await setup();
     const { publicCode } = (await series())!;
-    const first = await read();
+    await join(1, 2);
+    const [first] = await sessions();
     const add = (count: number, visibility: "public" | "private") =>
       rawSeed(t, `${count} finished ${visibility} sessions`, async (ctx) => {
-        await ctx.db.patch("tournaments", tournamentId, {
+        await ctx.db.patch("tournaments", first._id, {
           lifecycle: "completed",
         });
         const { _id, _creationTime, ...copy } = first;
@@ -1022,13 +655,19 @@ describe("a series' own link", () => {
         (session) => session._id,
       );
     await add(20, "private");
-    expect(await ids()).toEqual([tournamentId]);
+    expect(await ids()).toEqual([first._id]);
     await add(12, "public");
     expect(await ids()).toHaveLength(10);
   });
 
   test("a free seat held for the queue says so", async () => {
-    const { t, tournamentId, series } = await setup({ repeats: false });
+    const { t, owner, event, tournamentId, series } = await setup({
+      onDemand: false,
+    });
+    await owner.mutation(api.series.addTimes, {
+      ...event,
+      startDates: [nextWeek],
+    });
     const { publicCode } = (await series())!;
     const busy = async () =>
       (await t.query(api.series.get, { publicCode }))?.sessions[0].queueBusy;
@@ -1044,11 +683,14 @@ describe("a series' own link", () => {
   });
 
   test("a player's own session stays listed however many follow it", async () => {
-    const { t, as, tournamentId, join, series, sessions } = await setup();
+    const { t, as, owner, event, join, series, sessions } = await setup();
     const { publicCode } = (await series())!;
-    await join(tournamentId, 1, 2);
-    const [first, second] = await sessions();
-    await join(second._id, 1);
+    await join(1, 2);
+    const [first] = await sessions();
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
     await rawSeed(t, "a long day of private sessions", async (ctx) => {
       const { _id, _creationTime, ...copy } = first;
       for (let i = 0; i < 60; i++)
@@ -1057,19 +699,13 @@ describe("a series' own link", () => {
           publicCode: `X${i}`,
           visibility: "private",
         });
-      for (const id of [_id, second._id])
-        await ctx.db.patch("tournaments", id, { visibility: "private" });
+      await ctx.db.patch("tournaments", _id, { visibility: "private" });
     });
     const page = await as(1).query(api.series.get, { publicCode });
-    expect(page?.sessions.map((row) => row._id)).toContain(tournamentId);
+    expect(page?.sessions.map((row) => row._id)).toContain(first._id);
     expect(
       await as(1).query(invites.resolveJoinCode, { code: publicCode }),
     ).toEqual({ seriesCode: publicCode });
-    // Their other seat is reason enough to link from this one.
-    const own = await as(1).query(lifecycle.getPublicTournament, {
-      publicCode: first.publicCode,
-    });
-    expect(own?.series).toEqual({ publicCode });
   });
 
   test("a draft or unknown series opens nothing", async () => {
@@ -1087,9 +723,8 @@ describe("a series' own link", () => {
     });
   });
 
-  test("one invite link opens every private session until it is replaced", async () => {
-    const { owner, as, event, tournamentId, join, series, sessions } =
-      await setup();
+  test("one invite link opens the line and every private session until it is replaced", async () => {
+    const { owner, as, event, settle, series, sessions } = await setup();
     const { publicCode } = (await series())!;
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
@@ -1098,13 +733,13 @@ describe("a series' own link", () => {
     const code = await owner.mutation(invites.createInviteLink, event);
     for (const n of [1, 2])
       await as(n).mutation(registrations.registerSelf, {
-        tournamentId,
+        ...event,
         inviteCode: code,
       });
-    await join(tournamentId);
-    const [, second] = await sessions();
-    expect(second.visibility).toBe("private");
-    const next = { tournamentId: second._id };
+    await settle();
+    const [first] = await sessions();
+    expect(first.visibility).toBe("private");
+    const session = { tournamentId: first._id };
     const late = as(3);
     expect(
       await late.query(invites.resolveJoinCode, { code: publicCode }),
@@ -1117,27 +752,30 @@ describe("a series' own link", () => {
       publicCode,
       inviteCode: code,
     });
-    expect(page?.sessions).toHaveLength(2);
+    expect(page).toMatchObject({
+      line: { lifecycle: "upcoming" },
+      sessions: [{ name: "Pod #1" }],
+    });
     // Without the link, a player sees only the session they are in.
     const own = await as(1).query(api.series.get, { publicCode });
-    expect(own?.sessions.map((row) => row.name)).toEqual(["Pod"]);
+    expect(own?.sessions.map((row) => row.name)).toEqual(["Pod #1"]);
     await expect(
-      late.mutation(registrations.registerSelf, next),
+      late.mutation(registrations.registerSelf, event),
     ).rejects.toThrow();
     await late.mutation(registrations.registerSelf, {
-      ...next,
+      ...event,
       inviteCode: code,
     });
 
     // Rotating or removing it from any session changes the one link.
-    expect(await owner.query(invites.getInviteLink, next)).toEqual({ code });
-    const rotated = await owner.mutation(invites.regenerateInviteLink, next);
+    expect(await owner.query(invites.getInviteLink, session)).toEqual({ code });
+    const rotated = await owner.mutation(invites.regenerateInviteLink, session);
     expect(await owner.query(invites.getInviteLink, event)).toEqual({
       code: rotated,
     });
     expect(await as(4).query(invites.resolveJoinCode, { code })).toBeNull();
     await owner.mutation(invites.disableInviteLink, event);
-    expect(await owner.query(invites.getInviteLink, next)).toBeNull();
+    expect(await owner.query(invites.getInviteLink, session)).toBeNull();
   });
 });
 
@@ -1170,16 +808,35 @@ test("a copy starts its own series that repeats like the original", async () => 
   expect(copy!.repeats).toBe(true);
 });
 
-test("deleting the open test session stops the series", async () => {
-  const { owner, tournamentId, join, series, sessions } = await setup({
-    isTestEvent: true,
+test("deleting a test event's line leaves its sessions playing", async () => {
+  const { t, owner, as, event, tournamentId, join, read, series, settle } =
+    await setup({ isTestEvent: true });
+  await join(1, 2, 3, 4);
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
   });
-  await join(tournamentId, 1, 2);
-  await owner.mutation(lifecycle.deleteTournament, {
-    tournamentId: (await sessions())[1]._id,
-  });
-  expect(await sessions()).toHaveLength(1);
-  expect((await series())!.repeats).toBe(false);
+  await join(5, 6);
+  const { _id: seriesId } = (await series())!;
+  await owner.mutation(lifecycle.deleteTournament, event);
+  await settle();
+  const left = await t.run((ctx) =>
+    ctx.db
+      .query("tournaments")
+      .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId))
+      .take(10),
+  );
+  expect(left.map((row) => row._id)).not.toContain(tournamentId);
+  expect(left).toHaveLength(3);
+  expect(
+    await owner.query(api.series.forTournament, { tournamentId: left[0]._id }),
+  ).toMatchObject({ line: null });
+  // One still checking in goes on to play.
+  const forming = { tournamentId: left[2]._id };
+  for (const n of [5, 6])
+    await as(n).mutation(api.tournaments.player.checkInSelf, forming);
+  await settle();
+  expect((await read(forming.tournamentId)).lifecycle).toBe("in_progress");
 });
 
 test("deleting the last session deletes its series and invite link", async () => {
@@ -1215,7 +872,7 @@ describe("organizer review and suspension", () => {
     };
   }
 
-  test("a full session waits out a suspension, then starts and is followed", async () => {
+  test("a full line waits out a suspension, then its session starts", async () => {
     const context = await decided();
     const { as, event, settle, read, sessions } = context;
     for (const n of [1, 2])
@@ -1226,55 +883,40 @@ describe("organizer review and suspension", () => {
       lifecycle: "upcoming",
       suspended: true,
     });
-    expect(await sessions()).toHaveLength(1);
+    expect(await sessions()).toEqual([]);
 
     await context.reinstate();
     await settle();
-    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "in_progress",
-      "upcoming",
-    ]);
-  });
-
-  test("a series whose session started before a suspension resumes after it", async () => {
-    const context = await decided({ repeats: false });
-    const { t, tournamentId, join, series, settle, sessions } = context;
-    await join(tournamentId, 1, 2);
-    const seriesId = (await series())!._id;
-    await rawSeed(t, "Keep running turned on as the suspension lands", (ctx) =>
-      ctx.db.patch("eventSeries", seriesId, { repeats: true }),
-    );
-    await context.suspend();
-    await t.mutation(internal.series.openNext, { seriesId });
-    await settle();
-    expect(await sessions()).toHaveLength(1);
-    await context.reinstate();
-    await settle();
-    expect(await sessions()).toHaveLength(2);
+    expect(await sessions()).toMatchObject([{ lifecycle: "in_progress" }]);
   });
 
   // The sweep only revisits marked events, so one it hasn't reached yet has to
   // be marked by whatever the suspension stopped.
   test("a start refused before the sweep arrives is not lost", async () => {
     const context = await decided();
-    const { t, as, event, read } = context;
+    const { t, as, event, tournamentId, read, sessions, settle } = context;
     for (const n of [1, 2])
       await as(n).mutation(registrations.registerSelf, event);
+    await t.mutation(internal.series.seat, { lineId: tournamentId });
+    const [{ _id }] = await sessions();
     await context.suspend();
-    await rawSeed(t, "an event the sweep has not reached", (ctx) =>
-      ctx.db.patch("tournaments", event.tournamentId, { suspended: undefined }),
+    await rawSeed(t, "a session the sweep has not reached", (ctx) =>
+      ctx.db.patch("tournaments", _id, { suspended: undefined }),
     );
-    await t.mutation(internal.tournaments.lifecycle.startOnDemand, event);
-    expect(await read()).toMatchObject({
+    await t.mutation(internal.series.start, { tournamentId: _id });
+    expect(await read(_id)).toMatchObject({
       lifecycle: "upcoming",
       suspended: true,
     });
+    await context.reinstate();
+    await settle();
+    expect((await read(_id)).lifecycle).toBe("in_progress");
   });
 
-  test("an unfilled session still ends after its last start during a suspension", async () => {
+  test("a line still closes after its last start during a suspension", async () => {
     const context = await decided();
-    const { tournamentId, join, read, settle } = context;
-    await join(tournamentId, 1);
+    const { join, read, settle } = context;
+    await join(1);
     await context.suspend();
     await settle();
     vi.setSystemTime(today.closesAt + 1);
@@ -1285,7 +927,7 @@ describe("organizer review and suspension", () => {
   test("a suspended series opens only for the players in it", async () => {
     const context = await decided();
     const { as, owner, tournamentId, inviteCode, join, series } = context;
-    await join(tournamentId, 1);
+    await join(1);
     const { publicCode } = (await series())!;
     const page = (viewer: typeof owner) =>
       viewer.query(api.series.get, { publicCode, inviteCode });
@@ -1309,7 +951,8 @@ describe("organizer review and suspension", () => {
     expect(await page(as(1))).toMatchObject({
       organizationName: null,
       suspended: true,
-      sessions: [{ entryStatus: "confirmed" }],
+      line: { entryStatus: "confirmed" },
+      sessions: [],
     });
 
     await context.reinstate();
@@ -1319,7 +962,7 @@ describe("organizer review and suspension", () => {
 
   test("an unreviewed organizer's private series is labelled, and a rejected one opens nothing more", async () => {
     const context = await decided();
-    const { owner, event, as, tournamentId, inviteCode, join } = context;
+    const { owner, event, as, inviteCode } = context;
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
       visibility: "private",
@@ -1331,27 +974,23 @@ describe("organizer review and suspension", () => {
       organizationName: "Test Org",
       organizerReviewed: false,
     });
-    for (const n of [1, 2])
-      await as(n).mutation(registrations.registerSelf, {
-        tournamentId,
-        inviteCode,
-      });
-    await context.settle();
-    const [, second] = await context.sessions();
-    expect(second).toMatchObject({ visibility: "private" });
+    const fill = async (...players: number[]) => {
+      for (const n of players)
+        await as(n).mutation(registrations.registerSelf, {
+          ...event,
+          inviteCode,
+        });
+      await context.settle();
+    };
+    await fill(1, 2);
+    expect(await context.sessions()).toMatchObject([{ visibility: "private" }]);
 
     await context.review("rejected");
     expect(await page()).toMatchObject({ organizationName: null });
-    for (const n of [3, 4])
-      await as(n).mutation(registrations.registerSelf, {
-        tournamentId: second._id,
-        inviteCode,
-      });
-    await join(second._id);
-    expect((await context.read(second._id)).lifecycle).toBe("in_progress");
-    expect(await context.sessions()).toHaveLength(2);
+    await fill(3, 4);
+    expect(await context.sessions()).toHaveLength(1);
     await expect(
-      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+      owner.mutation(api.series.createSession, event),
     ).rejects.toThrow("name was not approved");
   });
 
@@ -1370,33 +1009,36 @@ describe("organizer review and suspension", () => {
     ).toBeNull();
     await expect(
       owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
-    ).rejects.toThrow("Only on-demand events can keep running.");
+    ).rejects.toThrow("Only on-demand events have a line.");
     for (const mint of [invites.createInviteLink, invites.regenerateInviteLink])
       await expect(owner.mutation(mint, event)).rejects.toThrow(
         "A cancelled tournament cannot get a new invite link.",
       );
   });
 
-  test("cancelling a test session reset to setup keeps the link to the others", async () => {
-    const { t, owner, event, as, tournamentId, inviteCode, join, series } =
-      await decided({ isTestEvent: true });
-    await join(tournamentId, 1, 2);
+  test("cancelling a test session reset to setup keeps the link to the line", async () => {
+    const { t, owner, as, inviteCode, join, series, sessions } = await decided({
+      isTestEvent: true,
+    });
+    await join(1, 2);
     const { publicCode } = (await series())!;
+    const [{ _id }] = await sessions();
     await rawSeed(t, "as resetting a generated test event leaves it", (ctx) =>
-      ctx.db.patch("tournaments", tournamentId, { lifecycle: "setup" }),
+      ctx.db.patch("tournaments", _id, { lifecycle: "setup" }),
     );
-    await owner.mutation(lifecycle.cancelTournament, event);
+    await owner.mutation(lifecycle.cancelTournament, { tournamentId: _id });
     expect(
       await as(3).query(invites.resolveJoinCode, { code: inviteCode }),
     ).toMatchObject({ seriesCode: publicCode });
     expect(
-      (await as(3).query(api.series.get, { publicCode, inviteCode }))!.sessions,
-    ).toMatchObject([{ name: "Pod #2" }]);
+      await as(3).query(api.series.get, { publicCode, inviteCode }),
+    ).toMatchObject({ line: { name: "Pod" }, sessions: [] });
   });
 
   test("a cancelled session still manages the link its series shares", async () => {
-    const { owner, event, join, tournamentId, inviteCode } = await decided();
-    await join(tournamentId, 1, 2);
+    const { owner, join, sessions, inviteCode } = await decided();
+    await join(1, 2);
+    const event = { tournamentId: (await sessions())[0]._id };
     await owner.mutation(lifecycle.cancelTournament, event);
     expect(await owner.mutation(invites.regenerateInviteLink, event)).not.toBe(
       inviteCode,

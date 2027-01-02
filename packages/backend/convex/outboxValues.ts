@@ -82,6 +82,11 @@ export const fact = v.union(
     roundId,
   }),
   v.object({
+    kind: v.literal("check_in_started"),
+    registrationIds: v.array(v.id("tournamentRegistrations")),
+    deadline: v.number(),
+  }),
+  v.object({
     kind: v.literal("round_rewound"),
     roundId,
     reopenedRoundId: v.optional(roundId),

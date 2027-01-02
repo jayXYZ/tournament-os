@@ -283,3 +283,35 @@ test('off-mode shows the setting without suggesting outstanding work', async () 
   )
   expect(document.body.textContent).toBe('')
 })
+
+test('a seat shows its time left to check in, and a line has no totals', async () => {
+  const line = (open: boolean) => (
+    <AttendanceSummary
+      line
+      tournamentId={tournamentId}
+      onShowAwaiting={vi.fn()}
+      summary={{
+        frozenAtStart: false,
+        checkInEnabled: true,
+        canRecord: true,
+        canConfigure: open,
+        checkedIn: 0,
+        included: 0,
+        awaiting: 20,
+      }}
+    />
+  )
+  await mount(
+    <AttendanceControl
+      registration={{ ...registration, checkInBy: Date.now() + 90_000 }}
+      name="Sam"
+      editable
+    />,
+  )
+  expect(document.body.textContent).toMatch(/1:3[01] left to check in/)
+  await act(() => root.render(line(true)))
+  expect(document.body.textContent).toContain('replaced by the next player')
+  expect(document.body.textContent).not.toContain('awaiting check-in')
+  await act(() => root.render(line(false)))
+  expect(document.body.textContent).toBe('')
+})

@@ -3,11 +3,6 @@ import {
   podSizes,
 } from '@paper-pairings/shared/draft'
 import {
-  formatOpening,
-  onDemandHours,
-  onDemandRegistration,
-} from '@paper-pairings/shared/event-start'
-import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
@@ -202,40 +197,6 @@ export function describeCurrentRound(board: PairingsBoard) {
     return position.replace('round', 'Round')
   }
   return `${phaseLabel(phase, board.phases[phaseIndex - 1]?.phase)}, ${position}`
-}
-
-// The board has no clock, so it can call the start ready outside an on-demand
-// event's hours. The server refuses it, and this says so first. A full event can
-// still start after its last start, and so can one whose player meeting began.
-export function withinOnDemandHours(
-  board: PairingsBoard,
-  now: number,
-): PairingsBoard {
-  const { nextStep, tournament } = board
-  const hours = onDemandHours(tournament)
-  const window = onDemandRegistration(tournament, now)
-  if (
-    !hours ||
-    window === 'open' ||
-    (window === 'over' &&
-      (tournament.confirmedRegistrationCount >= tournament.playerCapacity ||
-        board.phases[0]?.phase.playerMeetingStatus === 'in_progress')) ||
-    (nextStep.kind !== 'startTournament' &&
-      nextStep.kind !== 'startPlayerMeeting' &&
-      nextStep.kind !== 'startDraft')
-  )
-    return board
-  return {
-    ...board,
-    nextStep: {
-      ...nextStep,
-      ready: false,
-      reason:
-        window === 'early'
-          ? `Can’t start before it opens on ${formatOpening(hours.opensAt, tournament.timeZone)}`
-          : 'The last start passed before this event filled',
-    },
-  }
 }
 
 // What seating the first draft ends, which undoing it does not bring back.

@@ -123,7 +123,6 @@ test('draft seats open their own dialog, including a player who left', async () 
       }}
       ended={false}
       undoesStart={false}
-      onDemand={false}
       revision={1}
     />,
   )

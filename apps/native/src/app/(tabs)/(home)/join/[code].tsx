@@ -98,15 +98,31 @@ function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
     return <SignInToView />;
   }
   return (
-    <EventAccess
-      code={resolution.publicCode}
-      key={`${userId}:${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
+    <JoinByCode
+      publicCode={resolution.publicCode}
       inviteCode={resolution.inviteCode}
+    />
+  );
+}
+
+function JoinByCode({
+  publicCode,
+  inviteCode,
+}: {
+  publicCode: string;
+  inviteCode?: string;
+}) {
+  const { userId } = useAuth();
+  return (
+    <EventAccess
+      code={publicCode}
+      key={`${userId}:${publicCode}:${inviteCode ?? ""}`}
+      inviteCode={inviteCode}
     >
       {(access) => (
         <JoinEvent
-          publicCode={resolution.publicCode}
-          inviteCode={resolution.inviteCode}
+          publicCode={publicCode}
+          inviteCode={inviteCode}
           access={access}
         />
       )}
@@ -115,7 +131,8 @@ function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
 }
 
 // A series' code opens its list of sessions. Each opens its own event page,
-// which registers the player; back from there returns here.
+// which registers the player; back from there returns here. An on-demand event's
+// code opens its line while that takes players.
 function JoinSeries({
   seriesCode,
   inviteCode,
@@ -148,6 +165,14 @@ function JoinSeries({
     case "signInToView":
       return <SignInToView />;
     case "ready":
+      // Players join an on-demand event's line, never one of its sessions.
+      if (read.page.line)
+        return (
+          <JoinByCode
+            publicCode={read.page.line.publicCode}
+            inviteCode={inviteCode}
+          />
+        );
       return (
         <SeriesView
           page={read.page}

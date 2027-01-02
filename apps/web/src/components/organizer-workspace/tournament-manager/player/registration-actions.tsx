@@ -185,6 +185,12 @@ export function useRegistrationActions(
   // (freeing the seat) or records a competitive drop — is server-computed on
   // the row, so the wording always matches what the server would do.
   const cancelsEntry = row.dropEffect === 'cancel'
+  // They have a seat in a line's session and haven't checked in, so dropping
+  // them gives it to the next player.
+  const skips =
+    cancelsEntry &&
+    row.registration.checkInBy !== undefined &&
+    !row.registration.attendance
 
   // What approving this row means, for the toast — read straight off the
   // effect the action renders from.
@@ -293,7 +299,11 @@ export function useRegistrationActions(
   }
   offer({
     key: 'drop',
-    label: registrationOnly ? 'Cancel registration' : 'Drop player',
+    label: registrationOnly
+      ? 'Cancel registration'
+      : skips
+        ? 'Skip player'
+        : 'Drop player',
     icon: UserMinus,
     destructive: true,
     available: row.dropEffect !== null,
@@ -427,7 +437,13 @@ export function useRegistrationActions(
           name={name}
           dropToken={reviewedDrop}
           action={
-            registrationOnly ? 'remove' : cancelsEntry ? 'cancel' : 'drop'
+            registrationOnly
+              ? 'remove'
+              : skips
+                ? 'skip'
+                : cancelsEntry
+                  ? 'cancel'
+                  : 'drop'
           }
           close={() =>
             setReviewedDrop((current) =>

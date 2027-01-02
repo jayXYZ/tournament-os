@@ -15,7 +15,9 @@ const state = vi.hoisted(() => ({
     repeats: false,
     newest: {},
     repeatHours: null as { opensAt: number; closesAt: number } | null,
+    line: null as object | null,
     upcoming: [] as Array<object>,
+    playing: [] as Array<object>,
   },
   setRepeats: vi.fn(() => Promise.resolve()),
 }))
@@ -48,12 +50,14 @@ function render(
     opensAt: 1000,
     closesAt: 2000,
   },
-  lifecycle = 'in_progress',
+  lifecycle = 'upcoming',
+  lineLifecycle = 'upcoming',
 ) {
   state.series = {
     ...state.series,
     repeats,
     repeatHours: onDemand,
+    line: { lifecycle: lineLifecycle, onDemand },
     newest: { lifecycle },
   }
   act(() =>
@@ -64,7 +68,6 @@ function render(
             _id: 'session',
             seriesId: 'series',
             lifecycle: 'in_progress',
-            onDemand: { opensAt: 1000, closesAt: 2000 },
           } as Doc<'tournaments'>
         }
       />,
@@ -92,7 +95,8 @@ test('a series has no page to open before it is published', () => {
   expect(container.querySelector('a')).toBeNull()
 })
 
-test('it ends with its day', () => {
+test('it ends with its day, or once the line closes', () => {
+  expect(render(true, undefined, 'cancelled', 'cancelled')).toBeNull()
   expect(render(true, { opensAt: 100, closesAt: 200 })).toBeNull()
   expect(container.textContent).toContain('Every session of Pod')
 })
@@ -130,6 +134,7 @@ test('a scheduled event lists its other start times and offers more', async () =
     repeats: false,
     newest: { lifecycle: 'setup' },
     repeatHours: null,
+    line: null,
     upcoming: [
       scheduled,
       {
@@ -146,7 +151,8 @@ test('a scheduled event lists its other start times and offers more', async () =
   )
   expect(rows).toHaveLength(2)
   expect(rows[0]).toContain('This session')
-  expect(rows[1]).toContain('Learn to Play #2 · 0 of 8 players')
+  expect(rows[1]).toContain('Learn to Play #2')
+  expect(rows[1]).toContain('0 of 8 players')
   expect(container.querySelector('#keep-running')).toBeNull()
 
   // Each new time keeps the gap between the last two.
@@ -184,31 +190,19 @@ test('adding the first times keeps the card while its series loads', () => {
   state.series = series
 })
 
-test('a scheduled session can stop a series whose day is over', () => {
-  state.series = {
-    ...state.series,
-    repeats: true,
-    newest: { lifecycle: 'cancelled' },
-    repeatHours: { opensAt: 1, closesAt: 2 },
-    upcoming: [],
-  }
-  renderScheduled({ seriesId: 'series' })
-  expect(container.querySelector('#keep-running')).not.toBeNull()
-  expect(button('Add start times')).toBeUndefined()
-})
-
-test('a scheduled session offers no times while an on-demand one waits', () => {
+test('a session from a line offers no start times', () => {
   const day = { opensAt: 1000, closesAt: 2000 }
   state.series = {
     ...state.series,
     repeats: false,
     newest: { lifecycle: 'upcoming', registration: 'open' },
     repeatHours: day,
-    upcoming: [scheduled, { ...scheduled, _id: 'waiting', onDemand: day }],
+    line: { lifecycle: 'upcoming', onDemand: day },
+    upcoming: [scheduled],
   }
   renderScheduled({ seriesId: 'series' })
   expect(button('Add start times')).toBeUndefined()
-  expect(container.querySelector('#keep-running')).toBeNull()
+  expect(container.querySelector('#keep-running')).not.toBeNull()
 })
 
 test('an event without a series can be repeated until it is cancelled', () => {

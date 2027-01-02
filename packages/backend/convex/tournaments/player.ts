@@ -7,7 +7,10 @@ import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "../model/errors";
+import { checkInSelf as checkIn } from "../model/attendance";
 import { applyMatchResult } from "../model/matchResults";
+import { missedSeat } from "../model/lineEntries";
+import { mySeat, mySeatValidator } from "../model/mySeat";
 import { requirePhase } from "../model/phases";
 import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
@@ -34,7 +37,9 @@ import {
   requireCompetition,
   requireTournament,
 } from "../model/tournaments";
+import { currentUserOrNull } from "../model/access";
 import { ensureCurrentUser } from "../model/users";
+import { missedCheckInValidator } from "../validators";
 import { enforceRateLimit } from "../rateLimits";
 import { matchHistory } from "../model/views";
 
@@ -164,6 +169,42 @@ export const reportMyMatchResult = mutation({
       },
     });
     return match._id;
+  },
+});
+
+// The viewer's seat in a session from a line, read by the line's ID or the
+// session's own.
+export const getMySeat = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: mySeatValidator,
+  handler: async (ctx, { tournamentId }) => {
+    const user = await currentUserOrNull(ctx);
+    const tournament = user && (await ctx.db.get("tournaments", tournamentId));
+    return tournament ? await mySeat(ctx, tournament, user) : null;
+  },
+});
+
+// Why the viewer no longer has one: they didn't check in. Read by either ID too.
+export const getMissedCheckIn = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), missedCheckInValidator),
+  handler: async (ctx, { tournamentId }) => {
+    const user = await currentUserOrNull(ctx);
+    const tournament = user && (await ctx.db.get("tournaments", tournamentId));
+    return tournament ? await missedSeat(ctx, tournament, user._id) : null;
+  },
+});
+
+// Keeps the seat a line gave the player (CONTEXT.md "On-demand Event").
+export const checkInSelf = mutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    await enforceRateLimit(ctx, "checkInSelf");
+    const user = await ensureCurrentUser(ctx);
+    const tournament = await requireTournament(ctx, tournamentId);
+    await checkIn(ctx, tournament, user);
+    return null;
   },
 });
 

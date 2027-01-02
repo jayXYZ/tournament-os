@@ -130,6 +130,7 @@ const registrationRow = v.object({
     "participationStatus",
     "attendance",
     "attendanceRevision",
+    "checkInBy",
     "fixedTable",
     "lateEntry",
     "awaitingReview",
@@ -564,9 +565,9 @@ export const listRegistrationPage = query({
           ctx,
           args.tournamentId,
           args.filter,
+          access.tournament,
           args.paginationOpts,
           args.payment,
-          access.tournament.automaticWaitlist,
         );
     return {
       ...page,

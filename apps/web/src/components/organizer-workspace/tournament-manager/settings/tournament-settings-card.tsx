@@ -4,7 +4,10 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { unstartedOnDemandHours } from '@paper-pairings/shared/event-start'
+import {
+  DEFAULT_CHECK_IN_MINUTES,
+  unstartedOnDemandHours,
+} from '@paper-pairings/shared/event-start'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -141,6 +144,7 @@ function SettingsForm({
       : venueInput(tournament.decklistDeadline, basics.timeZone)
   const [inviteOnly, setInviteOnly] = useState<boolean>()
   const [automaticWaitlist, setAutomaticWaitlist] = useState<boolean>()
+  const [checkInMinutes, setCheckInMinutes] = useState<string>()
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
     useState<boolean>()
   const { busy, run } = useBusyAction()
@@ -219,6 +223,10 @@ function SettingsForm({
         registrationRequiresApproval,
         inviteOnly,
         automaticWaitlist,
+        checkInMinutes:
+          checkInMinutes === undefined
+            ? undefined
+            : Number.parseInt(checkInMinutes, 10),
         registrationFields: editable ? change : undefined,
       })
       setDraft({})
@@ -227,6 +235,7 @@ function SettingsForm({
       setRegistrationRequiresApproval(undefined)
       setInviteOnly(undefined)
       setAutomaticWaitlist(undefined)
+      setCheckInMinutes(undefined)
       setFormat(undefined)
       setEnforce(undefined)
       setPublication({})
@@ -362,6 +371,33 @@ function SettingsForm({
             )}
             <FieldSet className="border-t pt-3">
               <FieldLegend>Registration</FieldLegend>
+              {tournament.onDemand && tournament.checkInEnabled && (
+                <Field className="max-w-sm" data-disabled={disabled}>
+                  <FieldLabel htmlFor="check-in-minutes">
+                    Minutes to check in
+                  </FieldLabel>
+                  <Input
+                    id="check-in-minutes"
+                    type="number"
+                    min={1}
+                    max={60}
+                    required
+                    disabled={disabled}
+                    value={
+                      checkInMinutes ??
+                      String(
+                        tournament.checkInMinutes ?? DEFAULT_CHECK_IN_MINUTES,
+                      )
+                    }
+                    onChange={(event) => setCheckInMinutes(event.target.value)}
+                  />
+                  <FieldDescription>
+                    How long a player has once they get a seat. After that it
+                    goes to the next player in line. Applies to new sessions.
+                    Turn check-in off in Registrations.
+                  </FieldDescription>
+                </Field>
+              )}
               <Field orientation="horizontal" data-disabled={disabled}>
                 <FieldContent>
                   <FieldLabel htmlFor="settings-registration-approval">
@@ -401,31 +437,31 @@ function SettingsForm({
                   onCheckedChange={setInviteOnly}
                 />
               </Field>
-              <Field orientation="horizontal" data-disabled={disabled}>
-                <FieldContent>
-                  <FieldLabel htmlFor="automatic-waitlist">
-                    Automatic waitlist
-                  </FieldLabel>
-                  <FieldDescription>
-                    At capacity, queue direct entries in order. With approval
-                    on, moving an application to the waitlist approves it for
-                    automatic promotion. No status emails. Set before the first
-                    entry.
-                    {!registrationOnly &&
-                      (basics.onDemand
-                        ? ' Payment offers last until the last start.'
-                        : ' Payment offers last 24 hours.')}
-                  </FieldDescription>
-                </FieldContent>
-                <Switch
-                  id="automatic-waitlist"
-                  checked={
-                    automaticWaitlist ?? tournament.automaticWaitlist ?? false
-                  }
-                  disabled={disabled}
-                  onCheckedChange={setAutomaticWaitlist}
-                />
-              </Field>
+              {/* A line already takes more players than one session holds. */}
+              {!tournament.onDemand && !tournament.formingFrom && (
+                <Field orientation="horizontal" data-disabled={disabled}>
+                  <FieldContent>
+                    <FieldLabel htmlFor="automatic-waitlist">
+                      Automatic waitlist
+                    </FieldLabel>
+                    <FieldDescription>
+                      At capacity, queue direct entries in order. With approval
+                      on, moving an application to the waitlist approves it for
+                      automatic promotion. No status emails. Set before the
+                      first entry.
+                      {!registrationOnly && ' Payment offers last 24 hours.'}
+                    </FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    id="automatic-waitlist"
+                    checked={
+                      automaticWaitlist ?? tournament.automaticWaitlist ?? false
+                    }
+                    disabled={disabled}
+                    onCheckedChange={setAutomaticWaitlist}
+                  />
+                </Field>
+              )}
             </FieldSet>
             <FieldSet>
               <FieldLegend>Registration fields</FieldLegend>

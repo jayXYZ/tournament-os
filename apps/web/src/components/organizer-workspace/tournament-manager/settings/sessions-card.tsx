@@ -1,18 +1,13 @@
 import { useMutation } from 'convex/react'
 import { Link } from '@tanstack/react-router'
-import { ChevronRight } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { SessionLinks } from '../session-links'
 import { useEventSeries } from '../use-event-series'
 import { AddTimesDialog } from './add-times-dialog'
 
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
-import type { EventSeries } from '../use-event-series'
 import { SectionHeader } from '@/components/shared/section-header'
-import {
-  KeepRunningDescription,
-  TournamentStatusBadge,
-} from '@/components/tournaments'
-import { formatTournamentStartShort } from '@/components/tournaments/tournament-display'
+import { KeepRunningDescription } from '@/components/tournaments'
 import { Field, FieldContent, FieldLabel } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -28,26 +23,19 @@ export function SessionsCard({
 }) {
   const series = useEventSeries(tournament)
   const now = useClientClock()
-  const scheduled = !tournament.onDemand
   // Adding the first times gives the event a series, which then loads. The
   // dialog that added them stays mounted meanwhile.
-  if (series === undefined && !scheduled) return null
-  // A series is on demand or scheduled, so one kind waiting rules out the other.
-  const waits = (onDemand: boolean) =>
-    !!series?.upcoming.some((session) => !!session.onDemand === onDemand)
-  // It ends with the hours of the newest on-demand session, over or not, which
-  // the next one copies.
-  const hours = series?.repeatHours
-  // A scheduled session can still turn it off after that, to add times.
+  if (series === undefined && tournament.onDemand) return null
+  // An on-demand event creates its own sessions, so it takes no start times.
+  const line = series?.line
   const canRun =
-    (!!hours && now <= hours.closesAt && (series.repeats || !waits(false))) ||
-    ((scheduled || !hours) && !!series?.repeats)
+    !!line &&
+    (line.lifecycle === 'setup' || line.lifecycle === 'upcoming') &&
+    now <= line.onDemand!.closesAt
   const canAdd =
-    scheduled &&
-    tournament.lifecycle !== 'cancelled' &&
-    !series?.repeats &&
-    !waits(true)
+    !tournament.onDemand && tournament.lifecycle !== 'cancelled' && !line
   if (!series && !canAdd) return null
+  const sessions = series ? [...series.upcoming, ...series.playing] : []
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -74,8 +62,12 @@ export function SessionsCard({
           )
         }
       />
-      {series && scheduled && series.upcoming.length > 0 && (
-        <UpcomingSessions series={series} current={tournament._id} />
+      {sessions.length > 0 && (
+        <SessionLinks
+          sessions={sessions}
+          current={tournament._id}
+          page="settings"
+        />
       )}
       {canAdd && (
         <AddTimesDialog
@@ -88,48 +80,6 @@ export function SessionsCard({
         <KeepRunningField tournament={tournament} repeats={series.repeats} />
       )}
     </section>
-  )
-}
-
-function UpcomingSessions({
-  series,
-  current,
-}: {
-  series: EventSeries
-  current: string
-}) {
-  return (
-    <ul className="divide-y rounded-lg border bg-card">
-      {series.upcoming.map((session) => (
-        <li key={session._id}>
-          <Link
-            to="/admin/tournaments/$tournamentId/settings"
-            params={{ tournamentId: session.publicCode }}
-            aria-current={session._id === current ? 'page' : undefined}
-            className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50 focus-visible:focus-ring"
-          >
-            <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="font-medium">
-                {formatTournamentStartShort(session)}
-              </span>
-              <span className="wrap-anywhere text-muted-foreground">
-                {session.name} · {session.confirmedRegistrationCount} of{' '}
-                {session.playerCapacity} players
-              </span>
-            </span>
-            {session._id === current ? (
-              <span className="text-muted-foreground">This session</span>
-            ) : (
-              <TournamentStatusBadge tournament={session} />
-            )}
-            <ChevronRight
-              className="size-4 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </Link>
-        </li>
-      ))}
-    </ul>
   )
 }
 

@@ -8,6 +8,7 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyDecklistStatus,
+  useMySeat,
   useRoundTimer,
 } from '@paper-pairings/core'
 import {
@@ -29,6 +30,7 @@ import type { PlayerTournamentEvent } from './use-player-tournament-access'
 import { useAnnounceMatchSurface } from '@/components/player-alerts/match-surface'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
+import { SeatCard } from '@/components/on-demand/seat-card'
 import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
@@ -41,6 +43,7 @@ import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type ControllerTab = 'match' | 'standings' | 'more'
@@ -146,6 +149,7 @@ function ControllerReady({
     event.tournament.decklistRequired ? typedTournamentId : null,
     useClientClock({ enabled: event.tournament.decklistRequired }),
   )
+  const seat = useMySeat(event.tournament.forming ? typedTournamentId : null)
   const [tab, setTab] = useState<ControllerTab>('match')
   // Tabs the player has opened at least once. Below `lg` a panel mounts only
   // after its tab is first visited, so a phone parked on the Match tab holds
@@ -332,6 +336,7 @@ function ControllerReady({
                     )}
                   </div>
                 )}
+                {seat && <SeatCard seat={seat} here />}
                 {view?.myRegistrationId === registrationId && (
                   <ScheduleWarning convention={convention} />
                 )}
@@ -341,6 +346,21 @@ function ControllerReady({
                   currentMatch={currentMatch}
                   live={isWebSocketConnected && view !== undefined}
                 />
+                {/* A player who drops or is eliminated can enter another
+                    session while this one is still being played. */}
+                {event.series &&
+                  (currentMatch?.myRegistrationStatus === 'dropped' ||
+                    currentMatch?.myRegistrationStatus === 'eliminated' ||
+                    event.tournament.lifecycle === 'completed') && (
+                    <Link
+                      to="/series/$code"
+                      params={{ code: event.series.publicCode }}
+                      search={{ invite: event.series.inviteCode }}
+                      className={buttonVariants({ variant: 'outline' })}
+                    >
+                      Find another session
+                    </Link>
+                  )}
               </section>
             ) : null}
             {panelMounted('more') ? (

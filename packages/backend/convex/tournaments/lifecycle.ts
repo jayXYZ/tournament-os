@@ -1,7 +1,4 @@
-import {
-  onDemandRegistration,
-  type OnDemandHours,
-} from "@paper-pairings/shared/event-start";
+import { type OnDemandHours } from "@paper-pairings/shared/event-start";
 import { registrationFields } from "../registrationValues";
 import { eraseAnswers } from "../model/registrationFields";
 import {
@@ -51,9 +48,10 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import {
-  onDemandFieldComplete,
   onDemandStart,
-  requestOnDemandStart,
+  requestSeating,
+  requireSessionSize,
+  validCheckInMinutes,
   requireWithinDay,
   scheduleOnDemandHours,
 } from "../model/onDemand";
@@ -70,7 +68,6 @@ import {
 import {
   phasesInOrder,
   retirePlayerMeetings,
-  swissPhaseByOrder,
   writePhases,
 } from "../model/phases";
 import {
@@ -93,14 +90,8 @@ import {
   cancelTournament as cancelTournamentTransition,
   completeTournament as completeTournamentTransition,
   publishTournament as publishTournamentTransition,
-  closeOnDemand as closeOnDemandTransition,
-  startOnDemand as startOnDemandTransition,
 } from "../model/progression";
-import {
-  deleteEmptySeries,
-  checkSeriesEdit,
-  sessionTakenAway,
-} from "../model/series";
+import { deleteEmptySeries, checkSeriesEdit } from "../model/series";
 import { linkToSeries, seriesLink } from "../model/seriesSessions";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -415,6 +406,7 @@ export const updateTournamentSetup = mutation({
     startDate: v.optional(v.number()),
     // New hours for an on-demand event. A scheduled one never takes any.
     onDemand: v.optional(onDemandHoursValidator),
+    checkInMinutes: v.optional(v.number()),
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
@@ -482,7 +474,7 @@ export const updateTournamentSetup = mutation({
     }
 
     const start = editedStart(tournament, args, patch.timeZone);
-    // Later sessions copy the hours, and a new zone can stretch them.
+    // A new zone can stretch the hours.
     if (tournament.onDemand && !start && patch.timeZone)
       requireWithinDay(tournament.onDemand, patch.timeZone);
     if (start) {
@@ -495,10 +487,6 @@ export const updateTournamentSetup = mutation({
         // last start stays within a day of it, so those holds still stand.
         const reopens = onDemand?.opensAt !== tournament.onDemand?.opensAt;
         if (reopens) await requireNoCardHolds(ctx, tournament._id);
-        if (tournament.openOffers)
-          throw userError(
-            "Waitlisted players have open payment offers. Try again once they pay or their offers expire.",
-          );
         if (reopens && tournament.entryFeeCents)
           await ctx.scheduler.runAfter(
             0,
@@ -535,22 +523,26 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
+    if (args.checkInMinutes !== undefined) {
+      if (!tournament.onDemand && !tournament.formingFrom)
+        throw userError(
+          "Only on-demand events give players a time to check in.",
+        );
+      patch.checkInMinutes = validCheckInMinutes(args.checkInMinutes);
+    }
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
-      if (playerCapacity < tournament.confirmedRegistrationCount) {
+      if (tournament.onDemand || tournament.formingFrom)
+        requireSessionSize(playerCapacity);
+      // A line holds more players than one session does.
+      if (
+        !tournament.onDemand &&
+        playerCapacity < tournament.confirmedRegistrationCount
+      ) {
         throw userError(
           "Player capacity cannot be lower than the confirmed registration count",
         );
       }
-      // Nobody could take new seats, and fewer would let a short event start.
-      if (
-        playerCapacity !== tournament.playerCapacity &&
-        tournament.lifecycle === "upcoming" &&
-        onDemandRegistration({ ...tournament, ...patch }, now) === "over"
-      )
-        throw userError(
-          "This event's last start has passed, so its player count can't change.",
-        );
       patch.playerCapacity = playerCapacity;
       if (playerCapacity > tournament.playerCapacity)
         await requestPromotion(ctx, tournament);
@@ -558,7 +550,6 @@ export const updateTournamentSetup = mutation({
     if (args.format !== undefined) {
       if (args.format === "draft" && tournament.format !== "draft") {
         await retirePlayerMeetings(ctx, tournament._id);
-        await requireMeetingKept(ctx, { ...tournament, ...patch });
       }
       patch.format = args.format;
     }
@@ -668,29 +659,11 @@ export const updateTournamentSetup = mutation({
 
     await checkSeriesEdit(ctx, tournament, { ...tournament, ...patch });
     await ctx.db.patch("tournaments", args.tournamentId, patch);
-    // Lowering the count completes its field.
-    await requestOnDemandStart(ctx, { ...tournament, ...patch });
+    // A new size can fill a session, or make room in one.
+    await requestSeating(ctx, { ...tournament, ...patch });
     return args.tournamentId;
   },
 });
-
-// Only its meeting keeps an unfilled event alive past its last start, and
-// another can't begin.
-async function requireMeetingKept(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-) {
-  if (
-    tournament.lifecycle === "upcoming" &&
-    onDemandRegistration(tournament, Date.now()) === "over" &&
-    !onDemandFieldComplete(tournament) &&
-    (await swissPhaseByOrder(ctx, tournament._id, 1))?.playerMeetingStatus !==
-      "in_progress"
-  )
-    throw userError(
-      "This event's last start has passed, so its player meeting has to stay. Start or cancel the event.",
-    );
-}
 
 // The start fields this edit leaves the event with, or null when it changes
 // none of them. An event is on demand or scheduled from its creation.
@@ -727,25 +700,6 @@ function editedStart(
     );
   return { startDate };
 }
-
-// Cancels an on-demand event that didn't fill by its last start.
-export const closeOnDemand = internalMutation({
-  args: { tournamentId: v.id("tournaments") },
-  returns: v.null(),
-  handler: async (ctx, { tournamentId }) => {
-    await closeOnDemandTransition(ctx, tournamentId);
-    return null;
-  },
-});
-
-export const startOnDemand = internalMutation({
-  args: { tournamentId: v.id("tournaments") },
-  returns: v.null(),
-  handler: async (ctx, { tournamentId }) => {
-    await startOnDemandTransition(ctx, tournamentId);
-    return null;
-  },
-});
 
 // Continuation for updateTournamentSetup start-date changes that exceed one
 // transaction's write budget. Re-reads the tournament's current startDate each
@@ -871,14 +825,13 @@ export const updateTournamentPhases = mutation({
       args.phases,
       now,
     );
-    await requireMeetingKept(ctx, tournament);
     // A phase can change format or round count without changing its id.
     await ctx.db.patch("tournaments", args.tournamentId, {
       progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: now,
     });
-    // Removing the Player Meeting can release a full on-demand event.
-    await requestOnDemandStart(ctx, tournament);
+    // Removing the Player Meeting can release a full on-demand session.
+    await requestSeating(ctx, tournament);
     return orderedPhaseIds;
   },
 });
@@ -943,7 +896,6 @@ export const cancelTournament = mutation({
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await cancelTournamentTransition(ctx, access);
-    await sessionTakenAway(ctx, access.tournament);
     return args.tournamentId;
   },
 });
@@ -977,11 +929,11 @@ export const deleteTournament = mutation({
       kind: "tournament",
       event: tournament,
     });
-    await sessionTakenAway(ctx, tournament);
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "cancelled",
       ...closedRegistration,
       pendingCleanup: "delete",
+      formingFrom: undefined,
       visibility: "private",
       updatedAt: Date.now(),
     });

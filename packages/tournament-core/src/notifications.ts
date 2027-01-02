@@ -43,7 +43,12 @@ export function useNotificationSettings(
   };
   const groups = (["inApp", "push"] as const).map((channel) => ({
     label: channel === "push" ? "Push" : "In app",
-    rows: notificationCategories.map(([category, label]) => {
+    rows: notificationCategories.map(([category, name]) => {
+      // A seat to check in to follows the start switch, on the phone only.
+      const label =
+        channel === "push" && category === "tournament"
+          ? `${name} and check-in`
+          : name;
       const blocked =
         (!!ownerId && !account[channel][category]) ||
         (channel === "push" && !settings.enabled);

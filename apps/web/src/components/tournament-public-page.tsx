@@ -1,7 +1,9 @@
 import {
   awaitsOnDemandStart,
+  entryLimit,
   formatOpening,
   formatVenue,
+  hasOpenSeat,
   onDemandHours,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
@@ -9,12 +11,16 @@ import { Suspense, lazy, useDeferredValue, useState } from 'react'
 import {
   decklistSharingLabel,
   deriveRegistrationAction,
+  lineCardHold,
   mutationErrorMessage,
   useCancelMyRegistration,
   useFeePreview,
+  useMissedCheckIn,
   useMyRefundFlag,
   useMyRegistration,
+  useMySeat,
   useRegisterSelf,
+  useSeriesPage,
   useViewerAuthGate,
 } from '@paper-pairings/core'
 import { useAction, useQuery } from 'convex/react'
@@ -28,6 +34,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { Sessions, useSessionGroups } from './series-sessions'
+import { LineStatus } from './on-demand/line-status'
+import { MissedCheckIn } from './on-demand/missed-check-in'
+import { SeatCard } from './on-demand/seat-card'
 import {
   MyRegistrationDetails,
   useRegistrationInputs,
@@ -259,7 +269,18 @@ function TournamentDetails({
     tournament.format === 'registration only' ? null : summary,
     viewer,
   )
-  const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
+  const spotsLeft = Math.max(entryLimit(tournament) - registeredCount, 0)
+  // Where players wait for a session. It never plays itself.
+  const line = tournament.onDemand !== undefined
+  // Once they have a seat, checking in comes before how the line is doing.
+  const seat = useMySeat(line ? tournament._id : null)
+  const now = useClientClock({ enabled: line })
+  const missed = useMissedCheckIn(
+    line || tournament.forming ? tournament._id : null,
+  )
+  const liveLine = line && series && tournament.lifecycle === 'upcoming' && (
+    <LiveLine series={series} />
+  )
 
   return (
     <article className="flex flex-col gap-4">
@@ -301,20 +322,27 @@ function TournamentDetails({
           suspended={suspended}
           lifecycle={tournament.lifecycle}
         />
-        {series && (
+        {series && !line && (
           <Link
             to="/series/$code"
             params={{ code: series.publicCode }}
             search={{ invite: series.inviteCode }}
             className="text-sm underline underline-offset-4"
           >
-            See all sessions of this event
+            {tournament.forming
+              ? 'See the line and other sessions of this event'
+              : 'See all sessions of this event'}
           </Link>
         )}
         {joinCode && (
           <OpenInApp
             code={joinCode}
-            publicCode={tournament.publicCode}
+            // A line opens from its series' code as well as its own.
+            publicCode={
+              line && series && joinCode === (inviteCode ?? series.publicCode)
+                ? series.publicCode
+                : tournament.publicCode
+            }
             inviteCode={inviteCode}
           />
         )}
@@ -366,11 +394,17 @@ function TournamentDetails({
           <DetailLine
             icon={Users}
             label={
-              tournament.format === 'registration only'
-                ? 'Participants'
-                : 'Players'
+              line
+                ? 'Players per session'
+                : tournament.format === 'registration only'
+                  ? 'Participants'
+                  : 'Players'
             }
-            value={`${registeredCount} of ${tournament.playerCapacity} registered`}
+            value={
+              line
+                ? String(tournament.playerCapacity)
+                : `${registeredCount} of ${tournament.playerCapacity} registered`
+            }
           />
           {organizationName ? (
             <DetailLine
@@ -444,6 +478,13 @@ function TournamentDetails({
           />
         )}
         {viewer === 'ready' && <ScheduleWarning convention={convention} />}
+        {!seat && liveLine}
+        {missed && (
+          <MissedCheckIn
+            missed={missed}
+            canRejoin={line && hasOpenSeat(tournament, registeredCount, now)}
+          />
+        )}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}
@@ -454,14 +495,18 @@ function TournamentDetails({
           joinAccess={joinAccess}
           viewer={viewer}
         />
+        {seat && liveLine}
         {details ? (
           <>
             <Separator />
             <MarkdownContent markdown={details} />
           </>
         ) : null}
+        {line && series && (
+          <LineSessions series={series} lifecycle={tournament.lifecycle} />
+        )}
       </div>
-      {tournament.format === 'registration only' ? (
+      {line ? null : tournament.format === 'registration only' ? (
         <p className="text-sm text-muted-foreground">
           {tournament.lifecycle === 'cancelled'
             ? 'This event was cancelled.'
@@ -498,6 +543,64 @@ function TournamentDetails({
         </>
       )}
     </article>
+  )
+}
+
+type SeriesLink = NonNullable<PlayerTournamentEvent['series']>
+
+// The line's page under its series: the count, the viewer's place and the
+// sessions it created. One subscription, however many parts of the page read it.
+function useLinePage({ publicCode, inviteCode }: SeriesLink) {
+  const { user, loading } = useAppAuth()
+  const read = useSeriesPage(publicCode, inviteCode, { user, loading })
+  return read.state === 'ready' ? read.page : null
+}
+
+function LiveLine({ series }: { series: SeriesLink }) {
+  const line = useLinePage(series)?.line
+  return line ? (
+    <LineStatus line={line} />
+  ) : (
+    <Skeleton className="h-28" aria-label="Loading the line" />
+  )
+}
+
+function LineSessions({
+  series,
+  lifecycle,
+}: {
+  series: SeriesLink
+  lifecycle: Tournament['lifecycle']
+}) {
+  const page = useLinePage(series)
+  const { mine, open, others } = useSessionGroups({
+    sessions: page?.sessions ?? [],
+    suspended: page?.suspended ?? false,
+  })
+  const rest = [...open, ...others]
+  return (
+    <>
+      {lifecycle === 'cancelled' && (
+        <p className="text-sm text-muted-foreground">
+          This event no longer takes players. Sessions it already created carry
+          on.
+        </p>
+      )}
+      {mine.length > 0 && (
+        <Sessions
+          title="Your sessions"
+          rows={mine}
+          inviteCode={series.inviteCode}
+        />
+      )}
+      {rest.length > 0 && (
+        <Sessions
+          title={mine.length > 0 ? 'Other sessions' : 'Sessions'}
+          rows={rest}
+          inviteCode={series.inviteCode}
+        />
+      )}
+    </>
   )
 }
 
@@ -603,23 +706,29 @@ function RegistrationPanel({
   // Registration for an on-demand event opens and closes with its hours.
   const waiting = awaitsOnDemandStart(tournament)
   const now = useClientClock({ enabled: waiting })
+  const line = tournament.onDemand !== undefined
+  // A seat in one of the line's sessions stands in for a place in the line.
+  const seated = useMySeat(line || tournament.forming ? tournament._id : null)
 
   // The one decision of what to offer, shared with the native join screen
   // (@paper-pairings/core deriveRegistrationAction). This component only
   // renders it.
-  const action = deriveRegistrationAction({
-    personalInvitation,
-    tournament,
-    now,
-    viewer,
-    registration,
-    order: myOrder,
-    refundFlag,
-    badgeGate,
-    joinAccess,
-    spotsLeft,
-    suspended,
-  })
+  const checkingSeat = viewer === 'ready' && line && seated === undefined
+  const action = checkingSeat
+    ? { kind: 'loading' as const }
+    : deriveRegistrationAction({
+        personalInvitation,
+        tournament,
+        now,
+        viewer,
+        registration,
+        order: myOrder,
+        refundFlag,
+        badgeGate,
+        joinAccess,
+        spotsLeft,
+        suspended,
+      })
 
   const fresh = !registration || registration.entryStatus === 'cancelled'
   // Guest enrollment can replace an open form with Claim while the player
@@ -658,7 +767,11 @@ function RegistrationPanel({
 
   const closedNote = (
     <p className="text-sm text-muted-foreground">
-      Registration is closed for this event.
+      {line
+        ? 'The line is closed.'
+        : tournament.forming
+          ? 'This session takes its players from the event’s line.'
+          : 'Registration is closed for this event.'}
     </p>
   )
   const signInButton = (label: string) => (
@@ -679,14 +792,20 @@ function RegistrationPanel({
   )
   const fullButton = (
     <Button type="button" variant="outline" disabled className="w-fit">
-      {tournament.format === 'registration only'
-        ? 'Event is full'
-        : 'Tournament is full'}
+      {line
+        ? 'The line is full'
+        : tournament.format === 'registration only'
+          ? 'Event is full'
+          : 'Tournament is full'}
     </Button>
   )
-  const spotsLeftText =
-    spotsLeft === 1 ? '1 spot left' : `${spotsLeft} spots left`
-  const spotsLeftNote = (
+  // A line has room for far more than anyone needs to know about.
+  const spotsLeftText = line
+    ? null
+    : spotsLeft === 1
+      ? '1 spot left'
+      : `${spotsLeft} spots left`
+  const spotsLeftNote = spotsLeftText && (
     <p className="text-sm text-muted-foreground">{spotsLeftText}</p>
   )
   const withdrawButton = (
@@ -727,7 +846,9 @@ function RegistrationPanel({
         // the seat. There is nothing to pay, and the panel above
         // re-renders registered from the live registration query.
         toast.success(
-          "You're already registered for this event — there's nothing to pay.",
+          line
+            ? "You're already in line — there's nothing to pay."
+            : "You're already registered for this event — there's nothing to pay.",
         )
         setCheckoutPending(false)
         return
@@ -740,13 +861,12 @@ function RegistrationPanel({
   }
 
   const cardHoldNote = waiting ? (
-    <p className="w-full text-sm text-muted-foreground">
-      Your card is held now and charged when play starts. Cancel before then and
-      you won’t be charged.
-    </p>
+    <p className="w-full text-sm text-muted-foreground">{lineCardHold}</p>
   ) : null
 
   const totalPrice = feePreview ? formatCents(feePreview.totalCents) : null
+
+  if (line && seated) return <SeatCard seat={seated} />
 
   switch (action.kind) {
     case 'loading':
@@ -781,7 +901,9 @@ function RegistrationPanel({
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
-          {signInButton('Sign in to register')}
+          {signInButton(
+            line ? 'Sign in to join the line' : 'Sign in to register',
+          )}
           {spotsLeftNote}
         </div>
       )
@@ -793,9 +915,16 @@ function RegistrationPanel({
       const { participation, next } = action
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {seated && (
+            <div className="w-full">
+              <SeatCard seat={seated} here />
+            </div>
+          )}
           {details}
           {participation === 'active' ? (
-            <Badge>You&apos;re registered</Badge>
+            seated ? null : (
+              <Badge>{line ? 'You’re in line' : "You're registered"}</Badge>
+            )
           ) : (
             <Badge variant="secondary">
               {participation === 'disqualified'
@@ -810,7 +939,16 @@ function RegistrationPanel({
               order={isPaid ? myOrder : null}
               pending={pending}
               entryOnlyNote="Cancelling refunds the entry cost only — fees are not refunded on a repeat drop."
-              successMessage="Your registration has been cancelled."
+              successMessage={
+                line
+                  ? 'You’ve left the line.'
+                  : seated
+                    ? 'You’ve given up your seat.'
+                    : 'Your registration has been cancelled.'
+              }
+              label={
+                line ? 'Leave the line' : seated ? 'Give up my seat' : undefined
+              }
               onCancel={(expectedCancellation) =>
                 cancelRegistration({
                   expectedRevision: registration?.admissionRevision,
@@ -977,7 +1115,7 @@ function RegistrationPanel({
       return (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
-            Registration opens{' '}
+            {line ? 'The line opens' : 'Registration opens'}{' '}
             {formatOpening(action.opensAt, tournament.timeZone)}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
@@ -1025,16 +1163,21 @@ function RegistrationPanel({
             {personalInvitation
               ? `Accept invitation and pay${totalPrice ? ` — ${totalPrice}` : ''}`
               : totalPrice
-                ? `Register — ${totalPrice}`
-                : 'Register for this event'}
+                ? `${line ? 'Join the line' : 'Register'} — ${totalPrice}`
+                : line
+                  ? 'Join the line'
+                  : 'Register for this event'}
           </Button>
           <p className="text-sm text-muted-foreground">
-            {spotsLeftText}
-            {feePreview
-              ? ` · ${formatCents(feePreview.entryFeeCents)} entry + ${formatCents(
+            {[
+              spotsLeftText,
+              feePreview &&
+                `${formatCents(feePreview.entryFeeCents)} entry + ${formatCents(
                   feePreview.platformFeeCents + feePreview.processingFeeCents,
-                )} fees`
-              : null}
+                )} fees`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
           {cardHoldNote}
           {action.repeatDropFeesKept ? (
@@ -1051,12 +1194,16 @@ function RegistrationPanel({
       const application = action.kind === 'requestToRegister'
       const queue = action.kind === 'joinQueue'
       const label = application
-        ? 'Request to register'
+        ? line
+          ? 'Request to join the line'
+          : 'Request to register'
         : queue && action.waiting
           ? 'Join waitlist'
           : queue && action.payable
             ? 'Request payment offer'
-            : 'Register for this event'
+            : line
+              ? 'Join the line'
+              : 'Register for this event'
 
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -1081,7 +1228,9 @@ function RegistrationPanel({
                   ? 'Registration submitted for organizer approval.'
                   : queue
                     ? 'Entry submitted. Check your status here.'
-                    : "You're registered. See you at the event!",
+                    : line
+                      ? 'You’re in line.'
+                      : "You're registered. See you at the event!",
               )
             }
           >
@@ -1090,21 +1239,21 @@ function RegistrationPanel({
             {label}
           </Button>
           <p className="text-sm text-muted-foreground">
-            {queue && action.waiting ? 'Waitlist open' : spotsLeftText}
-            {isPaid && feePreview
-              ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
-              : null}
+            {[
+              queue && action.waiting ? 'Waitlist open' : spotsLeftText,
+              isPaid &&
+                feePreview &&
+                `${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
           {tournament.automaticWaitlist ? (
             <p className="text-sm text-muted-foreground">
               When full, eligible entries wait in order. Check back here for
               promotion
-              {isPaid
-                ? waiting
-                  ? ' and pay before the last start'
-                  : ' and pay within 24 hours of an offer'
-                : ''}
-              . No email is sent.
+              {isPaid ? ' and pay within 24 hours of an offer' : ''}. No email
+              is sent.
             </p>
           ) : null}
           {queue && action.payable && refundFlag?.repeatDropFeesKept ? (

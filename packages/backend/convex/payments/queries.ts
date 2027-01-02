@@ -1,4 +1,5 @@
 import { onDemandHours } from "@paper-pairings/shared/event-start";
+import { currentEntry } from "../model/lineEntries";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -134,21 +135,11 @@ export const getMyEntryOrder = query({
     if (!user) {
       return null;
     }
-    const registration = await registrationForUser(
-      ctx,
-      args.tournamentId,
-      user._id,
-    );
-    const tournament = registration
-      ? await ctx.db.get("tournaments", args.tournamentId)
-      : null;
-    if (!registration || !tournament) {
-      return null;
-    }
-    return await entryOrderView(
-      ctx,
-      { kind: "tournament", event: tournament },
-      registration,
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
+    if (!tournament) return null;
+    const { event, entry } = await currentEntry(ctx, tournament, user._id);
+    return (
+      entry && (await entryOrderView(ctx, { kind: "tournament", event }, entry))
     );
   },
 });
@@ -169,6 +160,11 @@ export const getMyEntryPayment = query({
       tournamentId: v.id("tournaments"),
       name: v.string(),
       confirmed: v.boolean(),
+      // The session an on-demand event has since given the player a seat in.
+      session: v.union(
+        v.null(),
+        v.object({ publicCode: v.string(), name: v.string() }),
+      ),
       admissionRevision: v.optional(v.string()),
       retryBlocked: retryBlock,
       // An on-demand event takes payment only within these hours. The client
@@ -196,8 +192,10 @@ export const getMyEntryPayment = query({
     if (!access.allowed || tournament.format === "registration only")
       return null;
     const user = access.viewer ?? (await currentUserOrNull(ctx));
-    const registration =
-      user && (await registrationForUser(ctx, tournament._id, user._id));
+    const current = user && (await currentEntry(ctx, tournament, user._id));
+    const registration = current?.entry ?? null;
+    const session =
+      current && current.event._id !== tournament._id ? current.event : null;
     const confirmed = registration?.entryStatus === "confirmed";
     const order = registration && (await playerEntryOrder(ctx, registration));
     const payable = order && isOpenOrderStatus(order.status);
@@ -209,6 +207,10 @@ export const getMyEntryPayment = query({
       tournamentId: tournament._id,
       name: tournament.name,
       confirmed,
+      session: session && {
+        publicCode: session.publicCode,
+        name: session.name,
+      },
       retryBlocked:
         payable && registration
           ? paymentRetryBlock(tournament, registration, order, details)

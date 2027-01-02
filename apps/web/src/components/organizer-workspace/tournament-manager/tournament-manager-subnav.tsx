@@ -34,12 +34,13 @@ function usePendingReviewNotification(
 
 export function TournamentManagerSubnav({
   actions,
-  registrationOnly,
+  rosterOnly,
   publicCode,
   tournamentId,
 }: {
   actions: ReactNode
-  registrationOnly: boolean
+  // Nothing is played here: no pairings, clock or standings.
+  rosterOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
 }) {
@@ -66,7 +67,7 @@ export function TournamentManagerSubnav({
       href: `${base}/registrations`,
       notification: pendingReview,
     },
-    ...(registrationOnly
+    ...(rosterOnly
       ? []
       : [
           {
@@ -90,9 +91,7 @@ export function TournamentManagerSubnav({
       aria-label="Tournament sections"
       items={items}
       actions={actions}
-      rail={
-        registrationOnly ? null : <RoundTimerRail tournamentId={tournamentId} />
-      }
+      rail={rosterOnly ? null : <RoundTimerRail tournamentId={tournamentId} />}
     />
   )
 }

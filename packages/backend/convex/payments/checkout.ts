@@ -29,7 +29,11 @@ import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { requireOnDemandOpen } from "../model/onDemand";
 import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { inviteCodeGrantsAccess } from "../model/invites";
-import { ensureParticipantForUser } from "../model/participants";
+import { enteredThroughLine, requireOnePlace } from "../model/lineEntries";
+import {
+  ensureParticipantForUser,
+  participantForUser,
+} from "../model/participants";
 import { setRegistrationState } from "../model/participation";
 import {
   createEntryOrder,
@@ -163,7 +167,8 @@ export const beginEntryCheckout = internalMutation({
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
-        !(await inviteCodeGrantsAccess(ctx, tournament, args.inviteCode)))
+        !(await inviteCodeGrantsAccess(ctx, tournament, args.inviteCode)) &&
+        !(await enteredThroughLine(ctx, tournament, user._id)))
     ) {
       throw userError("Tournament is not open for registration");
     }
@@ -181,6 +186,11 @@ export const beginEntryCheckout = internalMutation({
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
     await requireChildEventBadge(ctx, tournament, user._id);
+    await requireOnePlace(
+      ctx,
+      tournament,
+      (await participantForUser(ctx, user._id))?._id,
+    );
 
     // An app filing expects no open order (null). Never supersede a
     // concurrent web checkout, or turn a stale retry into a new filing.

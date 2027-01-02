@@ -1,4 +1,5 @@
 import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
+import { MAX_SESSION_PLAYERS } from '@paper-pairings/shared/event-start'
 import { EventTimeZone, VenueFields } from './venue-fields'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { VenueValue } from './venue-fields'
@@ -33,19 +34,16 @@ export type TournamentBasicsValue = VenueValue &
     name: string
     playerCapacity: string
     startDateTime: string
-    // No start time: play begins when confirmed players fill the capacity. Its
-    // hours apply instead of the start.
+    // No start time: players wait in line, and a session is created whenever
+    // enough are waiting. Its hours apply instead of the start.
     onDemand: boolean
   }
 
 export function KeepRunningDescription() {
   return (
     <FieldDescription>
-      When a session fills or starts, open another with the same settings, so
-      the next player is first in line. Every session keeps the same starting
-      table setting. It stops after the last start, when you turn this off, when
-      you cancel or delete the only open session, or when you undo the newest
-      one’s start.
+      Create another session whenever enough players are waiting, until the last
+      start. With this off, the line closes once its first session starts.
     </FieldDescription>
   )
 }
@@ -174,7 +172,7 @@ export function TournamentDetailsFields({
       </Field>
       <Field data-disabled={disabled || capacityDisabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>
-          {value.onDemand ? 'Players needed to start' : 'Capacity'}
+          {value.onDemand ? 'Players per session' : 'Capacity'}
         </FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
@@ -184,7 +182,7 @@ export function TournamentDetailsFields({
           }
           type="number"
           min={2}
-          max={2048}
+          max={value.onDemand ? MAX_SESSION_PLAYERS : 2048}
           disabled={disabled || capacityDisabled}
           required
         />
@@ -303,12 +301,11 @@ export function TournamentScheduleFields({
           <FieldContent>
             <FieldLabel htmlFor={`${idPrefix}-on-demand`}>On demand</FieldLabel>
             <FieldDescription>
-              No start time. Players register within the hours you set. Once
-              enough are confirmed, registration closes and round one is paired
-              automatically, or the pods are seated in a draft event. A player
-              meeting or unfinished check-in holds the start for you. An event
-              that hasn’t filled by its last start is cancelled. You can’t
-              change this after you create the event.
+              No start time. Players join a line within the hours you set.
+              Whenever enough are waiting, they get seats in a new session and
+              check in, and it starts by itself. Anyone who misses check-in is
+              replaced by the next player in line. You can’t change this after
+              you create the event.
             </FieldDescription>
           </FieldContent>
         </Field>

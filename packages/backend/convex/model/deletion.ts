@@ -359,8 +359,14 @@ export async function deleteTournamentOperationalDataBatch(
     }
     await ctx.db.delete("testTournamentPlayers", testPlayer._id);
     // A dummy player's Guest participant belongs to this tournament alone,
-    // so it dies with the test data.
-    await ctx.db.delete("participants", testPlayer.participantId);
+    // so it dies with the test data. One a line gave a seat plays on elsewhere.
+    const playsOn = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex("by_participantId", (q) =>
+        q.eq("participantId", testPlayer.participantId),
+      )
+      .first();
+    if (!playsOn) await ctx.db.delete("participants", testPlayer.participantId);
     pass.budget -= 2;
   }
 

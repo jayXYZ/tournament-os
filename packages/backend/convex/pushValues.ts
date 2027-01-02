@@ -37,6 +37,8 @@ export const notice = v.union(
   v.literal("round"),
   v.literal("reminder"),
 );
+// A seat from a line to check in to. It follows the tournament start switch.
+export const deliveryNotice = v.union(...notice.members, v.literal("check_in"));
 export const installationId = v.union(
   v.id("captureRoutes"),
   v.id("pushDevices"),

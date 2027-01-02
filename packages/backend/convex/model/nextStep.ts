@@ -87,7 +87,9 @@ export function pairingsNextStep(
     // The meeting is offered exactly once: after it starts (or completes) the
     // flag no longer matters and play falls through to startTournament, which
     // closes an in-progress meeting itself.
-    const opening = openingStepKind(tournament, phase);
+    const opening = tournament.onDemand
+      ? null
+      : openingStepKind(tournament, phase);
     if (opening) {
       const reason = attendanceRefusal(
         tournament,

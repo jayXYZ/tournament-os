@@ -73,9 +73,11 @@ function PublicJoinLinkSection({
             ? series
               ? 'This link opens the list of sessions. Players need a personal invitation email to register for one that is invite only.'
               : 'This link opens the event page. Players need a personal invitation email to register.'
-            : series
-              ? 'This link lists every session of this event, showing which have room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
-              : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
+            : series?.line
+              ? 'This link opens the event’s page, where players join the line and see its sessions. It stays the same for printed copies.'
+              : series
+                ? 'This link lists every session of this event, showing which have room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
+                : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />
       <div className="flex flex-wrap items-center gap-2">

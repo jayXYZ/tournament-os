@@ -2197,6 +2197,7 @@ test("native private entry returns only to the public code and observes the curr
     tournamentId,
     name: "Paid Cup",
     confirmed: false,
+    session: null,
     repeatDropFeesKept: false,
     order: { orderId: order._id, totalCents: 2194, status: "awaiting_payment" },
   });

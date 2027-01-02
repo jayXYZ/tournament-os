@@ -92,6 +92,8 @@ vi.mock("@paper-pairings/core", async (original) => ({
   useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
+  useMySeat: () => null,
+  useMissedCheckIn: () => null,
 }));
 const event: PlayerTournamentEvent = {
   tournament: {
@@ -316,6 +318,45 @@ test("a series code lists its sessions and opens the one chosen", () => {
   network(false);
   show();
   expect(document.body.textContent).not.toContain("Pod #2");
+});
+
+test("an on-demand event's code opens its line, not a list of sessions", () => {
+  mocks.joinCode.mockReturnValue({ state: "series", seriesCode: "PDS234" });
+  mocks.series.mockReturnValue({
+    state: "ready",
+    page: {
+      name: "Fixture",
+      publicCode: "PDS234",
+      sessions: [],
+      suspended: false,
+      line: {
+        publicCode: "ABC123",
+        playerCapacity: 8,
+        registeredCount: 3,
+        place: null,
+        checkInMinutes: null,
+      },
+    },
+  });
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    registration: null,
+    event: {
+      ...event,
+      series: { publicCode: "PDS234" },
+      tournament: {
+        ...event.tournament,
+        onDemand: { opensAt: 0, closesAt: 1 },
+      },
+    },
+  });
+  act(() => root.render(<JoinScreen />));
+  expect(mocks.access.mock.lastCall![0]).toBe("ABC123");
+  expect(document.body.textContent).toContain(
+    "3 of 8 players for the next session",
+  );
+  expect(document.body.textContent).toContain("It starts right away");
+  expect(document.body.textContent).toContain("Join the line");
 });
 
 test("failed join reads recover on retry or a new code without registering", () => {

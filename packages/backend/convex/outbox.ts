@@ -72,7 +72,7 @@ const request = v.object({
   key: v.id("deliveries"),
   token: v.optional(v.string()),
   preview: v.optional(preview),
-  round: v.number(),
+  round: v.union(v.number(), v.null()),
   table: v.union(v.number(), v.null()),
   response: outcome,
   retryAfterMs: v.optional(v.number()),

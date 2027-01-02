@@ -102,6 +102,12 @@ export function describeAuditEvent(row: AuditEventRow): string {
         ? `Corrected ${player}’s decklist (${details}) — ${event.correctionReason}`
         : `${player} ${event.isUpdate ? 'updated' : 'submitted'} their decklist (${details})`
     }
+    case 'session_created':
+      return `Created ${event.tournamentName} with ${event.playerCount} players`
+    case 'player_seated':
+      return `${displayPlayerName(event.player.playerName)} got a seat from the line`
+    case 'check_in_missed':
+      return `${displayPlayerName(event.player.playerName)} didn't check in on time and lost their seat`
     case 'registration_cancelled':
       return row.actorRole === 'organizer'
         ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration${invalidated}`

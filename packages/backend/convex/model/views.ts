@@ -57,6 +57,9 @@ export const managedTournament = storedDoc("tournaments").pick(
   "lifecycle",
   "startDate",
   "onDemand",
+  "formingFrom",
+  "checkInEnabled",
+  "checkInMinutes",
   "timeZone",
   "venue",
   "playerCapacity",
@@ -131,13 +134,18 @@ const tournamentDetails = managedTournament.pick(
 );
 export const publicTournament = tournamentDetails.extend({
   queueBusy: v.optional(v.boolean()),
+  // A line still sends this session its players (model/line.ts).
+  forming: v.optional(v.literal(true)),
   roundTimer: v.optional(v.union(runningTimer, pausedTimer)),
 });
 export function publicTournamentView(
   tournament: Doc<"tournaments">,
   showTimer: boolean,
 ): Infer<typeof publicTournament> {
-  const details = project(tournamentDetails, tournament);
+  const details = {
+    ...project(tournamentDetails, tournament),
+    ...(tournament.formingFrom && { forming: true as const }),
+  };
   const timer = tournament.roundTimer;
   if (!timer || !showTimer) return details;
   return {

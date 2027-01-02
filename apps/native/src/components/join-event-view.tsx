@@ -5,7 +5,9 @@ import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   awaitsOnDemandStart,
+  entryLimit,
   formatOpening,
+  hasOpenSeat,
   onDemandHours,
   formatVenue,
 } from "@paper-pairings/shared";
@@ -13,14 +15,18 @@ import {
   decklistSharingLabel,
   scheduleWarningText,
   deriveJoinAction,
+  lineCardHold,
   mutationErrorMessage,
   useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
   useMyRefundFlag,
+  useMissedCheckIn,
+  useMySeat,
 } from "@paper-pairings/core";
 import type {
   JoinAction,
+  MySeat,
   PlayerRegistration,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
@@ -41,6 +47,13 @@ import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import {
+  LeaveEntry,
+  LineSessions,
+  LineStatus,
+  MissedSeat,
+  SeatCard,
+} from "@/components/on-demand";
 import { SeriesLink } from "@/components/series-link";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
@@ -140,6 +153,10 @@ type DraftProps = JoinProps & {
 type ActionProps = DraftProps & {
   order: ReturnType<typeof useMyEntryOrder>;
   action: JoinAction;
+  // The client's clock, which an on-demand event's hours are checked against.
+  today: number;
+  // A seat the line gave the viewer stands in for a place in it.
+  seat: MySeat | null;
 };
 
 function ConnectedJoin(props: DraftProps) {
@@ -156,28 +173,30 @@ function ConnectedJoin(props: DraftProps) {
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   // Registration for an on-demand event opens and closes with its hours.
   const today = useClientClock({ enabled: awaitsOnDemandStart(tournament) });
-  const action = deriveJoinAction({
-    tournament,
-    now: today,
-    signedIn,
-    joinAccess: event.joinAccess,
-    registration,
-    order,
-    badgeGate: event.badgeGate,
-    spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
-    suspended: event.suspended,
-  });
+  const line = tournament.onDemand !== undefined;
+  const seat = useMySeat(line && signedIn ? tournament._id : null);
+  const action: JoinAction =
+    line && signedIn && seat !== null
+      ? { kind: seat ? "registered" : "loading" }
+      : deriveJoinAction({
+          tournament,
+          now: today,
+          signedIn,
+          joinAccess: event.joinAccess,
+          registration,
+          order,
+          badgeGate: event.badgeGate,
+          spotsLeft: spotsLeftIn(event),
+          suspended: event.suspended,
+        });
+  const shared = { ...props, order, action, today, seat: seat ?? null };
 
-  if (nativeCheckoutEnabled() && wantsOrder)
-    return <SandboxJoin {...props} order={order} action={action} />;
-  return (
-    <LiveJoin
-      {...props}
-      order={order}
-      action={action}
-      offerExpired={order?.offerRetired}
-    />
-  );
+  if (nativeCheckoutEnabled() && wantsOrder) return <SandboxJoin {...shared} />;
+  return <LiveJoin {...shared} offerExpired={order?.offerRetired} />;
+}
+
+function spotsLeftIn({ tournament, registeredCount }: PlayerTournamentEvent) {
+  return Math.max(entryLimit(tournament) - registeredCount, 0);
 }
 
 // Keep the request alive as a new filing becomes a pending order.
@@ -237,6 +256,8 @@ function LiveJoin({
   refundFlag,
   order,
   action,
+  today,
+  seat,
 }: ActionProps & {
   offerExpired?: boolean;
   checkout?: ReturnType<typeof useEntryCheckout>;
@@ -256,7 +277,10 @@ function LiveJoin({
   const convention = registrationOnly ? null : summary;
   const warning = signedIn && scheduleWarningText(convention);
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
-  const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
+  const line = tournament.onDemand !== undefined;
+  const missed = useMissedCheckIn(
+    signedIn && (line || tournament.forming) ? tournament._id : null,
+  );
 
   const { subject } = usePlayerConnection();
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
@@ -337,8 +361,9 @@ function LiveJoin({
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
     );
-    // An application stays here and turns into its live pending state.
-    if (ok && !application && action.kind !== "joinQueue") {
+    // An application stays here and turns into its live pending state. So does
+    // a place in line, until it becomes a seat.
+    if (ok && !application && !line && action.kind !== "joinQueue") {
       onOpenEvent?.();
     }
   };
@@ -421,10 +446,17 @@ function LiveJoin({
               />
             )}
           <Detail label="Format" value={capitalize(tournament.format)} />
-          <Detail
-            label="Players"
-            value={`${registeredCount} of ${tournament.playerCapacity} registered`}
-          />
+          {line ? (
+            <Detail
+              label="Players per session"
+              value={String(tournament.playerCapacity)}
+            />
+          ) : (
+            <Detail
+              label="Players"
+              value={`${registeredCount} of ${tournament.playerCapacity} registered`}
+            />
+          )}
           <Detail label="Entry" value={entry} />
           {event.publication.decklists && (
             <Text style={styles.muted}>
@@ -449,9 +481,14 @@ function LiveJoin({
               The organizer approves each registration.
             </Text>
           ) : null}
-          {event.series && (
+          {event.series && !line && (
             <SeriesLink
               code={event.series.inviteCode ?? event.series.publicCode}
+              label={
+                tournament.forming
+                  ? "See the line and other sessions"
+                  : undefined
+              }
             />
           )}
         </View>
@@ -471,7 +508,17 @@ function LiveJoin({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
-        {signedIn && registration?.entryStatus === "cancelled" && (
+        {seat && <SeatCard seat={seat} />}
+        {line && event.series && tournament.lifecycle === "upcoming" && (
+          <LineStatus series={event.series} />
+        )}
+        {missed && (
+          <MissedSeat
+            missed={missed}
+            canRejoin={line && hasOpenSeat(tournament, registeredCount, today)}
+          />
+        )}
+        {signedIn && !line && registration?.entryStatus === "cancelled" && (
           <Text accessibilityRole="alert" style={styles.muted}>
             Your previous registration was cancelled.
           </Text>
@@ -540,78 +587,106 @@ function LiveJoin({
           )}
         {awaitsOnDemandStart(tournament) &&
           (action.kind === "pay" || action.kind === "completePayment") && (
-            <Text style={styles.muted}>
-              Your card is held now and charged when play starts. Cancel on the
-              web before then and you won’t be charged.
-            </Text>
+            <Text style={styles.muted}>{lineCardHold}</Text>
           )}
         {!awaitsOnDemandStart(tournament) &&
           action.kind === "completePayment" && (
             <Text style={styles.muted}>Your card is charged when you pay.</Text>
           )}
-        <ActionSection
-          registrationOnly={registrationOnly}
-          onDemand={awaitsOnDemandStart(tournament)}
-          timeZone={tournament.timeZone}
-          action={action}
-          busy={busy || !!checkout?.busy}
-          offerExpired={offerExpired}
-          appCheckout={
-            checkout && (
-              <>
-                <Button
-                  label={total ? `Pay ${total} with Stripe` : "Pay with Stripe"}
-                  busy={checkout.busy}
-                  disabled={
-                    busy || checkout.disabled || !refundFlag || !purchase
-                  }
-                  onPress={() =>
-                    void checkout.pay(
-                      {
-                        tournamentId: tournament._id,
-                        inviteCode,
-                        expectedRevision: registration?.admissionRevision,
-                        expectedHoldDay:
-                          onDemandHours(tournament)?.opensAt ?? null,
-                        ...filing,
-                        previousOrderId:
-                          action.kind === "pay" ? order?.orderId : undefined,
-                        expectedCancelledFiling: reviewedCancellation({
-                          registration,
-                          event,
-                        }),
-                        expectedOrderId:
-                          action.kind === "completePayment"
-                            ? order?.orderId
-                            : undefined,
-                      },
-                      onOpenEvent,
-                    )
-                  }
-                />
-                {checkout.error && (
-                  <Text style={styles.muted}>{checkout.error}</Text>
-                )}
-              </>
-            )
-          }
-          spotsLeft={spotsLeft}
-          isPaid={isPaid}
-          total={total}
-          conventionName={convention?.name ?? null}
-          eventUrl={webEventUrl(tournament.publicCode, inviteCode)}
-          conventionUrl={
-            convention ? webConventionUrl(convention.publicCode) : null
-          }
-          onRegister={() => void register()}
-          onWithdraw={withdraw}
-          onOpenEvent={onOpenEvent}
-          onOpenWeb={(url) => void openOnWeb(url)}
-        />
+        {seat ? null : line && action.kind === "registered" && registration ? (
+          <View style={styles.section}>
+            <Badge>You’re in line</Badge>
+            {tournament.lifecycle === "upcoming" && (
+              <LeaveEntry
+                key={registration.admissionRevision}
+                label="Leave the line"
+                keep="Stay in line"
+                tournamentId={tournament._id}
+                registration={registration}
+                order={isPaid ? order : null}
+              />
+            )}
+          </View>
+        ) : (
+          <ActionSection
+            registrationOnly={registrationOnly}
+            line={line}
+            forming={!!tournament.forming}
+            timeZone={tournament.timeZone}
+            action={action}
+            busy={busy || !!checkout?.busy}
+            offerExpired={offerExpired}
+            appCheckout={
+              checkout && (
+                <>
+                  <Button
+                    label={
+                      line
+                        ? `Join the line${total ? ` · ${total}` : ""}`
+                        : total
+                          ? `Pay ${total} with Stripe`
+                          : "Pay with Stripe"
+                    }
+                    busy={checkout.busy}
+                    disabled={
+                      busy || checkout.disabled || !refundFlag || !purchase
+                    }
+                    onPress={() =>
+                      void checkout.pay(
+                        {
+                          tournamentId: tournament._id,
+                          inviteCode,
+                          expectedRevision: registration?.admissionRevision,
+                          expectedHoldDay:
+                            onDemandHours(tournament)?.opensAt ?? null,
+                          ...filing,
+                          previousOrderId:
+                            action.kind === "pay" ? order?.orderId : undefined,
+                          expectedCancelledFiling: reviewedCancellation({
+                            registration,
+                            event,
+                          }),
+                          expectedOrderId:
+                            action.kind === "completePayment"
+                              ? order?.orderId
+                              : undefined,
+                        },
+                        onOpenEvent,
+                      )
+                    }
+                  />
+                  {checkout.error && (
+                    <Text style={styles.muted}>{checkout.error}</Text>
+                  )}
+                </>
+              )
+            }
+            spotsLeft={spotsLeftIn(event)}
+            isPaid={isPaid}
+            total={total}
+            conventionName={convention?.name ?? null}
+            eventUrl={webEventUrl(tournament.publicCode, inviteCode)}
+            conventionUrl={
+              convention ? webConventionUrl(convention.publicCode) : null
+            }
+            onRegister={() => void register()}
+            onWithdraw={withdraw}
+            onOpenEvent={onOpenEvent}
+            onOpenWeb={(url) => void openOnWeb(url)}
+          />
+        )}
+        {line && event.series && (
+          <LineSessions
+            series={event.series}
+            closed={tournament.lifecycle === "cancelled"}
+          />
+        )}
         {(action.kind === "closed" ||
           action.kind === "rejected" ||
           action.kind === "full" ||
-          registration?.entryStatus === "cancelled") && <BackToTournaments />}
+          (registration?.entryStatus === "cancelled" && !line)) && (
+          <BackToTournaments />
+        )}
       </ScrollView>
       <Toast toast={toast} onDismiss={dismiss} />
     </SafeAreaView>
@@ -656,7 +731,8 @@ function CancelRegistration({
 
 function ActionSection({
   registrationOnly,
-  onDemand,
+  line,
+  forming,
   timeZone,
   action,
   appCheckout,
@@ -674,8 +750,9 @@ function ActionSection({
   onOpenWeb,
 }: {
   registrationOnly: boolean;
-  // Still waiting for its field to fill.
-  onDemand: boolean;
+  // An on-demand event, or a session still taking players from one.
+  line: boolean;
+  forming: boolean;
   timeZone: string;
   action: JoinAction;
   offerExpired?: boolean;
@@ -694,9 +771,21 @@ function ActionSection({
   onOpenEvent?: () => void;
   onOpenWeb: (url: string) => void;
 }) {
-  const spots = spotsLeft === 1 ? "1 spot left" : `${spotsLeft} spots left`;
+  // A line has room for far more than anyone needs to know about.
+  const spots = line
+    ? null
+    : spotsLeft === 1
+      ? "1 spot left"
+      : `${spotsLeft} spots left`;
+  const spotsNote = spots && <Text style={styles.muted}>{spots}</Text>;
   const closedNote = (
-    <Text style={styles.muted}>Registration is closed for this event.</Text>
+    <Text style={styles.muted}>
+      {line
+        ? "The line is closed."
+        : forming
+          ? "This session takes its players from the event’s line."
+          : "Registration is closed for this event."}
+    </Text>
   );
   const withdrawButton = (
     <Button
@@ -746,8 +835,10 @@ function ActionSection({
     case "signIn":
       return (
         <View style={styles.section}>
-          <SignInButton label="Sign in to register" />
-          <Text style={styles.muted}>{spots}</Text>
+          <SignInButton
+            label={line ? "Sign in to join the line" : "Sign in to register"}
+          />
+          {spotsNote}
         </View>
       );
     case "personalInvitationRequired":
@@ -775,7 +866,7 @@ function ActionSection({
             When full, eligible entries wait in order. Check back here for
             promotion. No email is sent.
             {action.payable
-              ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the last start" : "within 24 hours of an offer"}.`
+              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
               : ""}
           </Text>
         </View>
@@ -794,24 +885,25 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Button
-            label="Register for this event"
+            label={line ? "Join the line" : "Register for this event"}
             busy={busy}
             onPress={onRegister}
           />
-          <Text style={styles.muted}>{spots}</Text>
+          {spotsNote}
         </View>
       );
     case "requestToRegister":
       return (
         <View style={styles.section}>
           <Button
-            label="Request to register"
+            label={line ? "Request to join the line" : "Request to register"}
             busy={busy}
             onPress={onRegister}
           />
           <Text style={styles.muted}>
-            {spots}
-            {isPaid && total ? ` · ${total} due after approval` : ""}
+            {[spots, isPaid && total && `${total} due after approval`]
+              .filter(Boolean)
+              .join(" · ")}
           </Text>
         </View>
       );
@@ -819,8 +911,14 @@ function ActionSection({
       return (
         <View style={styles.section}>
           {appCheckout}
-          {payOnWeb(total ? `Pay ${total} on the web` : "Pay on the web")}
-          <Text style={styles.muted}>{spots}</Text>
+          {payOnWeb(
+            line
+              ? "Join the line on the web"
+              : total
+                ? `Pay ${total} on the web`
+                : "Pay on the web",
+          )}
+          {spotsNote}
         </View>
       );
     case "completePayment":
@@ -888,7 +986,13 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Button
-            label={registrationOnly ? "Event is full" : "Tournament is full"}
+            label={
+              line
+                ? "The line is full"
+                : registrationOnly
+                  ? "Event is full"
+                  : "Tournament is full"
+            }
             variant="outline"
             disabled
             onPress={() => {}}
@@ -902,7 +1006,8 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Text style={styles.muted}>
-            Registration opens {formatOpening(action.opensAt, timeZone)}.
+            {line ? "The line opens" : "Registration opens"}{" "}
+            {formatOpening(action.opensAt, timeZone)}.
           </Text>
           {action.canWithdraw ? withdrawButton : null}
           {action.signIn ? (

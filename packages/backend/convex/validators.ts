@@ -261,6 +261,13 @@ const attendanceKindValidator = v.union(
   v.literal("override"),
 );
 
+// A seat from a line that went to the next player. `held` is whether the
+// player's card was on hold for it, which was then released.
+export const missedCheckInValidator = v.object({
+  session: v.string(),
+  held: v.boolean(),
+});
+
 export const attendanceDecisionValidator = v.union(
   v.object({ kind: v.literal("checked_in") }),
   v.object({ kind: v.literal("override"), reason: v.string() }),
@@ -816,6 +823,23 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("player_registered"),
+    player: auditPlayerRefValidator,
+  }),
+  v.object({
+    // On a line: its next players were given a session of their own.
+    type: v.literal("session_created"),
+    tournamentId: v.id("tournaments"),
+    tournamentName: v.string(),
+    playerCount: v.number(),
+  }),
+  v.object({
+    // On a session: a player came in from the line.
+    type: v.literal("player_seated"),
+    player: auditPlayerRefValidator,
+  }),
+  v.object({
+    // On a session: the player didn't check in before their time ran out.
+    type: v.literal("check_in_missed"),
     player: auditPlayerRefValidator,
   }),
   v.object({

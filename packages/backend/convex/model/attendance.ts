@@ -3,8 +3,13 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { requestOnDemandStart } from "./onDemand";
-import { activeRegistrations, requireRegistration } from "./registrations";
+import { startCheckIn } from "./line";
+import { requestSeating } from "./onDemand";
+import {
+  activeRegistrations,
+  registrationForUser,
+  requireRegistration,
+} from "./registrations";
 import type { TournamentAccess } from "./tournaments";
 import type { attendanceDecisionValidator } from "../validators";
 
@@ -70,7 +75,50 @@ export async function configureCheckIn(
     actorRole: "organizer",
     event: { type: "check_in_setting_changed", enabled },
   });
-  if (!enabled) await requestOnDemandStart(ctx, tournament);
+  // Each player in a session from a line now gets a deadline, or needs none.
+  await requestSeating(ctx, tournament);
+}
+
+function requireCheckInOpen(tournament: Doc<"tournaments">) {
+  if (tournament.onDemand)
+    throw userError("Players check in once they have a seat in a session.");
+  if (!tournament.checkInEnabled || tournament.lifecycle !== "upcoming") {
+    throw userError("Check-in is closed.");
+  }
+}
+
+// A player checks themselves in to a session their line seated them in. While
+// they still have the seat it counts, even as their time runs out.
+export async function checkInSelf(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  user: Doc<"users">,
+) {
+  requireCheckInOpen(tournament);
+  const row = await registrationForUser(ctx, tournament._id, user._id);
+  if (!tournament.formingFrom)
+    throw userError("The organizer checks players in for this event.");
+  if (row?.entryStatus !== "confirmed" || row.participationStatus !== "active")
+    throw userError("You no longer have a seat in this session.");
+  if (row.attendance) return;
+  const decision = { kind: "checked_in" as const };
+  await ctx.db.patch("tournamentRegistrations", row._id, {
+    attendance: decision,
+    attendanceRevision: (row.attendanceRevision ?? 0) + 1,
+    updatedAt: Date.now(),
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "player",
+    event: {
+      type: "attendance_changed",
+      player: auditPlayerRef(row),
+      previous: null,
+      decision,
+    },
+  });
+  await requestSeating(ctx, tournament);
 }
 
 export async function recordAttendance(
@@ -82,9 +130,7 @@ export async function recordAttendance(
     decision: Infer<typeof attendanceDecisionValidator> | null;
   },
 ) {
-  if (!tournament.checkInEnabled || tournament.lifecycle !== "upcoming") {
-    throw userError("Check-in is closed.");
-  }
+  requireCheckInOpen(tournament);
   const row = await requireRegistration(ctx, args.registrationId);
   if (
     row.tournamentId !== tournament._id ||
@@ -116,6 +162,11 @@ export async function recordAttendance(
   await ctx.db.patch("tournamentRegistrations", row._id, {
     attendance: decision ?? undefined,
     attendanceRevision: revision + 1,
+    // Undoing a check-in gives the player their full time again.
+    ...(!decision &&
+      tournament.formingFrom && {
+        checkInBy: await startCheckIn(ctx, tournament, [row._id]),
+      }),
     updatedAt: Date.now(),
   });
   await logAuditEvent(ctx, {
@@ -129,5 +180,5 @@ export async function recordAttendance(
       decision,
     },
   });
-  if (decision) await requestOnDemandStart(ctx, tournament);
+  if (decision) await requestSeating(ctx, tournament);
 }

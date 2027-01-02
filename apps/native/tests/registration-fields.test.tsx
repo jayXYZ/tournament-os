@@ -23,6 +23,8 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useMySeat: () => null,
+  useMissedCheckIn: () => null,
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -38,6 +40,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
 }));
+vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
 vi.mock("@/components/public-decklists", () => ({
   PublicDecklists: () => null,

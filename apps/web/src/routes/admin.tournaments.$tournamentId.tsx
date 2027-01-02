@@ -27,6 +27,9 @@ function TournamentManagerLayout() {
     publicCode,
   })
   const registrationOnly = managed?.tournament.format === 'registration only'
+  // An on-demand event's sessions play. The event itself is their line.
+  const line = managed?.tournament.onDemand !== undefined
+  const rosterOnly = registrationOnly || line
   const competitionRoute = useChildMatches({
     select: (matches) =>
       matches.some((match) =>
@@ -43,11 +46,12 @@ function TournamentManagerLayout() {
       <FixedTableNotices key={managed?.tournament._id}>
         {managed && (
           <TournamentManagerSubnav
-            registrationOnly={registrationOnly}
+            rosterOnly={rosterOnly}
             publicCode={publicCode}
             tournamentId={managed.tournament._id}
             actions={
-              registrationOnly ? null : (
+              registrationOnly ||
+              (line && managed.tournament.lifecycle !== 'setup') ? null : (
                 <TournamentProgressBar
                   tournamentId={managed.tournament._id}
                   publicCode={publicCode}
@@ -77,16 +81,14 @@ function TournamentManagerLayout() {
               {/* Inside the tournament context: the dialog reads the event's
                   settings from it. Keyed so it never outlives its event. */}
               <PlayerDialogProvider key={managed.tournament._id}>
-                {registrationOnly ? (
-                  competitionRoute ? (
-                    <Navigate
-                      to="/admin/tournaments/$tournamentId"
-                      params={{ tournamentId: publicCode }}
-                      replace
-                    />
-                  ) : (
-                    <Outlet />
-                  )
+                {rosterOnly && competitionRoute ? (
+                  <Navigate
+                    to="/admin/tournaments/$tournamentId"
+                    params={{ tournamentId: publicCode }}
+                    replace
+                  />
+                ) : registrationOnly ? (
+                  <Outlet />
                 ) : (
                   <PrintedRounds
                     key={managed.tournament._id}

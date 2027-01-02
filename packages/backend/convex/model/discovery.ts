@@ -303,6 +303,8 @@ async function publicRows(
       .filter(
         (event) =>
           !event.suspended &&
+          // Its line stands for it until it starts.
+          !event.formingFrom &&
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
             (registrationOpen(event) &&

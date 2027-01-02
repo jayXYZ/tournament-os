@@ -75,6 +75,7 @@ const limits = {
     capacity: 20,
   },
   dropSelf: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
+  checkInSelf: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   // A real player reports at most once a round.
   reportResult: { kind: "token bucket", rate: 120, period: HOUR, capacity: 40 },
   // Every resubmission before lock is legitimate, but each appends an audit

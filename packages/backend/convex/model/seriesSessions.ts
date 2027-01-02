@@ -1,10 +1,10 @@
+import { DEFAULT_CHECK_IN_MINUTES } from "@paper-pairings/shared/event-start";
 import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { internal } from "../_generated/api";
 import { enforceRateLimit } from "../rateLimits";
-import { currentUserOrNull, mayActAlone } from "./access";
+import { currentUserOrNull } from "./access";
 import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
 import {
   basics,
@@ -19,10 +19,8 @@ import {
   normalizeInviteCode,
 } from "./invites";
 import { requireAllowedName } from "./nameChecks";
-import { scheduleOnDemandHours } from "./onDemand";
 import {
   playerFacingOrganizer,
-  publishRefusalFor,
   requirePublishable,
 } from "./organizationReview";
 import { participantForUser } from "./participants";
@@ -36,20 +34,18 @@ import {
   scheduleOpening,
 } from "./registrationState";
 import { guestJoinAccess } from "./roster";
+import { placeInLine } from "./line";
 import {
   createSeries,
   isOver,
-  limitsAdmission,
+  lineOf,
   MAX_REGISTERING,
   newestOf,
-  repeatSource,
-  openSession,
   seriesSessions,
   splitSessionName,
   upcomingSessions,
   waitsToStart,
 } from "./series";
-import { stripeAccountForOrganization } from "./stripeAccounts";
 import {
   canViewTournament,
   MAX_LISTING_NAME_LENGTH,
@@ -81,52 +77,32 @@ export async function conventionEnded(
   );
 }
 
-// Opens the next session of a repeating series when none is taking players.
-// Requests can repeat and arrive late, so everything is checked again here.
-export async function openNextSession(
+// An on-demand event's next session (model/line.ts). It has the line's settings
+// and takes its players from it. Nobody registers for it directly.
+export async function createLineSession(
   ctx: MutationCtx,
-  seriesId: Id<"eventSeries">,
-): Promise<void> {
-  const series = await ctx.db.get("eventSeries", seriesId);
-  if (!series?.repeats) return;
-  const source = await repeatSource(ctx, seriesId);
-  const now = Date.now();
-  if (!source?.onDemand || source.lifecycle === "setup") return;
-  if (!(await mayActAlone(ctx, source))) return;
-  // Asked for before it opens, so look again then.
-  if (now < source.onDemand.opensAt) {
-    await ctx.scheduler.runAt(
-      source.onDemand.opensAt,
-      internal.series.openNext,
-      { seriesId },
-    );
-    return;
-  }
-  if (
-    now > source.onDemand.closesAt ||
-    limitsAdmission(source) ||
-    (await openSession(ctx, seriesId, source.onDemand))
-  )
-    return;
-  // As when a fee is set: money must have somewhere to go.
-  if (
-    source.entryFeeCents &&
-    !(await stripeAccountForOrganization(ctx, series.organizationId))
-      ?.payoutsReady
-  )
-    return;
-  if (await conventionEnded(ctx, source)) return;
-  // The name can have been rejected since the last session was published.
-  if ((await publishRefusalFor(ctx, source)) !== null) return;
-
-  const number = (await lastNumber(ctx, seriesId, [source])) + 1;
-  await copySession(ctx, source, number, {
-    seriesId,
-    lifecycle: "upcoming",
-    registration: "open",
-    startDate: source.onDemand.closesAt,
-    onDemand: source.onDemand,
-  });
+  line: Doc<"tournaments">,
+  organizer?: Doc<"users">,
+) {
+  const earlier = (
+    await seriesSessions(ctx, line.seriesId!).take(MAX_LINKED)
+  ).filter((event) => event._id !== line._id);
+  const number =
+    1 +
+    Math.max(0, ...earlier.map((event) => splitSessionName(event.name).number));
+  return await copySession(
+    ctx,
+    line,
+    number,
+    {
+      seriesId: line.seriesId,
+      lifecycle: "upcoming",
+      registration: "closed",
+      startDate: Date.now(),
+      formingFrom: line._id,
+    },
+    organizer,
+  );
 }
 
 // The highest number among these sessions and the last one added, over or not.
@@ -144,7 +120,7 @@ async function lastNumber(
 }
 
 // Adds a session with the source's settings and none of its play. A session
-// the organizer adds is logged as theirs, one a series opens as the system's.
+// the organizer adds is logged as theirs, one a line creates as the system's.
 async function copySession(
   ctx: MutationCtx,
   source: Doc<"tournaments">,
@@ -153,7 +129,7 @@ async function copySession(
     Doc<"tournaments">,
     | "seriesId"
     | "startDate"
-    | "onDemand"
+    | "formingFrom"
     | "decklistDeadline"
     | "refundDeadline"
     | "registration"
@@ -183,8 +159,6 @@ async function copySession(
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
-  if (run.onDemand)
-    await scheduleOnDemandHours(ctx, tournamentId, run.onDemand);
   await scheduleOpening(ctx, tournamentId, run);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
@@ -228,6 +202,7 @@ async function copySession(
     });
   if (
     organizer &&
+    !run.formingFrom &&
     run.lifecycle === "upcoming" &&
     run.registration === "closed"
   )
@@ -242,6 +217,7 @@ async function copySession(
         tournamentName: name,
       },
     });
+  return (await ctx.db.get("tournaments", tournamentId))!;
 }
 
 // Few enough that the series' page and the organizer's settings list them all.
@@ -279,8 +255,10 @@ export async function addSessionTimes(
   const series =
     source.seriesId && (await ctx.db.get("eventSeries", source.seriesId));
   // A series waits on demand or runs to a timetable, never both.
-  if (series && series.repeats)
-    throw userError("Turn off Keep running before adding start times.");
+  if (series?.lineId)
+    throw userError(
+      "An on-demand event creates its own sessions, so it can't take start times.",
+    );
   // The name can have been rejected since this event was published.
   if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
   if (await conventionEnded(ctx, source))
@@ -295,10 +273,6 @@ export async function addSessionTimes(
   if (upcoming.length + startDates.length > MAX_UPCOMING)
     throw userError(
       `An event can have up to ${MAX_UPCOMING} sessions waiting to start.`,
-    );
-  if (upcoming.some((event) => event.onDemand))
-    throw userError(
-      "Start or cancel this event's on-demand session before adding start times.",
     );
   await enforceRateLimit(ctx, "addSessionTimes", startDates.length);
   const now = Date.now();
@@ -396,6 +370,23 @@ const session = storedDoc("tournaments")
     canClaim: v.boolean(),
     // A free seat already belongs to the queue.
     queueBusy: v.boolean(),
+    // A line still sends this session its players, so nobody registers for it.
+    forming: v.boolean(),
+    // When the viewer's own seat goes to the next player, until they check in.
+    checkInBy: v.optional(v.number()),
+    checkedIn: v.boolean(),
+  });
+
+// An on-demand event's own page is its series: players join the line there.
+const lineView = session
+  .omit("participationStatus", "queueBusy", "forming", "checkInBy", "checkedIn")
+  .extend({
+    // How long players have to check in once seated, if they have to.
+    checkInMinutes: v.union(v.null(), v.number()),
+    repeats: v.boolean(),
+    // The viewer's place among those waiting, counted from 1. registeredCount
+    // is how many there are.
+    place: v.union(v.null(), v.number()),
   });
 
 export const seriesPage = v.object({
@@ -404,6 +395,7 @@ export const seriesPage = v.object({
   organizationName: eventSummaryFields.organizationName,
   organizerReviewed: eventSummaryFields.organizerReviewed,
   suspended: eventSummaryFields.suspended,
+  line: v.union(v.null(), lineView),
   sessions: v.array(session),
 });
 
@@ -427,8 +419,8 @@ async function openedByInvite(
   return organization?.suspensionReason === undefined ? code : null;
 }
 
-// Soonest first, then those already over, latest first. Waiting sessions
-// with the same last start tie, which leaves the newest first.
+// Soonest first, then those already over, latest first. Ties leave the newest
+// first.
 function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
   if (isOver(a) !== isOver(b)) return isOver(a) ? 1 : -1;
   return isOver(a) ? b.startDate - a.startDate : a.startDate - b.startDate;
@@ -473,7 +465,7 @@ async function visibleSessions(
       ),
     ).values(),
   ]
-    .filter((event) => event.pendingCleanup !== "delete")
+    .filter((event) => event.pendingCleanup !== "delete" && !event.onDemand)
     .sort((a, b) => b._creationTime - a._creationTime)
     .sort(bySchedule);
   const invited = await openedByInvite(ctx, series, rawInvite);
@@ -541,6 +533,12 @@ export async function linkToSeries(
     event._id !== tournament._id &&
     event.lifecycle !== "setup" &&
     event.pendingCleanup !== "delete";
+  // Players join an on-demand event on its series' page.
+  const line = await lineOf(ctx, series);
+  if (line && (await canViewTournament(ctx, line, rawInvite))) {
+    const inviteCode = await openedByInvite(ctx, series, rawInvite);
+    return inviteCode ? { publicCode, inviteCode } : { publicCode };
+  }
   const others = (
     await seriesSessions(ctx, series._id).take(MAX_LINKED)
   ).filter(isAnother);
@@ -562,7 +560,57 @@ export async function canViewSeries(
   series: Doc<"eventSeries">,
   inviteCode: string | undefined,
 ) {
-  return (await visibleSessions(ctx, series, inviteCode)).length > 0;
+  return (
+    (await visibleLine(ctx, series, inviteCode)) !== null ||
+    (await visibleSessions(ctx, series, inviteCode)).length > 0
+  );
+}
+
+// A closed line has nothing left to join, and a draft isn't published.
+async function visibleLine(
+  ctx: QueryCtx,
+  series: Doc<"eventSeries">,
+  rawInvite: string | undefined,
+) {
+  const line = await lineOf(ctx, series);
+  return line?.lifecycle === "upcoming" &&
+    (await canViewTournament(ctx, line, rawInvite))
+    ? line
+    : null;
+}
+
+async function viewLine(
+  ctx: QueryCtx,
+  series: Doc<"eventSeries">,
+  line: Doc<"tournaments">,
+  viewer: Doc<"users"> | null,
+) {
+  const entry =
+    viewer && (await registrationForUser(ctx, line._id, viewer._id));
+  return {
+    ...project(
+      lineView.omit(
+        "registeredCount",
+        "entryStatus",
+        "awaitingReview",
+        "canClaim",
+        "checkInMinutes",
+        "repeats",
+        "place",
+      ),
+      line,
+    ),
+    registeredCount: line.confirmedRegistrationCount,
+    entryStatus: entry?.entryStatus,
+    awaitingReview: !!entry?.awaitingReview,
+    canClaim: !entry && (await guestJoinAccess(ctx, line, viewer)).canClaim,
+    checkInMinutes: line.checkInEnabled
+      ? (line.checkInMinutes ?? DEFAULT_CHECK_IN_MINUTES)
+      : null,
+    repeats: series.repeats,
+    place:
+      entry?.entryStatus === "confirmed" ? await placeInLine(ctx, entry) : null,
+  };
 }
 
 export async function viewSeries(
@@ -570,14 +618,16 @@ export async function viewSeries(
   series: Doc<"eventSeries">,
   inviteCode: string | undefined,
 ) {
+  const line = await visibleLine(ctx, series, inviteCode);
   const sessions = await visibleSessions(ctx, series, inviteCode);
-  if (!sessions.length) return null;
+  if (!line && !sessions.length) return null;
   const viewer = await currentUserOrNull(ctx);
   const organization = await ctx.db.get("organizations", series.organizationId);
   return {
-    name: splitSessionName(newestOf(sessions).name).base,
+    name: splitSessionName((line ?? newestOf(sessions)).name).base,
     publicCode: series.publicCode,
     ...playerFacingOrganizer(organization),
+    line: line && (await viewLine(ctx, series, line, viewer)),
     sessions: await Promise.all(
       sessions.map(async (event) => {
         const entry =
@@ -591,6 +641,9 @@ export async function viewSeries(
               "awaitingReview",
               "canClaim",
               "queueBusy",
+              "forming",
+              "checkInBy",
+              "checkedIn",
             ),
             event,
           ),
@@ -605,6 +658,12 @@ export async function viewSeries(
             (await guestJoinAccess(ctx, event, viewer)).canClaim,
           queueBusy:
             event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
+          forming: event.formingFrom !== undefined,
+          checkInBy:
+            event.formingFrom && event.checkInEnabled && !entry?.attendance
+              ? entry?.checkInBy
+              : undefined,
+          checkedIn: !!entry?.attendance,
         };
       }),
     ),

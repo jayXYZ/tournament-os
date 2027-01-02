@@ -173,6 +173,10 @@ Teardown cancels each event.
   while the organizer pairs, enters results, and completes a round: a held
   round shows nothing, and each released round, result, and the standings
   arrive without a reload.
+- `on-demand-line.spec.ts` — three players join an on-demand event's line. One
+  checks in from the alert, and one misses the one-minute check-in and is
+  replaced. A player drops and joins again while that session plays, then the
+  organizer closes the line.
 - `scheduled-repeats.spec.ts` — an organizer adds start times to an event
   and publishes them together. The public list shows one row, and a player
   enters one session from the series page.
@@ -224,8 +228,8 @@ The suite exercises direct and approval-based registrations, decline,
 expiration, badge purchase, player refunds, completion transfers and
 duplicate webhook handling. It also covers on-demand
 [card holds](../../../docs/payments.md#card-holds-for-on-demand-events):
-charged when the event fills, released when the player cancels, and lapsed
-when Stripe cancels the payment. The lapse case needs the snapshot endpoint
+charged when the player's session starts, released when they leave the line
+or miss check-in, and lapsed when Stripe cancels the payment. The lapse case needs the snapshot endpoint
 to receive `payment_intent.canceled`. The suite checks the configured success
 URL and maps that exact redirect to the local Vite origin to preserve the
 Clerk session.

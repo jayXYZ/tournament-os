@@ -117,17 +117,19 @@ export async function favoritePage(
 ) {
   const event = access.tournament._id;
   const { filter, payment } = args;
-  // An automatic queue is ordered across page boundaries. Walk tickets
-  // first so a favorite on a later page cannot jump an earlier ticket.
+  const { automaticWaitlist, onDemand } = access.tournament;
+  // A queue or a line is ordered across page boundaries. Walk its entries
+  // first so a favorite on a later page cannot jump an earlier one.
   const page =
-    access.tournament.automaticWaitlist && filter === "waitlisted"
+    (automaticWaitlist && filter === "waitlisted") ||
+    (onDemand && filter === "confirmed")
       ? await paginateRegistrationHistory(
           ctx,
           event,
           filter,
+          access.tournament,
           args.paginationOpts,
           payment,
-          true,
         )
       : await favorites(ctx, access).paginate(args.paginationOpts);
   const search = args.search?.trim();

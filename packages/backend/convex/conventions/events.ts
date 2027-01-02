@@ -99,7 +99,10 @@ export const listPublicChildEvents = query({
       ...result,
       page: await Promise.all(
         result.page
-          .filter((tournament) => isPubliclyViewable(tournament))
+          .filter(
+            (tournament) =>
+              isPubliclyViewable(tournament) && !tournament.formingFrom,
+          )
           .map((tournament) =>
             publicListing(ctx, tournament, organizationName),
           ),

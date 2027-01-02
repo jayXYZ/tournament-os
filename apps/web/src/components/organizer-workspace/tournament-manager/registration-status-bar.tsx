@@ -29,7 +29,8 @@ export function RegistrationStatusBar({
   const setRegistration = useMutation(api.tournaments.lifecycle.setRegistration)
   const { busy, run } = useBusyAction()
   const now = useClientClock({ enabled: tournament.onDemand !== undefined })
-  if (tournament.lifecycle !== 'upcoming') return null
+  // A session from a line takes its players from there.
+  if (tournament.lifecycle !== 'upcoming' || tournament.formingFrom) return null
 
   const { registration, registrationOpensAt, onDemand, timeZone } = tournament
   const isOpen = registration === 'open'
@@ -51,15 +52,23 @@ export function RegistrationStatusBar({
       <div className="min-w-0">
         <p role="status" className="font-medium">
           {opensAt !== null
-            ? `Registration opens ${formatOpening(opensAt, timeZone)}`
-            : isOpen && !hoursOver
-              ? 'Registration is open'
-              : 'Registration is closed'}
+            ? `${onDemand ? 'The line opens' : 'Registration opens'} ${formatOpening(opensAt, timeZone)}`
+            : onDemand
+              ? hoursOver
+                ? 'The last start has passed'
+                : isOpen
+                  ? 'Players can join the line'
+                  : 'Joining is paused'
+              : isOpen
+                ? 'Registration is open'
+                : 'Registration is closed'}
         </p>
         {isOpen || hoursOver ? null : (
           <p className="text-muted-foreground">
-            Players can’t sign up. You can still add players and decide
-            applications
+            {onDemand
+              ? 'Players can’t join, and those already waiting keep their place.'
+              : 'Players can’t sign up.'}{' '}
+            You can still add players and decide applications
             {onDemandRegistration(tournament, now) === 'open'
               ? '.'
               : ' during the event’s hours.'}
@@ -74,10 +83,15 @@ export function RegistrationStatusBar({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => change('closed', 'Registration closed.')}
+              onClick={() =>
+                change(
+                  'closed',
+                  onDemand ? 'Joining paused.' : 'Registration closed.',
+                )
+              }
             >
               <Lock data-icon="inline-start" />
-              Close registration
+              {onDemand ? 'Pause joining' : 'Close registration'}
             </Button>
           )
         ) : (
@@ -102,10 +116,19 @@ export function RegistrationStatusBar({
             <Button
               type="button"
               disabled={busy}
-              onClick={() => change('open', 'Registration opened.')}
+              onClick={() =>
+                change(
+                  'open',
+                  onDemand ? 'Players can join again.' : 'Registration opened.',
+                )
+              }
             >
               <LockOpen data-icon="inline-start" />
-              {opensAt === null ? 'Open registration' : 'Open now'}
+              {onDemand
+                ? 'Let players join'
+                : opensAt === null
+                  ? 'Open registration'
+                  : 'Open now'}
             </Button>
           </>
         )}

@@ -37,11 +37,15 @@ export function DangerZoneCard({
         {cancellable ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="grid gap-1 text-sm">
-              <p className="font-medium">Cancel this event</p>
+              <p className="font-medium">
+                {tournament.onDemand ? 'Close the line' : 'Cancel this event'}
+              </p>
               <p className="text-muted-foreground">
-                {tournament.format === 'registration only'
-                  ? `Ends registration and disables roster downloads. To keep downloads available, ${tournament.registration === 'open' ? 'close registration' : 'complete the event'} from Registrations instead.`
-                  : 'Ends the event immediately. Players keep their results, but no further rounds can be played.'}
+                {tournament.onDemand
+                  ? 'Releases everyone waiting and creates no more sessions. Those already created carry on.'
+                  : tournament.format === 'registration only'
+                    ? `Ends registration and disables roster downloads. To keep downloads available, ${tournament.registration === 'open' ? 'close registration' : 'complete the event'} from Registrations instead.`
+                    : 'Ends the event immediately. Players keep their results, but no further rounds can be played.'}
               </p>
             </div>
             <CancelTournamentButton tournament={tournament} />

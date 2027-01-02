@@ -19,15 +19,13 @@ import {
 import { publishRefusal, visibilityOnCancel } from "./organizationReview";
 import { deleteInvite } from "./invites";
 import {
-  onDemandHours,
-  onDemandRegistration,
-} from "@paper-pairings/shared/event-start";
-import {
-  onDemandFieldComplete,
-  requestOnDemandStart,
+  LINE_NEVER_PLAYS,
+  requestSeating,
   requireHoursAhead,
+  requirePlayable,
   scheduleOnDemandHours,
 } from "./onDemand";
+import { openLineOf } from "./lineEntries";
 import { mayActAlone } from "./access";
 import {
   closedRegistration,
@@ -37,11 +35,7 @@ import {
   type RegistrationChoice,
 } from "./registrationState";
 import { recordFact, recordPairing } from "./outbox";
-import {
-  deleteEmptySeries,
-  requestNextSession,
-  stopRepeatingDated,
-} from "./series";
+import { deleteEmptySeries } from "./series";
 import { unpublishedTimes } from "./seriesSessions";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
@@ -585,6 +579,7 @@ function startTournamentVerdict(
   facts: ProgressionFacts,
 ): ProgressionActions["startTournament"] {
   const { tournament, phase } = facts;
+  if (tournament.onDemand) return disallowed(LINE_NEVER_PLAYS);
   if (!awaitsRoundOne(tournament, facts.round)) {
     return disallowed(MUST_BE_PUBLISHED_FIRST);
   }
@@ -1032,8 +1027,8 @@ async function publishOne(
   });
   if (registration.registration === "closed")
     await logRegistration(ctx, tournament._id, registration, user);
-  // Test players seeded into the draft can already fill the field.
-  await requestOnDemandStart(ctx, { ...tournament, lifecycle: "upcoming" });
+  // Test players seeded into the draft can already fill a session.
+  await requestSeating(ctx, { ...tournament, lifecycle: "upcoming" });
 }
 
 export async function startTournament(
@@ -1048,23 +1043,22 @@ export async function startTournament(
   );
 }
 
-// Starts an on-demand event whose field is complete (CONTEXT.md "On-demand
-// Event"), under the same rulebook as the organizer's own start. A refusal is
-// not an error: check-in or a missing name holds the start, the board shows
-// the reason, and clearing it requests the start again. A configured Player
-// Meeting always leaves the start to the organizer, even once seated. A draft
-// event starts by seating its first draft, which is what fixes its field.
-export async function startOnDemand(
+// Starts a session its line has filled (CONTEXT.md "On-demand Event"), under the
+// same rulebook as the organizer's own start. A refusal is not an error:
+// check-in or a fixed table holds the start, the board shows the reason, and
+// clearing it requests the start again. A configured Player Meeting always
+// leaves the start to the organizer, even once seated. A draft event starts by
+// seating its first draft, which is what fixes its field.
+export async function startSession(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
 ): Promise<void> {
   const tournament = await ctx.db.get("tournaments", tournamentId);
   if (
-    !tournament ||
-    !onDemandFieldComplete(tournament) ||
-    // Test players can fill an event before it opens, and one full past its last
-    // start is the organizer's to start.
-    onDemandRegistration(tournament, Date.now()) !== "open" ||
+    !tournament?.formingFrom ||
+    tournament.lifecycle !== "upcoming" ||
+    tournament.pendingCleanup !== undefined ||
+    tournament.confirmedRegistrationCount < tournament.playerCapacity ||
     !(await mayActAlone(ctx, tournament))
   )
     return;
@@ -1102,56 +1096,7 @@ async function copyStartToEntries(
   );
 }
 
-// Ends an on-demand event that didn't fill by its last start, which releases its
-// players' card holds. A full one (check-in held it, or it filled at the
-// last moment) stays for the organizer to start or cancel, and so does one
-// whose Player Meeting is under way. This never starts an event: an organizer
-// can clear what held it just after the last start, before this runs.
-export async function closeOnDemand(
-  ctx: MutationCtx,
-  tournamentId: Id<"tournaments">,
-): Promise<void> {
-  const tournament = await ctx.db.get("tournaments", tournamentId);
-  const hours = tournament && onDemandHours(tournament);
-  if (
-    !hours ||
-    tournament.lifecycle !== "upcoming" ||
-    tournament.pendingCleanup !== undefined ||
-    // The hours may have changed since this was scheduled.
-    hours.closesAt >= Date.now() ||
-    onDemandFieldComplete(tournament)
-  )
-    return;
-  // Its series can have later hours, and counted on the room left here.
-  await requestNextSession(ctx, tournament);
-  const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
-  if (phase?.playerMeetingStatus === "in_progress") return;
-  await cancelTournament(ctx, { tournament, user: null });
-}
-
-// Every path into play checks this. The board can't: it is a query, so it has
-// no clock. A full event can still start after its last start, and so can one
-// whose Player Meeting began in time. Any other is about to end
-// (closeOnDemand).
-function requireHoursAllowStart(
-  tournament: Doc<"tournaments">,
-  // Unknown when the start is refused for another reason too.
-  phase: Doc<"tournamentPhases"> | undefined,
-) {
-  const registration = onDemandRegistration(tournament, Date.now());
-  if (registration === "early")
-    throw userError(
-      "This event can't start before it opens. Change its opening time to start sooner.",
-    );
-  if (
-    registration === "over" &&
-    !onDemandFieldComplete(tournament) &&
-    phase?.playerMeetingStatus !== "in_progress"
-  )
-    throw userError("This event's last start passed before it filled.");
-}
-
-// `user` is null when an on-demand event starts itself.
+// `user` is null when an on-demand session starts itself.
 async function executeStartTournament(
   ctx: MutationCtx,
   {
@@ -1160,7 +1105,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireHoursAllowStart(tournament, step.allowed ? step.phase : undefined);
+  requirePlayable(tournament);
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
   // Seating the first draft already started a draft event.
@@ -1186,11 +1131,7 @@ async function executeStartTournament(
           playerCount: registrations.length,
         },
   });
-  if (starting) {
-    await lapseOpenCheckouts(ctx, tournament);
-    // An organizer can start short of a full field.
-    await requestNextSession(ctx, tournament);
-  }
+  if (starting) await lapseOpenCheckouts(ctx, tournament);
   return roundId;
 }
 
@@ -1204,13 +1145,13 @@ async function beginPlay(
 ) {
   await closeWaiting(ctx, tournament);
   const now = Date.now();
-  // An on-demand event gets its start date by starting, whether it filled or
-  // an organizer started it early.
-  const waited = onDemandHours(tournament) !== null;
+  // An on-demand session gets its start date by starting, whether it filled or
+  // an organizer started it short.
+  const waited = tournament.formingFrom !== undefined;
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "in_progress",
     ...closedRegistration,
-    ...(waited && { startDate: now }),
+    ...(waited && { startDate: now, formingFrom: undefined }),
     checkInLocked: true,
     meetingTable: undefined,
     attendanceAtStart: tournament.checkInEnabled
@@ -1218,21 +1159,41 @@ async function beginPlay(
       : undefined,
     updatedAt: now,
   });
-  if (waited) await copyStartToEntries(ctx, tournament);
+  if (waited) {
+    await copyStartToEntries(ctx, tournament);
+    await releaseLine(ctx, tournament);
+  }
+}
+
+// An event that doesn't keep running is over for everyone still in line once
+// its session starts. Otherwise the line may have been waiting for this one to
+// finish checking in before it could close.
+async function releaseLine(
+  ctx: MutationCtx,
+  { formingFrom, seriesId }: Doc<"tournaments">,
+) {
+  const line = await openLineOf(ctx, { formingFrom });
+  if (!line) return;
+  const series = seriesId && (await ctx.db.get("eventSeries", seriesId));
+  const another = await ctx.db
+    .query("tournaments")
+    .withIndex("by_formingFrom", (q) => q.eq("formingFrom", line._id))
+    .first();
+  if (series && !series.repeats && !another)
+    await cancelTournament(ctx, { tournament: line, user: null });
+  else await requestSeating(ctx, line);
 }
 
 // Undoing the start: no draft is seated and no round is paired. Registration
-// stays closed until an organizer opens it.
+// stays closed until an organizer opens it. An on-demand session stays off its
+// line, so it never starts again behind the organizer who just undid it.
 async function returnToUpcoming(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
 ) {
-  await stopRepeatingDated(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "upcoming",
     attendanceAtStart: undefined,
-    // Never start again behind the organizer who just undid it.
-    onDemand: undefined,
   });
 }
 
@@ -1832,7 +1793,8 @@ async function executeCompleteTournament(
 // with it (part of this event, not a timer row), and a paid event makes
 // every player whole: open checkouts close (withdrawing the pending entries
 // behind them) and every payment refunds (payments/refunds.ts sweeps).
-// `user` is null when an on-demand event didn't fill in time.
+// `user` is null when an on-demand event's line closes by itself, which lets go
+// of everyone still waiting in it. Cancelling a line leaves its sessions alone.
 export async function cancelTournament(
   ctx: MutationCtx,
   {
@@ -1880,6 +1842,7 @@ export async function cancelTournament(
     visibility: await visibilityOnCancel(ctx, tournament),
     // Nothing the series opens later may lead back to an unpublished draft.
     ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
+    formingFrom: undefined,
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
@@ -1898,6 +1861,8 @@ export async function cancelTournament(
       : { actorRole: "system" as const }),
     event: { type: "tournament_cancelled" },
   });
+  const line = await openLineOf(ctx, tournament);
+  if (line) await requestSeating(ctx, line);
   if ((tournament.entryFeeCents ?? 0) > 0) {
     await syncOrganizationPaymentHold(ctx, {
       kind: "tournament",
@@ -2182,7 +2147,7 @@ async function openingField(
     if (tournament.lifecycle !== "upcoming") {
       throw userError("Tournament must be published before play starts");
     }
-    requireHoursAllowStart(tournament, phase);
+    requirePlayable(tournament);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {
@@ -2245,7 +2210,7 @@ async function openingField(
 // the phase's entry field: drops leave their seat empty and nobody new joins.
 // The first draft therefore starts the event, the way pairing round one does
 // for every other format.
-// `user` is null when an on-demand event starts itself.
+// `user` is null when an on-demand session starts itself.
 export async function startDraft(
   ctx: MutationCtx,
   {
@@ -2271,7 +2236,6 @@ export async function startDraft(
   if (phase.phaseOrder === 1) {
     await beginPlay(ctx, tournament, field);
     await lapseOpenCheckouts(ctx, tournament);
-    await requestNextSession(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
     draftsSeated: (tournament.draftsSeated ?? 0) + 1,

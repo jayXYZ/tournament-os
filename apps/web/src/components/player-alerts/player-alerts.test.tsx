@@ -5,7 +5,9 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AlertToast } from './alert-toast'
 import { PlayerAlerts } from './player-alerts'
+import { SeatSurfaceProvider, useAnnounceSeatCard } from './seat-surface'
 import type * as Core from '@paper-pairings/core'
+import type { MySeat } from '@paper-pairings/core'
 import type * as Convex from 'convex/react'
 import type { ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
@@ -16,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   events: vi.fn(),
   connection: vi.fn(),
   navigate: vi.fn(),
+  checkIn: vi.fn(),
   user: vi.fn(),
 }))
 vi.mock('@/lib/use-app-auth', () => ({
@@ -34,6 +37,7 @@ vi.mock('convex/react', async (original) => ({
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
   useMyAlerts: mocks.events,
+  useCheckInSelf: () => mocks.checkIn,
 }))
 
 const inApp = { tournament: true, pairing: true, round: true, reminder: true }
@@ -346,6 +350,89 @@ test('a lasting alert stays until it is withdrawn, closed or past its deadline',
   expect(toasts()).toEqual(ready)
   render(null)
   expect(toasts()).toEqual([])
+})
+
+test('a seat in a new session stays up until the player checks in', async () => {
+  mocks.checkIn.mockResolvedValue(null)
+  const seat = (minutes: number) => ({
+    ...upcoming,
+    tournament: { ...upcoming.tournament, name: 'Friday Draft #3' },
+    checkIn: {
+      tournamentId: 'session',
+      by: Date.parse('2026-05-08T19:00:00Z') + minutes * 60_000,
+    },
+  })
+  show(upcoming)
+  expect(toasts()).toEqual([])
+  show(seat(5))
+  const [shown] = toasts()
+  expect(shown).toMatch(
+    /^You have a seat in Friday Draft #3 \| Check in by .+ to keep it\.$/,
+  )
+  // An ordinary alert would have gone by now.
+  settle(60_000)
+  expect(toasts()).toEqual([shown])
+  await act(async () => {
+    action().click()
+    await Promise.resolve()
+  })
+  expect(mocks.checkIn).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: 'session',
+  })
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: '/tournaments/$tournamentId',
+    params: { tournamentId: 'FRIDAY' },
+  })
+  settle()
+  expect(toasts()).toEqual([])
+
+  // Checking in anywhere else, or running out of time, takes it down too.
+  show(seat(10))
+  expect(toasts()).toHaveLength(1)
+  show(upcoming)
+  expect(toasts()).toEqual([])
+  show(seat(2))
+  settle(120_000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('a seat card on screen does the asking until it leaves the page', () => {
+  let reveal = () => {}
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(report: (entries: Array<object>) => void) {
+        reveal = () => report([{ isIntersecting: true }])
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
+  const Card = () => (
+    <section ref={useAnnounceSeatCard(session)}>Your seat</section>
+  )
+  const session = 'session' as MySeat['tournamentId']
+  const by = Date.parse('2026-05-08T19:05:00Z')
+  mocks.events.mockReturnValue([
+    { ...upcoming, checkIn: { tournamentId: session, by } },
+  ])
+  const page = (card: boolean) =>
+    render(
+      <SeatSurfaceProvider>
+        {card && <Card />}
+        <PlayerAlerts />
+      </SeatSurfaceProvider>,
+    )
+  page(true)
+  // Further down the page than they have scrolled.
+  expect(toasts()).toHaveLength(1)
+  act(() => reveal())
+  settle()
+  expect(toasts()).toEqual([])
+  expect(spoken()).toBe('You have a seat in Friday Modern')
+  page(false)
+  expect(toasts()).toHaveLength(1)
 })
 
 test('an alert for what is already on screen is only read out', () => {

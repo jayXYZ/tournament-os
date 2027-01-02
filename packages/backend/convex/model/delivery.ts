@@ -2,6 +2,7 @@ import { choices, preferred, quietAt, retire, liveEnvironment } from "./push";
 import { schedule } from "./reminders";
 import { resultsAudience } from "./publication";
 import type { Infer } from "convex/values";
+import type { categories } from "../pushValues";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -11,6 +12,7 @@ import type {
   suppression,
 } from "../outboxValues";
 import { checkMail } from "./invitationMail";
+import { checkInDeadline } from "./lineEntries";
 import { latestVersion, recordFact } from "./outbox";
 import { currentMatchForPlayer } from "./playerView";
 import { registrationForUser } from "./registrations";
@@ -97,6 +99,7 @@ function routeFor(
     .unique();
 }
 
+type Categories = Infer<typeof categories>;
 type Event = Doc<"domainEvents">;
 type Tournament = Doc<"tournaments">;
 type Match = Doc<"tournamentMatches">;
@@ -107,7 +110,7 @@ async function enqueue(
   event: Event,
   round: Doc<"tournamentRounds">,
   registration: Doc<"tournamentRegistrations">,
-  notice: PushDelivery["notice"],
+  notice: keyof Categories,
   match?: Match,
   key?: string,
 ) {
@@ -251,6 +254,61 @@ async function enqueue(
   return true;
 }
 
+// Asks each of these players to check in, until the deadline takes their seat.
+// Its own job does this once, so no row can repeat it.
+async function askToCheckIn(
+  ctx: MutationCtx,
+  session: Tournament,
+  event: Event,
+) {
+  if (event.fact.kind !== "check_in_started") return;
+  const { registrationIds, deadline } = event.fact;
+  let queued = false;
+  for (const registrationId of registrationIds) {
+    const entry = await ctx.db.get("tournamentRegistrations", registrationId);
+    if (!entry || !mustCheckIn(session, entry, deadline)) continue;
+    const userId = (await ctx.db.get("participants", entry.participantId))
+      ?.userId;
+    const route = userId && (await preferred(ctx, userId, event._creationTime));
+    if (!route) continue;
+    const { settings, effective } = await choices(ctx, userId, session._id);
+    if (!effective.push.tournament || quietAt(settings, Date.now())) continue;
+    await ctx.db.insert("deliveries", {
+      ownerId: session._id,
+      eventId: event._id,
+      registrationId,
+      userId,
+      installationId: route._id,
+      tokenVersion: route.tokenVersion,
+      notice: "check_in",
+      simulated: !liveEnvironment(),
+      channel: "push",
+      state: "ready",
+      dueAt: event.occurredAt,
+      expiresAt: deadline,
+      reference: crypto.randomUUID(),
+      attempt: 0,
+      handoffs: 0,
+    });
+    queued = true;
+  }
+  return queued;
+}
+
+// A player who lost the seat and got it back has a later deadline.
+function mustCheckIn(
+  session: Tournament,
+  entry: Doc<"tournamentRegistrations">,
+  deadline: number,
+) {
+  return (
+    entry.tournamentId === session._id &&
+    entry.entryStatus === "confirmed" &&
+    entry.participationStatus === "active" &&
+    checkInDeadline(session, entry) === deadline
+  );
+}
+
 export async function checkDeadline(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
@@ -356,6 +414,19 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
   if (!job || job.dueAt === undefined || job.dueAt > Date.now()) return;
   const event = await ctx.db.get("domainEvents", job.eventId);
   const tournament = await ctx.db.get("tournaments", job.ownerId);
+  if (job.consumer === "check_in_push") {
+    await ctx.db.patch("outboxConsumers", id, { dueAt: undefined });
+    if (
+      event &&
+      tournament &&
+      !tournament.pendingCleanup &&
+      (await askToCheckIn(ctx, tournament, event))
+    )
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: "push",
+      });
+    return;
+  }
   const roundId = event && "roundId" in event.fact && event.fact.roundId;
   const round = roundId && (await ctx.db.get("tournamentRounds", roundId));
   if (
@@ -556,7 +627,8 @@ type Handoff = {
   response: Outcome;
   retryAfterMs?: number;
   table: number | null;
-  round: number;
+  // Null before the event has any.
+  round: number | null;
   installationId: PushDelivery["installationId"];
   tokenVersion: number;
   token?: string;
@@ -574,7 +646,8 @@ async function check(
     !tournament ||
     tournament.pendingCleanup ||
     tournament.suspended ||
-    tournament.lifecycle !== "in_progress"
+    tournament.lifecycle !==
+      (d.notice === "check_in" ? "upcoming" : "in_progress")
   )
     return "access";
   const event = await ctx.db.get("domainEvents", d.eventId);
@@ -589,7 +662,9 @@ async function check(
     !(await ctx.db.get("users", d.userId))
   )
     return "access";
-  const round = await ctx.db.get("tournamentRounds", d.roundId);
+  if (d.notice === "check_in")
+    return await checkCheckIn(ctx, d, tournament, registration, event);
+  const round = d.roundId && (await ctx.db.get("tournamentRounds", d.roundId));
   if (
     !round ||
     round.alertsRetired ||
@@ -703,6 +778,35 @@ async function check(
   };
 }
 
+async function checkCheckIn(
+  ctx: QueryCtx,
+  d: PushDelivery,
+  session: Tournament,
+  entry: Doc<"tournamentRegistrations">,
+  event: Event,
+): Promise<Suppression | Handoff> {
+  if (!mustCheckIn(session, entry, d.expiresAt)) return "finished";
+  const route = await preferred(ctx, d.userId, event._creationTime);
+  if (!route || (!d.simulated && !liveEnvironment())) return "destination";
+  const { settings, effective } = await choices(ctx, d.userId, d.ownerId);
+  if (!effective.push.tournament || quietAt(settings, Date.now()))
+    return "preferences";
+  return {
+    round: null,
+    table: null,
+    installationId: route._id,
+    tokenVersion: route.tokenVersion,
+    renderedNotice: "check_in",
+    token: d.simulated ? undefined : route.token,
+    response: "accepted",
+    preview: {
+      body: "You have a seat. Check in now to keep it.",
+      reference: d.reference,
+      expiresAt: d.expiresAt,
+    },
+  };
+}
+
 export async function handoff(
   ctx: MutationCtx,
   id: Delivery["_id"],
@@ -748,7 +852,7 @@ export async function handoff(
     await ctx.db.patch("deliveryAttempts", row._id, { handoffAt });
     return { ...result, key: id };
   }
-  const { installationId, tokenVersion, renderedNotice } = result;
+  const { installationId, tokenVersion, renderedNotice, round } = result;
   await ctx.db.patch("deliveries", id, {
     ...sending,
     installationId,
@@ -760,13 +864,13 @@ export async function handoff(
     installationId,
     tokenVersion,
     capture:
-      d.channel === "push" && d.simulated
-        ? { round: result.round, table: result.table }
+      d.channel === "push" && d.simulated && round !== null
+        ? { round, table: result.table }
         : undefined,
   });
   return {
     key: id,
-    round: result.round,
+    round,
     table: result.table,
     response: result.response,
     retryAfterMs: result.retryAfterMs,

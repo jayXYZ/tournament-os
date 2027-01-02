@@ -3,10 +3,13 @@ import { RetryBoundary } from "@/components/player/controls";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
+  lineCardHold,
   paymentReturnState,
   unconfirmedEntryPayment,
   unpaidEntry,
   scheduleWarningText,
+  useMissedCheckIn,
+  useMySeat,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
 import {
@@ -19,6 +22,7 @@ import { useEffect, useId, useRef } from "react";
 import { Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
+import { MissedSeat, SeatCard } from "@/components/on-demand";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import {
@@ -50,7 +54,8 @@ const messages = {
     "Waiting for payment confirmation. If you paid, wait here for the update.",
   required: "Payment isn’t confirmed. If you just paid, wait for the update.",
   confirmed: "Payment received. Your seat is confirmed.",
-  held: "Your seat is confirmed. Your card is on hold, and you’ll be charged when play starts.",
+  // Only an on-demand event holds a card.
+  held: "You’re in line. Your card is on hold, and you’ll be charged when your session starts.",
   unconfirmed: unconfirmedEntryPayment,
   unpaid: unpaidEntry,
   refunded: "Your payment was refunded in full.",
@@ -206,6 +211,12 @@ function Order({ code, subject }: { code: string; subject: string }) {
   const block = useOfferExpired(order?.offerExpiresAt)
     ? "expired"
     : (event?.retryBlocked ?? (window === "open" ? undefined : window));
+  // The line may have given them a seat, or even taken it back, while they were
+  // in Checkout.
+  const seat = useMySeat(event?.session ? event.tournamentId : null);
+  const missed = useMissedCheckIn(
+    event?.onDemandHours ? event.tournamentId : null,
+  );
   const pending = state === "awaiting" || state === "required";
   const checkout = useEntryCheckout(
     code,
@@ -247,11 +258,21 @@ function Order({ code, subject }: { code: string; subject: string }) {
   return (
     <>
       {event && <Text style={styles.title}>{event.name}</Text>}
-      <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {state === "missing" && event?.confirmed
-          ? "Your seat is confirmed. There’s no payment linked to this seat."
-          : messages[state]}
-      </Text>
+      {seat && <SeatCard seat={seat} />}
+      {missed && !pending ? (
+        // Its released hold would read as a payment that never went through.
+        <MissedSeat missed={missed} canRejoin={false} />
+      ) : (
+        <Text accessibilityLiveRegion="polite" style={styles.text}>
+          {state === "missing" && event?.confirmed
+            ? "Your seat is confirmed. There’s no payment linked to this seat."
+            : event?.session && state === "held"
+              ? "Your card is on hold, and you’ll be charged when your session starts."
+              : event?.session && state === "confirmed"
+                ? "Payment received. Your session started, so your card was charged."
+                : messages[state]}
+        </Text>
+      )}
       {pending && block && <Text style={styles.text}>{blocked[block]}</Text>}
       {event && order && pending && !block && (
         <>
@@ -272,7 +293,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
           {/* The event may have changed since the player first paid. */}
           <Text style={styles.text}>
             {event.onDemandHours
-              ? "Your card is held now and charged when play starts. Cancel on the web before then and you won’t be charged."
+              ? lineCardHold
               : "Your card is charged when you pay."}
           </Text>
           <Button

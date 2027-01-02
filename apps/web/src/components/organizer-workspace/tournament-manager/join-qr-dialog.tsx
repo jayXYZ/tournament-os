@@ -121,9 +121,11 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
       code={code}
       displayCode={code}
       trustNote={
-        series
-          ? 'This code opens the list of sessions. It keeps working while any session is public or unlisted.'
-          : 'Making the event private stops this code from admitting anyone.'
+        series?.line
+          ? 'This code opens the event’s page, where players join the line. Making the event private stops it from admitting anyone.'
+          : series
+            ? 'This code opens the list of sessions. It keeps working while any session is public or unlisted.'
+            : 'Making the event private stops this code from admitting anyone.'
       }
     />
   )

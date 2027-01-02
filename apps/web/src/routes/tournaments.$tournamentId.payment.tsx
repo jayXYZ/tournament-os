@@ -2,7 +2,12 @@ import { Link, Navigate, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ReceiptText, SearchX } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { paymentAppLink, useMyRegistration } from '@paper-pairings/core'
+import {
+  paymentAppLink,
+  useMissedCheckIn,
+  useMyRegistration,
+  useMySeat,
+} from '@paper-pairings/core'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PaymentReturnCopy } from '@/components/shared/payment-return'
@@ -15,6 +20,8 @@ import {
 } from '@/components/shared/payment-return'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
+import { MissedCheckIn } from '@/components/on-demand/missed-check-in'
+import { SeatCard } from '@/components/on-demand/seat-card'
 import { Button } from '@/components/ui/button'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 
@@ -129,6 +136,7 @@ function RouteComponent() {
           ) : (
             <OrderOutcome
               tournamentId={event.tournament._id}
+              line={event.tournament.onDemand !== undefined}
               backLink={backLink}
             />
           )}
@@ -140,24 +148,53 @@ function RouteComponent() {
 
 function OrderOutcome({
   tournamentId,
+  line,
   backLink,
 }: {
   tournamentId: Id<'tournaments'>
+  // Paid to join an on-demand event, which may have given them a seat since.
+  line: boolean
   backLink: ReactNode
 }) {
   const order = useMyEntryOrder(tournamentId)
   const registration = useMyRegistration(tournamentId)
 
+  const seat = useMySeat(line ? tournamentId : null)
+  const missed = useMissedCheckIn(line ? tournamentId : null)
+  const loading = registration === undefined || (line && seat === undefined)
+  // Its released hold would read as a payment that never went through.
+  if (missed)
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <MissedCheckIn missed={missed} canRejoin={false} />
+        <Button asChild type="button" variant="outline">
+          {backLink}
+        </Button>
+      </div>
+    )
+
   return (
-    <PaymentReturnOutcome
-      order={order}
-      entryConfirmed={
-        registration === undefined
-          ? undefined
-          : registration?.entryStatus === 'confirmed'
-      }
-      copy={copy}
-      backLink={backLink}
-    />
+    <div className="flex flex-col gap-4">
+      {seat && <SeatCard seat={seat} />}
+      <PaymentReturnOutcome
+        order={order}
+        entryConfirmed={
+          loading
+            ? undefined
+            : !!seat || registration?.entryStatus === 'confirmed'
+        }
+        copy={
+          line
+            ? {
+                ...copy,
+                confirmedTitle: seat ? 'You have a seat!' : 'You’re in line!',
+                paidConfirmedDescription:
+                  'Your session started, so your card was charged.',
+              }
+            : copy
+        }
+        backLink={backLink}
+      />
+    </div>
   )
 }

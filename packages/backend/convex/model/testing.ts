@@ -1,3 +1,4 @@
+import { entryLimit } from "@paper-pairings/shared/event-start";
 import { userError } from "./errors";
 import {
   requiredGameWins,
@@ -106,7 +107,7 @@ export async function seedTestPlayers(
   }
 
   const remainingCapacity = Math.max(
-    tournament.playerCapacity - tournament.confirmedRegistrationCount,
+    entryLimit(tournament) - tournament.confirmedRegistrationCount,
     0,
   );
   const playersToCreate = Math.min(requestedCount, remainingCapacity);
@@ -158,6 +159,7 @@ export async function seedTestPlayers(
       participantId,
       tournamentStartDate: tournament.startDate,
       entryStatus: "confirmed",
+      confirmedAt: now,
       participationStatus: "active",
       // A guest's organizer label is its display name, like any named row.
       ...registrationNameStamp({ name: playerName }),

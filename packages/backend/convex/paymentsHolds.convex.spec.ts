@@ -124,7 +124,16 @@ afterEach(() => {
 
 const { lifecycle, registrations, rounds } = api.tournaments;
 
-async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
+async function setup(
+  options: {
+    onDemand?: boolean;
+    draft?: boolean;
+    playerCapacity?: number;
+    repeats?: boolean;
+    // Off unless given, so a session starts as soon as it is created.
+    checkIn?: boolean;
+  } = {},
+) {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
@@ -147,9 +156,9 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
       organizationId,
       name: "Draft",
       ...((options.onDemand ?? true)
-        ? { onDemand: today }
+        ? { onDemand: today, repeats: options.repeats }
         : { startDate: Date.now() }),
-      playerCapacity: 2,
+      playerCapacity: options.playerCapacity ?? 2,
       format: options.draft ? "draft" : "standard",
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
@@ -159,6 +168,11 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
     ...event,
     entryFeeCents: 2000,
   });
+  if (!options.checkIn && (options.onDemand ?? true))
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: false,
+    });
   await owner.mutation(lifecycle.publishTournament, event);
 
   // Runs the work due now, then again after each requested wait.
@@ -215,6 +229,18 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
   };
   const read = async () =>
     (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+  // The sessions the line has created, oldest first.
+  const sessions = async () =>
+    (await t.run((ctx) => ctx.db.query("tournaments").take(20))).filter(
+      (row) => row._id !== tournamentId,
+    );
+  const checkIn = async (id: Id<"tournaments">, ...players: number[]) => {
+    for (const n of players)
+      await t
+        .withIdentity(playerIdentity(n))
+        .mutation(api.tournaments.player.checkInSelf, { tournamentId: id });
+    await settle();
+  };
   const auditTypes = async () =>
     (await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(50))).map(
       (row) => row.event.type,
@@ -229,12 +255,14 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
     pay,
     order,
     read,
+    sessions,
+    checkIn,
     auditTypes,
   };
 }
 
-test("signing up holds the card, and the event starting charges it", async () => {
-  const { pay, order, read, settle, auditTypes } = await setup();
+test("joining the line holds the card, and the session starting charges it", async () => {
+  const { pay, order, sessions, settle, auditTypes } = await setup();
   const first = await pay(1);
   await settle();
   const waiting = await order(first.orderId);
@@ -249,7 +277,7 @@ test("signing up holds the card, and the event starting charges it", async () =>
 
   const second = await pay(2);
   await settle();
-  expect((await read()).lifecycle).toBe("in_progress");
+  expect(await sessions()).toMatchObject([{ lifecycle: "in_progress" }]);
   expect(stripe.intents).toEqual({ pi_1: "captured", pi_2: "captured" });
   for (const { orderId, paymentIntent } of [first, second])
     expect(await order(orderId)).toMatchObject({
@@ -264,15 +292,14 @@ test("signing up holds the card, and the event starting charges it", async () =>
 });
 
 test("seating an on-demand draft charges its cards, and one that fails keeps the seat", async () => {
-  const { pay, order, read, settle } = await setup({ draft: true });
+  const { pay, order, sessions, settle } = await setup({ draft: true });
   const first = await pay(1);
   stripe.intents[first.paymentIntent] = "released";
   const second = await pay(2);
   await settle();
-  expect(await read()).toMatchObject({
-    lifecycle: "in_progress",
-    confirmedRegistrationCount: 2,
-  });
+  expect(await sessions()).toMatchObject([
+    { lifecycle: "in_progress", confirmedRegistrationCount: 2 },
+  ]);
   expect(await order(second.orderId)).toMatchObject({
     status: "paid",
     entryStatus: "confirmed",
@@ -362,16 +389,16 @@ test("an event that never fills releases every card, and settles", async () => {
   expect(await holds()).toEqual([]);
 });
 
-test("a hold that cannot take a seat is released", async () => {
+test("a card still waiting when the line closes is released", async () => {
   const { checkout, order, read, settle } = await setup();
-  const sessions = [await checkout(1), await checkout(2), await checkout(3)];
-  for (const session of sessions) await session.complete();
+  const paid = [await checkout(1), await checkout(2), await checkout(3)];
+  for (const session of paid) await session.complete();
   await settle();
-  expect((await read()).lifecycle).toBe("in_progress");
-  expect(await order(sessions[2].orderId)).toMatchObject({
+  // The line doesn't keep running, so its session starting closed it.
+  expect((await read()).lifecycle).toBe("cancelled");
+  expect(await order(paid[2].orderId)).toMatchObject({
     status: "canceled",
     hold: "settled",
-    entryStatus: "cancelled",
   });
   expect(stripe.intents).toEqual({
     pi_1: "captured",
@@ -379,6 +406,144 @@ test("a hold that cannot take a seat is released", async () => {
     pi_3: "released",
   });
   expect(stripe.refunds).toEqual([]);
+});
+
+test("everyone who pays at once gets a session", async () => {
+  const { checkout, order, read, sessions, settle } = await setup({
+    playerCapacity: 8,
+    repeats: true,
+  });
+  const paid: Awaited<ReturnType<typeof checkout>>[] = [];
+  for (let n = 1; n <= 25; n++) paid.push(await checkout(n));
+  await Promise.all(paid.map((session) => session.complete()));
+  await settle();
+  const made = await sessions();
+  expect(made.map((row) => row.confirmedRegistrationCount)).toEqual([8, 8, 8]);
+  expect(made.every((row) => row.lifecycle === "in_progress")).toBe(true);
+  expect(await read()).toMatchObject({
+    lifecycle: "upcoming",
+    confirmedRegistrationCount: 1,
+  });
+  const orders = await Promise.all(paid.map(({ orderId }) => order(orderId)));
+  // Each order went with its player.
+  for (const session of made)
+    expect(
+      orders.filter((row) => row.tournamentId === session._id),
+    ).toHaveLength(8);
+  expect(orders.filter((row) => row.status === "paid")).toHaveLength(24);
+  expect(orders.filter((row) => row.status === "authorized")).toHaveLength(1);
+  const states = Object.values(stripe.intents);
+  expect(states.filter((state) => state === "captured")).toHaveLength(24);
+  expect(states.filter((state) => state === "held")).toHaveLength(1);
+  expect(stripe.refunds).toEqual([]);
+});
+
+test("a player who misses check-in is never charged, and can pay to rejoin", async () => {
+  const { t, event, pay, order, sessions, checkIn, settle } = await setup({
+    checkIn: true,
+    repeats: true,
+  });
+  const first = await pay(1);
+  const gone = await pay(2);
+  const next = await pay(3);
+  await settle();
+  const [{ _id }] = await sessions();
+  await checkIn(_id, 1);
+  expect(Object.values(stripe.intents)).toEqual(["held", "held", "held"]);
+  await settle(5 * 60_000);
+  expect(await order(gone.orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+    // Back with the line, where the player can rejoin.
+    tournamentId: event.tournamentId,
+  });
+  await checkIn(_id, 3);
+  expect(stripe.intents).toEqual({
+    [first.paymentIntent]: "captured",
+    [gone.paymentIntent]: "released",
+    [next.paymentIntent]: "captured",
+  });
+  const again = await pay(2);
+  await settle();
+  expect(again.orderId).not.toBe(gone.orderId);
+  expect(await order(again.orderId)).toMatchObject({
+    status: "authorized",
+    entryStatus: "confirmed",
+  });
+  expect(
+    await orderNow(t.withIdentity(playerIdentity(2)), { ...event }),
+  ).toMatchObject({ status: "authorized" });
+  expect(stripe.refunds).toEqual([]);
+});
+
+test("the line's link follows a held card into its session, and leaving there frees it", async () => {
+  const { t, event, pay, order, sessions, settle } = await setup({
+    checkIn: true,
+  });
+  const { orderId, paymentIntent } = await pay(1);
+  await pay(2);
+  await settle();
+  const [{ _id }] = await sessions();
+  const player = t.withIdentity(playerIdentity(1));
+  expect((await order(orderId)).tournamentId).toBe(_id);
+  for (const tournamentId of [event.tournamentId, _id])
+    expect(await orderNow(player, { tournamentId })).toMatchObject({
+      status: "authorized",
+      cancelOutcome: "hold_released",
+    });
+  await cancelRegistrationAsPlayer(player, _id);
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[paymentIntent]).toBe("released");
+});
+
+test("a webhook repeated after the player got a seat changes nothing", async () => {
+  const { pay, order, sessions, checkIn, settle } = await setup({
+    checkIn: true,
+  });
+  const first = await pay(1);
+  await pay(2);
+  await settle();
+  await first.complete();
+  await settle();
+  const [{ _id }] = await sessions();
+  expect(await order(first.orderId)).toMatchObject({
+    tournamentId: _id,
+    status: "authorized",
+    hold: "held",
+    entryStatus: "confirmed",
+  });
+  expect(stripe.intents[first.paymentIntent]).toBe("held");
+  await checkIn(_id, 1, 2);
+  expect(stripe.intents[first.paymentIntent]).toBe("captured");
+});
+
+test("closing the line frees only the cards still waiting in it", async () => {
+  const { pay, order, read, sessions, checkIn, settle } = await setup({
+    checkIn: true,
+  });
+  vi.setSystemTime(today.closesAt - 60_000);
+  const seated = [await pay(1), await pay(2)];
+  const waiting = await pay(3);
+  await settle();
+  const [{ _id }] = await sessions();
+  await settle(2 * 60_000);
+  // Player 3 may still be needed.
+  expect((await read()).lifecycle).toBe("upcoming");
+  await checkIn(_id, 1, 2);
+  expect((await read()).lifecycle).toBe("cancelled");
+  for (const { orderId } of seated)
+    expect((await order(orderId)).status).toBe("paid");
+  expect(await order(waiting.orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+  });
+  expect(stripe.intents[waiting.paymentIntent]).toBe("released");
 });
 
 test("a checkout finishing after its order closed or was replaced frees the card", async () => {
@@ -410,7 +575,7 @@ test("a checkout finishing after its order closed or was replaced frees the card
 });
 
 test("a capture is retried until Stripe answers, and a payout waits for it", async () => {
-  const { t, event, pay, order, settle } = await setup();
+  const { t, pay, order, sessions, settle } = await setup();
   const { orderId } = await pay(1);
   await pay(2);
   stripe.outage = 2;
@@ -419,6 +584,7 @@ test("a capture is retried until Stripe answers, and a payout waits for it", asy
     status: "authorized",
     hold: "held",
   });
+  const event = { tournamentId: (await sessions())[0]._id };
   const payouts = () => t.run((ctx) => ctx.db.query("eventPayouts").take(5));
   await rawSeed(t, "finish the event before the retry", async (ctx) => {
     await ctx.db.patch("tournaments", event.tournamentId, {
@@ -434,19 +600,12 @@ test("a capture is retried until Stripe answers, and a payout waits for it", asy
 });
 
 test("a hold that lapses before play gives up its seat", async () => {
-  const { t, owner, event, deliver, pay, order, read, settle } = await setup();
+  const { t, event, deliver, pay, order, sessions, checkIn, settle } =
+    await setup({ checkIn: true });
   const { orderId, paymentIntent } = await pay(1);
-  await owner.mutation(registrations.setCheckInEnabled, {
-    ...event,
-    enabled: true,
-  });
-  await owner.mutation(registrations.setAttendance, {
-    ...event,
-    registrationId: (await order(orderId))
-      .registrationId as Id<"tournamentRegistrations">,
-    expectedRevision: 0,
-    decision: { kind: "checked_in" },
-  });
+  await pay(2);
+  await settle();
+  await checkIn((await sessions())[0]._id, 1);
   stripe.intents[paymentIntent] = "released";
   await deliver("payment_intent.canceled", {
     id: paymentIntent,
@@ -457,8 +616,9 @@ test("a hold that lapses before play gives up its seat", async () => {
     status: "expired",
     hold: "settled",
     entryStatus: "cancelled",
+    tournamentId: event.tournamentId,
   });
-  expect((await read()).confirmedRegistrationCount).toBe(0);
+  expect((await sessions())[0].confirmedRegistrationCount).toBe(1);
   const journal = await t.run((ctx) =>
     ctx.db.query("tournamentAuditEvents").take(50),
   );
@@ -471,12 +631,12 @@ test("a hold that lapses before play gives up its seat", async () => {
 });
 
 test("a card that can't be charged at the start keeps its seat and reads failed", async () => {
-  const { t, pay, order, read, settle, auditTypes } = await setup();
+  const { t, pay, order, sessions, settle, auditTypes } = await setup();
   const { orderId, paymentIntent } = await pay(1);
   stripe.intents[paymentIntent] = "released";
   const second = await pay(2);
   await settle();
-  expect((await read()).lifecycle).toBe("in_progress");
+  expect(await sessions()).toMatchObject([{ lifecycle: "in_progress" }]);
   expect(await order(orderId)).toMatchObject({
     status: "failed",
     entryStatus: "confirmed",
@@ -496,12 +656,14 @@ test("a card that can't be charged at the start keeps its seat and reads failed"
 });
 
 test("cancelling just after the start refunds a charge already on its way", async () => {
-  const { t, owner, event, pay, order, settle } = await setup();
+  const { t, owner, pay, order, sessions, settle } = await setup();
   const { orderId, paymentIntent } = await pay(1);
   await pay(2);
   stripe.outage = 2;
   await settle();
-  await owner.mutation(lifecycle.cancelTournament, event);
+  await owner.mutation(lifecycle.cancelTournament, {
+    tournamentId: (await sessions())[0]._id,
+  });
   // The first capture reached Stripe although its answer was lost.
   stripe.intents[paymentIntent] = "captured";
   await settle();
@@ -518,11 +680,12 @@ test("cancelling just after the start refunds a charge already on its way", asyn
 });
 
 test("undoing the start keeps the charge, and leaving then refunds it", async () => {
-  const { t, owner, event, pay, order, settle } = await setup();
+  const { t, owner, pay, order, sessions, settle } = await setup();
   const { orderId } = await pay(1);
   await pay(2);
   stripe.outage = 2;
   await settle();
+  const event = { tournamentId: (await sessions())[0]._id };
   // Rewound before the retry: the event ran, so the charge still goes through.
   await owner.mutation(rounds.rewindLatestRound, event);
   await settle(60_000);
@@ -536,13 +699,14 @@ test("undoing the start keeps the charge, and leaving then refunds it", async ()
 });
 
 test("undoing a seated draft keeps the charge, and leaving then refunds it", async () => {
-  const { t, owner, event, pay, order, read, settle } = await setup({
+  const { t, owner, pay, order, sessions, settle } = await setup({
     draft: true,
   });
   const { orderId } = await pay(1);
   await pay(2);
   stripe.outage = 2;
   await settle();
+  const event = { tournamentId: (await sessions())[0]._id };
   // Undone before the retry: the draft was seated, so the charge goes through.
   const board = await owner.query(rounds.getPairingsBoard, event);
   await owner.mutation(api.tournaments.draft.undoDraft, {
@@ -558,17 +722,18 @@ test("undoing a seated draft keeps the charge, and leaving then refunds it", asy
   );
   await settle();
   expect((await order(orderId)).status).toBe("refunded");
-  expect((await read()).confirmedRegistrationCount).toBe(1);
+  expect((await sessions())[0].confirmedRegistrationCount).toBe(1);
 });
 
 test("a card that fails after the draft is undone keeps its seat too", async () => {
-  const { owner, event, pay, order, read, settle } = await setup({
+  const { owner, pay, order, sessions, settle } = await setup({
     draft: true,
   });
   const { orderId, paymentIntent } = await pay(1);
   await pay(2);
   stripe.outage = 2;
   await settle();
+  const event = { tournamentId: (await sessions())[0]._id };
   const board = await owner.query(rounds.getPairingsBoard, event);
   await owner.mutation(api.tournaments.draft.undoDraft, {
     phaseId: board.phases[0].phase._id,
@@ -580,7 +745,7 @@ test("a card that fails after the draft is undone keeps its seat too", async () 
     status: "failed",
     entryStatus: "confirmed",
   });
-  expect((await read()).confirmedRegistrationCount).toBe(2);
+  expect((await sessions())[0].confirmedRegistrationCount).toBe(2);
 });
 
 test("a checkout keeps to the terms its player saw", async () => {
@@ -886,20 +1051,6 @@ test("an approved player keeps their approval when a moved event drops their hol
   });
   expect(after.entryStatus).not.toBe("cancelled");
   expect(stripe.intents[paymentIntent]).toBe("released");
-});
-
-test("a seat offer lapses at the event's last start", async () => {
-  const { t, owner, event, settle } = await setup();
-  await owner.mutation(lifecycle.updateTournamentSetup, {
-    ...event,
-    automaticWaitlist: true,
-  });
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(registrations.registerSelf, event);
-  await settle();
-  const [offer] = await t.run((ctx) => ctx.db.query("paymentOrders").take(2));
-  expect(offer.offerExpiresAt).toBe(dayEnd - 1);
 });
 
 test("a moved event keeps trying to free a card it can no longer charge", async () => {

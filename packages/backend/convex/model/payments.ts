@@ -1,4 +1,3 @@
-import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -262,6 +261,29 @@ export async function patchOrder(
           );
       }
     }
+  }
+}
+
+// Takes an entry's orders and refunds with it to another event of its series
+// (model/lineEntries.ts). Neither event has ended, so no payment hold changes.
+export async function moveOrders(
+  ctx: MutationCtx,
+  registrationId: Id<"tournamentRegistrations">,
+  tournamentId: Id<"tournaments">,
+) {
+  for (const order of await ordersForRegistration(ctx, registrationId)) {
+    await ctx.db.patch("paymentOrders", order._id, { tournamentId });
+    const refunds = await ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+      .take(MAX_REFUNDS_PER_ORDER);
+    for (const refund of refunds)
+      await ctx.db.patch("paymentRefunds", refund._id, {
+        tournamentId,
+        ...(refund.outstandingSeatRefundFor && {
+          outstandingSeatRefundFor: tournamentId,
+        }),
+      });
   }
 }
 
@@ -896,10 +918,7 @@ export async function createEntryOrder(
     args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
       ? args.owner.event
       : null;
-  // An on-demand event takes payment only until its last start.
-  const offerExpiresAt = waitlist
-    ? (onDemandHours(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
-    : undefined;
+  const offerExpiresAt = waitlist ? now + 24 * 60 * 60 * 1000 : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,
     offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,

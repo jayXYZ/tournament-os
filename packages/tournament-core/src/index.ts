@@ -38,7 +38,11 @@ export {
   useMyRegistration,
   useMyTournaments,
   useEventPages,
+  useCheckInSelf,
+  useMissedCheckIn,
+  useMySeat,
   useRegisterSelf,
+  type MySeat,
   type EntryOrder,
 } from "./hooks";
 export {
@@ -90,6 +94,15 @@ export type {
 } from "./join-action";
 export { useJoinCode } from "./join-code";
 export type { JoinCodeResolution } from "./join-code";
+export {
+  lineCardHold,
+  lineCount,
+  lineRules,
+  missedCheckInText,
+  placeInLine,
+  seatStatus,
+} from "./line";
+export type { Line, MissedCheckIn } from "./line";
 export { describeSession, suspendedSessions, useSeriesPage } from "./series";
 export type { SeriesPage, SeriesSession } from "./series";
 export { mutationErrorMessage, userErrorMessage } from "./mutation-error";
@@ -157,6 +170,7 @@ export {
   type DecklistReaderProps,
 } from "./public-decklists";
 export {
+  cancelOutcomeNote,
   paymentReturnState,
   unconfirmedEntryPayment,
   unpaidEntry,

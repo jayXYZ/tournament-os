@@ -2,17 +2,35 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: () => ({ live: true, scope: "fixture", subject: "a" }),
 }));
-vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
+  useRouter: () => ({ push: line.push }),
+}));
+vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
-import type { PlayerTournamentEvent } from "@paper-pairings/core";
+import type {
+  MissedCheckIn,
+  MySeat,
+  PlayerRegistration,
+  PlayerTournamentEvent,
+} from "@paper-pairings/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { JoinEventView } from "@/components/join-event-view";
 
 const register = vi.hoisted(() => vi.fn());
+// What an on-demand event's line answers.
+const line = vi.hoisted(() => ({
+  seat: null as MySeat | null | undefined,
+  missed: null as MissedCheckIn | null,
+  page: undefined as object | undefined,
+  order: null as object | null,
+  write: vi.fn(),
+  push: vi.fn(),
+}));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useLivePlayerWrite:
@@ -20,10 +38,13 @@ vi.mock("@paper-pairings/core", async (original) => ({
       const name = getFunctionName(mutation);
       if (name === "tournaments/registrations:registerSelf")
         return register(args);
-
-      throw new Error("Unexpected write " + name);
+      return line.write(name, args);
     },
-  useMyEntryOrder: () => null,
+  useMyEntryOrder: (id: string | null) => (id ? line.order : undefined),
+  useMySeat: (id: string | null) => (id ? line.seat : undefined),
+  useMissedCheckIn: (id: string | null) => (id ? line.missed : undefined),
+  useSeriesPage: () =>
+    line.page ? { state: "ready", page: line.page } : { state: "loading" },
   useFeePreview: () => null,
 }));
 vi.mock("react-native-safe-area-context", async () => ({
@@ -87,14 +108,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   web.origin = null;
+  Object.assign(line, {
+    seat: null,
+    missed: null,
+    page: undefined,
+    order: null,
+  });
 });
-function render(details: PlayerTournamentEvent) {
+function render(
+  details: PlayerTournamentEvent,
+  registration: PlayerRegistration | null = null,
+) {
   act(() =>
     root.render(
       <JoinEventView
         event={details}
         signedIn
-        registration={null}
+        registration={registration}
         inviteCode="ABCDEFGHJK"
         onOpenEvent={open}
       />,
@@ -124,11 +154,9 @@ test("an on-demand event waits until it opens, then takes entries", () => {
     });
   expect(on(Date.UTC(2099, 2, 6), Date.UTC(2099, 2, 7) - 1)).toBeNull();
   expect(document.body.textContent).toContain(
-    "Registration opens Friday, March 6, 2099 at 12:00 AM UTC.",
+    "The line opens Friday, March 6, 2099 at 12:00 AM UTC.",
   );
-  expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
-    "Register for this event",
-  );
+  expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe("Join the line");
 });
 
 const wrongDay = (convention: PlayerTournamentEvent["convention"]) => ({
@@ -266,4 +294,131 @@ test("a full paid qualifier collects its answers before queueing and never opens
     answers: { eligible: true },
   });
   expect(open).not.toHaveBeenCalled();
+});
+
+const text = () => document.body.textContent;
+const press = (label: string) =>
+  act(async () => {
+    const found = [
+      ...document.querySelectorAll<HTMLElement>('[role="button"]'),
+    ].find((button) => button.textContent === label);
+    if (!found) throw new Error(`Missing ${label} in ${text()}`);
+    found.click();
+  });
+const waiting: PlayerTournamentEvent = {
+  ...event,
+  tournament: {
+    ...event.tournament,
+    visibility: "public",
+    onDemand: { opensAt: 0, closesAt: Date.UTC(2099, 0, 1) },
+  },
+  // More than one session's worth, which leaves the line open.
+  registeredCount: 12,
+  series: { publicCode: "SER234" } as PlayerTournamentEvent["series"],
+};
+const inLine = {
+  _id: "entry",
+  entryStatus: "confirmed",
+  participationStatus: "active",
+  admissionRevision: "r1",
+} as PlayerRegistration;
+const seat: MySeat = {
+  tournamentId: "session" as MySeat["tournamentId"],
+  publicCode: "POD003",
+  name: "Friday Draft #3",
+  lifecycle: "upcoming",
+  checkIn: { by: 90_000, done: false, waitingFor: 5 },
+};
+const page = (registeredCount: number, place: number | null) => ({
+  suspended: false,
+  sessions: [],
+  line: { playerCapacity: 8, registeredCount, place, checkInMinutes: 5 },
+});
+
+test("a player joins an on-demand event's line, sees their place and can leave", async () => {
+  line.page = page(5, null);
+  render(waiting);
+  expect(text()).toContain("5 of 8 players for the next session");
+  expect(text()).toContain("5 minutes to check in");
+  expect(text()).not.toMatch(/full|spots left|See all sessions/);
+  await press("Join the line");
+  expect(register).toHaveBeenCalledOnce();
+  // This screen is where they wait.
+  expect(open).not.toHaveBeenCalled();
+
+  line.page = page(6, 3);
+  line.order = { orderId: "order", cancelOutcome: "hold_released" };
+  const paid = {
+    ...waiting,
+    tournament: { ...waiting.tournament, entryFeeCents: 1500 },
+  };
+  render(paid, inLine);
+  expect(text()).toContain("You’re number 3 in line.");
+  expect(text()).toContain("Leaving before then releases it");
+  await press("Leave the line");
+  expect(line.write).not.toHaveBeenCalled();
+  await press("Confirm: leave the line");
+  expect(line.write).toHaveBeenCalledExactlyOnceWith(
+    "tournaments/registrations:cancelMyRegistration",
+    {
+      tournamentId: "event",
+      expectedRevision: "r1",
+      expectedCancellation: { orderId: "order", outcome: "hold_released" },
+    },
+  );
+});
+
+test("a seat from the line replaces joining, and a missed check-in says so", async () => {
+  line.page = page(4, null);
+  // Joining is never offered before the seat is known.
+  line.seat = undefined;
+  render(waiting);
+  expect(text()).not.toContain("Join the line");
+  line.seat = seat;
+  render(waiting);
+  expect(text()).toContain("You have a seat in Friday Draft #3");
+  expect(text()).toContain("Check in within 1:30 or it goes to the next");
+  expect(text()).not.toContain("Join the line");
+  line.write.mockRejectedValueOnce(new Error("Your session changed."));
+  await press("Check in");
+  expect(line.write).toHaveBeenCalledWith("tournaments/player:checkInSelf", {
+    tournamentId: "session",
+  });
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+    "Your session changed.",
+  );
+  line.seat = { ...seat, checkIn: { done: true, waitingFor: 1 } };
+  render(waiting);
+  expect(text()).toContain("You’re checked in. Waiting for 1 more player.");
+  await press("Session details, or give up your seat");
+  expect(line.push).toHaveBeenCalledWith({
+    pathname: "/tournaments/[code]",
+    params: { code: "POD003" },
+  });
+  line.seat = { ...seat, lifecycle: "in_progress", checkIn: null };
+  render(waiting);
+  expect(text()).toContain("Open my player view");
+
+  line.seat = null;
+  line.missed = { session: "Friday Draft #3", held: false };
+  render(waiting, { ...inLine, entryStatus: "cancelled" });
+  expect(text()).toContain(
+    "You missed check-in for Friday Draft #3, so you lost your seat. You can join the line again.",
+  );
+  expect(text()).not.toContain("previous registration was cancelled");
+  expect(text()).toContain("Join the line");
+});
+
+test("a session still taking players from the line sends others back to it", () => {
+  render({
+    ...waiting,
+    tournament: {
+      ...waiting.tournament,
+      onDemand: undefined,
+      forming: true,
+      registration: "closed",
+    },
+  });
+  expect(text()).toContain("takes its players from the event’s line");
+  expect(text()).toContain("See the line and other sessions");
 });

@@ -1,8 +1,8 @@
-// An on-demand event (CONTEXT.md "On-demand Event") starts whenever it fills
-// within the hours its organizer set, both inclusive: when registration opens,
-// and the last start. While the event waits, its startDate is closesAt, which
-// keeps "upcoming" searches and date filters honest. The real start replaces it
-// when play begins.
+// An on-demand event (CONTEXT.md "On-demand Event") is a line of waiting
+// players. It creates a session whenever enough are waiting, within the hours
+// its organizer set, both inclusive: when registration opens, and the last
+// start. Its startDate is closesAt, which keeps "upcoming" searches and date
+// filters honest. Its sessions are ordinary events with their own start.
 export type OnDemandHours = {
   opensAt: number;
   closesAt: number;
@@ -13,8 +13,8 @@ type MaybeWaiting = {
   onDemand?: OnDemandHours;
 };
 
-// The hours an on-demand event is still waiting on, or null once it has started,
-// ended or never waited at all.
+// The hours an on-demand event is still waiting on, or null once it has ended or
+// never waited at all.
 export function onDemandHours(event: MaybeWaiting): OnDemandHours | null {
   return event.lifecycle === "setup" || event.lifecycle === "upcoming"
     ? (event.onDemand ?? null)
@@ -36,7 +36,27 @@ export function onDemandRegistration(
   return now < hours.opensAt ? "early" : now > hours.closesAt ? "over" : "open";
 }
 
-// Whether a player could take a seat right now.
+// How long a player has to check in unless the organizer changes it.
+export const DEFAULT_CHECK_IN_MINUTES = 5;
+
+// The most players an on-demand event can put in one session. One transaction
+// moves them all.
+export const MAX_SESSION_PLAYERS = 64;
+
+// Far more than a day of sessions could seat. Only a safeguard: a line is read
+// whole to give out seats.
+export const MAX_LINE = 500;
+
+// How many players an event can hold at once. A line takes more than one
+// session's worth, since playerCapacity is the size of each.
+export function entryLimit(event: {
+  playerCapacity: number;
+  onDemand?: OnDemandHours;
+}) {
+  return event.onDemand ? MAX_LINE : event.playerCapacity;
+}
+
+// Whether a player could enter right now.
 export function hasOpenSeat(
   event: MaybeWaiting & {
     registration: "open" | "closed";
@@ -49,7 +69,7 @@ export function hasOpenSeat(
     event.lifecycle === "upcoming" &&
     event.registration === "open" &&
     onDemandRegistration(event, now) === "open" &&
-    registered < event.playerCapacity
+    registered < entryLimit(event)
   );
 }
 

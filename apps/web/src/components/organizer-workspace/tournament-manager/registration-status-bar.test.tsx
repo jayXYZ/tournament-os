@@ -122,7 +122,8 @@ test('only an upcoming event has controls, and some choices are left out', () =>
     registration: 'closed',
     onDemand: { opensAt: 0, closesAt: tournament.startDate },
   })
-  expect(buttons()).toEqual(['Open registration'])
+  expect(buttons()).toEqual(['Let players join'])
+  expect(document.body.textContent).toContain('Joining is paused')
   expect(document.body.textContent).toContain('decide applications.')
   show({
     registration: 'closed',
@@ -140,6 +141,12 @@ test('only an upcoming event has controls, and some choices are left out', () =>
   show({ registration: 'closed', onDemand: { opensAt: 0, closesAt: 1 } })
   expect(buttons()).toEqual([])
   expect(document.body.textContent).not.toContain('add players')
+  // Its line decides who gets in.
+  show({
+    registration: 'closed',
+    formingFrom: 'line' as Doc<'tournaments'>['_id'],
+  })
+  expect(document.body.textContent).toBe('')
 })
 
 test('publishing asks when players can register', async () => {

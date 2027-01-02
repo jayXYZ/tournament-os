@@ -11,6 +11,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import {
+  entryLimit,
   onDemandHours,
   onDemandRegistration,
   onDemandStartLabel,
@@ -524,7 +525,7 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
     tournament.lifecycle === 'upcoming' &&
     startsWithin(tournament, { from: now })
       ? tournament.registration === 'open' &&
-        registeredCount < tournament.playerCapacity &&
+        registeredCount < entryLimit(tournament) &&
         !tournament.inviteOnly
         ? 0
         : 1
@@ -920,7 +921,7 @@ function publicStatus(row: TournamentTableRow, view: 'upcoming' | 'open') {
   return row.kind !== 'convention' &&
     startsAnyTime(row) &&
     !row.tournament.inviteOnly &&
-    (row.registeredCount ?? 0) < row.tournament.playerCapacity
+    (row.registeredCount ?? 0) < entryLimit(row.tournament)
     ? 'Open now'
     : 'Upcoming'
 }

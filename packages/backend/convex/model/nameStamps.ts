@@ -7,7 +7,7 @@ import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { presentText } from "../validators";
-import { requestOnDemandStart } from "./onDemand";
+import { requestSeating } from "./onDemand";
 import { userError } from "./errors";
 
 // The registration name-stamp module: the denormalized name fields every
@@ -164,13 +164,13 @@ export async function restampRegistrationRow(
   if (registration.entryStatus !== "confirmed") {
     return;
   }
-  // The last missing name can be all a full on-demand event was waiting for.
+  // A line gives an entry no seat until it has a name.
   if (registration.playerName === undefined && stamp.playerName !== undefined) {
     const tournament = await ctx.db.get(
       "tournaments",
       registration.tournamentId,
     );
-    if (tournament) await requestOnDemandStart(ctx, tournament);
+    if (tournament) await requestSeating(ctx, tournament);
   }
   const standingsRow = await latestStandingsRowFor(ctx, registration._id);
   if (standingsRow && standingsRow.playerName !== stamp.playerName) {

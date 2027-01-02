@@ -8,6 +8,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { Countdown } from '@/components/on-demand/countdown'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { decklistTag } from '@/components/shared/decklist-window'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -50,17 +51,24 @@ export function AwaitingLink({
 export function AttendanceSummary({
   tournamentId,
   summary,
+  line = false,
+  forming = false,
   onShowAwaiting,
 }: {
   tournamentId: Id<'tournaments'>
   onShowAwaiting: () => void
   summary: Summary
+  // An on-demand event's line, whose sessions check players in.
+  line?: boolean
+  // A session its line still sends players to.
+  forming?: boolean
 }) {
   const configure = useMutation(roster.setCheckInEnabled)
   const { busy, run } = useBusyAction()
   const { checkInEnabled, canConfigure, checkedIn, included, awaiting } =
     summary
-  if (!canConfigure && !checkInEnabled) return null
+  // A closed line has nobody left to check in.
+  if (!canConfigure && (line || !checkInEnabled)) return null
   const needsConfirmation = checkInEnabled && checkedIn + included > 0
   const label = checkInEnabled ? 'Turn off check-in' : 'Enable check-in'
   const change = async () => {
@@ -77,13 +85,19 @@ export function AttendanceSummary({
       <SectionHeader
         title={`Player check-in · ${checkInEnabled ? 'On' : 'Off'}`}
         description={
-          canConfigure
-            ? 'When enabled, staff must check in or explicitly include each active player before the first meeting, draft or pairing.'
-            : summary.canRecord
-              ? 'Review attendance before pairing. Seats already drawn do not change.'
-              : summary.frozenAtStart
-                ? 'Attendance at the start of round one.'
-                : 'Attendance is closed.'
+          line && canConfigure
+            ? checkInEnabled
+              ? 'Players check themselves in once they have a seat, or staff do it from the session. Anyone who runs out of time is replaced by the next player in line.'
+              : 'Sessions start as soon as they are created, and no-shows are not replaced.'
+            : forming && canConfigure && checkInEnabled
+              ? 'Players can check themselves in. The session starts once it is full and everyone is checked in.'
+              : canConfigure
+                ? 'When enabled, staff must check in or explicitly include each active player before the first meeting, draft or pairing.'
+                : summary.canRecord
+                  ? 'Review attendance before pairing. Seats already drawn do not change.'
+                  : summary.frozenAtStart
+                    ? 'Attendance at the start of round one.'
+                    : 'Attendance is closed.'
         }
         actions={
           canConfigure &&
@@ -112,7 +126,7 @@ export function AttendanceSummary({
           ))
         }
       />
-      {checkInEnabled || checkedIn + included > 0 ? (
+      {!line && (checkInEnabled || checkedIn + included > 0) ? (
         <div
           id="attendance-summary"
           tabIndex={-1}
@@ -161,7 +175,13 @@ export function AttendanceControl({
   const checkInButton = useRef<HTMLButtonElement>(null)
   const reasonId = useId()
   const triggerId = `attendance-${registration._id}`
-  const { attendance, _id, tournamentId, attendanceRevision = 0 } = registration
+  const {
+    attendance,
+    checkInBy,
+    _id,
+    tournamentId,
+    attendanceRevision = 0,
+  } = registration
   const arrived = attendance?.kind === 'checked_in'
   const override = attendance?.kind === 'override'
   const reasonChanged = reason.trim() !== (override ? attendance.reason : '')
@@ -192,7 +212,15 @@ export function AttendanceControl({
     }, 'Could not update attendance.')
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs text-muted-foreground">{status}</span>
+      <span className="text-xs text-muted-foreground">
+        {!attendance && checkInBy !== undefined ? (
+          <>
+            <Countdown by={checkInBy} /> left to check in
+          </>
+        ) : (
+          status
+        )}
+      </span>
       {editable ? (
         <Dialog
           open={open}

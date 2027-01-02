@@ -18,6 +18,7 @@ vi.mock("expo-router", () => ({
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
+vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: open }));
 vi.mock("@/lib/web-links", () => ({
   webConventionUrl: () => null,
@@ -37,6 +38,8 @@ vi.mock("@/components/public-decklists", () => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useMySeat: () => null,
+  useMissedCheckIn: () => null,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
   useLivePlayerWrite:

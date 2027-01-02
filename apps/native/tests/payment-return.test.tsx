@@ -27,6 +27,8 @@ const mock = vi.hoisted(() => ({
   dismiss: vi.fn(),
   query: vi.fn(),
   event: vi.fn(),
+  seat: vi.fn(),
+  missed: vi.fn(),
   states: new Set<(state: string) => void>(),
 }));
 vi.mock("react-native", async (original) => {
@@ -122,6 +124,8 @@ vi.mock("@paper-pairings/core", async (original) => ({
     registration: null,
   }),
   useMyRefundFlag: () => ({ repeatDropFeesKept: true }),
+  useMySeat: (id: string | null) => (id ? mock.seat() : undefined),
+  useMissedCheckIn: (id: string | null) => (id ? mock.missed() : undefined),
   useLivePlayerWrite: vi.fn(),
   useFeePreview: () => ({
     entryFeeCents: 2000,
@@ -1443,9 +1447,9 @@ test("offers no retry outside an on-demand event's day", () => {
 test("a retry says when the card is charged, as the event stands now", async () => {
   const today = { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER };
   for (const [onDemandHours, terms] of [
-    [today, "held now and charged when play starts"],
+    [today, "held now and charged when your session starts"],
     [undefined, "Your card is charged when you pay."],
-    [today, "held now and charged when play starts"],
+    [today, "held now and charged when your session starts"],
   ] as const) {
     mock.query.mockReturnValue({
       tournamentId: "event",
@@ -1466,4 +1470,41 @@ test("a retry says when the card is charged, as the event stands now", async () 
       onDemandHours?.opensAt ?? null,
     );
   }
+});
+
+test("paying for an on-demand event leads to a place in line, a seat, or why it was lost", () => {
+  const show = (order: string, session: object | null, confirmed = true) => {
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed,
+      session,
+      onDemandHours: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
+      order: { status: order, orderId: "order", totalCents: 2194 },
+    });
+    render();
+  };
+  show("authorized", null);
+  expect(text()).toContain("You’re in line. Your card is on hold");
+  const session = { publicCode: "POD003", name: "Friday Draft #3" };
+  mock.seat.mockReturnValue({
+    ...session,
+    tournamentId: "session",
+    lifecycle: "upcoming",
+    checkIn: { by: 90_000, done: false, waitingFor: 4 },
+  });
+  show("authorized", session);
+  expect(text()).toContain("You have a seat in Friday Draft #3");
+  expect(text()).toContain("Check in within 1:30");
+  expect(text()).toContain("charged when your session starts");
+  expect(text()).not.toContain("You’re in line.");
+  // The hold is released with the seat, which isn't a failed payment.
+  mock.missed.mockReturnValue({ session: session.name, held: true });
+  show("canceled", null, false);
+  expect(text()).toContain(
+    "You missed check-in for Friday Draft #3, so you lost your seat. Your card wasn’t charged.",
+  );
+  expect(text()).not.toContain("Payment was not completed");
+  mock.missed.mockReset();
+  mock.seat.mockReset();
 });

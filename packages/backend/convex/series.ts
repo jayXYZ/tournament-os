@@ -2,23 +2,23 @@ import { v } from "convex/values";
 
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
-import { requireHoursAhead } from "./model/onDemand";
-import { requirePublishable } from "./model/organizationReview";
-import { requireTournamentFee } from "./model/payments";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { createSessionNow, seatLine } from "./model/line";
+import { requestSeating, requireHoursAhead } from "./model/onDemand";
+import { startSession } from "./model/progression";
 import {
-  limitsAdmission,
+  lineOf,
   newestSession,
+  playingSessions,
   registeringSession,
-  repeatSource,
-  requestNextSession,
   seriesByPublicCode,
   splitSessionName,
   upcomingSessions,
+  waitsToStart,
 } from "./model/series";
 import {
   addSessionTimes,
-  conventionEnded,
-  openNextSession,
   seriesPage,
   viewSeries,
 } from "./model/seriesSessions";
@@ -36,6 +36,7 @@ const upcomingSession = storedDoc("tournaments").pick(
   "visibility",
   "startDate",
   "onDemand",
+  "formingFrom",
   "timeZone",
   "playerCapacity",
   "confirmedRegistrationCount",
@@ -52,8 +53,9 @@ export const get = query({
   },
 });
 
-// The series an organizer's session belongs to. Whatever is shared for the
-// series follows its newest session, whichever one the organizer is looking at.
+// The series an organizer's event belongs to. Whatever is shared for the series
+// follows its line or its newest session, whichever one the organizer is looking
+// at.
 export const forTournament = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(
@@ -62,14 +64,19 @@ export const forTournament = query({
       name: v.string(),
       publicCode: v.string(),
       repeats: v.boolean(),
-      // The hours of the session the next one copies, if any was on demand.
+      // The on-demand event's hours, if it is one.
       repeatHours: v.union(v.null(), onDemandHoursValidator),
+      // The line its sessions take players from, open or closed.
+      line: v.union(v.null(), managedTournament),
+      // The line, or the newest session of a scheduled series.
       newest: managedTournament,
       // The one whose start and price a printed code shows, if any can be
       // joined.
       registering: v.union(v.null(), managedTournament),
       // Those that have not started, soonest first.
       upcoming: v.array(upcomingSession),
+      // Its sessions in play, newest first.
+      playing: v.array(upcomingSession),
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -78,16 +85,21 @@ export const forTournament = query({
       tournament.seriesId &&
       (await ctx.db.get("eventSeries", tournament.seriesId));
     if (!series) return null;
+    const line = await lineOf(ctx, series);
     const newest = (await newestSession(ctx, series._id)) ?? tournament;
     const registering = await registeringSession(ctx, newest);
     return {
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
-      repeatHours: (await repeatSource(ctx, series._id))?.onDemand ?? null,
+      repeatHours: line?.onDemand ?? null,
+      line: line && project(managedTournament, line),
       newest: project(managedTournament, newest),
       registering: registering ? project(managedTournament, registering) : null,
       upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
+        project(upcomingSession, event),
+      ),
+      playing: (await playingSessions(ctx, series._id)).map((event) =>
         project(upcomingSession, event),
       ),
     };
@@ -111,54 +123,67 @@ export const addTimes = mutation({
   },
 });
 
+// The line can be changed from any of its sessions.
+async function requireLine(ctx: MutationCtx, tournamentId: Id<"tournaments">) {
+  const { tournament, user } = await requireOrganizerAccess(ctx, tournamentId);
+  const series =
+    tournament.seriesId &&
+    (await ctx.db.get("eventSeries", tournament.seriesId));
+  const line = series && (await lineOf(ctx, series));
+  if (!line) throw userError("Only on-demand events have a line.");
+  return { line, seriesId: series._id, user };
+}
+
 export const setRepeats = mutation({
   args: { tournamentId: v.id("tournaments"), repeats: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { tournamentId, repeats }) => {
-    const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
-    const { seriesId } = tournament;
-    if (!seriesId) throw userError("Only on-demand events can keep running.");
+    const { line, seriesId } = await requireLine(ctx, tournamentId);
     if (repeats) {
-      // The next session copies this one, whichever the organizer is on.
-      const source = await repeatSource(ctx, seriesId);
-      if (!source?.onDemand)
+      if (!waitsToStart(line))
         throw userError(
-          `${tournament.name} isn't on demand, so there is nothing to keep running.`,
+          "This event's line has closed. Make a copy to run it again.",
         );
-      requireHoursAhead(source.onDemand);
-      if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
-      if (
-        (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)
-      )
-        throw userError(
-          "Start or cancel this event's scheduled sessions before it keeps running.",
-        );
-      if (await conventionEnded(ctx, source))
-        throw userError(
-          `The convention ${source.name} belongs to is over, so no more sessions can open.`,
-        );
-      if (limitsAdmission(source))
-        throw userError(
-          `Turn off Invite only and Automatic waitlist for ${source.name} first.`,
-        );
-      if (source.entryFeeCents)
-        await requireTournamentFee(ctx, source, source.entryFeeCents);
+      requireHoursAhead(line.onDemand!);
+      if (line.inviteOnly)
+        throw userError(`Turn off Invite only for ${line.name} first.`);
     }
     await ctx.db.patch("eventSeries", seriesId, {
       repeats,
       updatedAt: Date.now(),
     });
-    // Nothing may be open: the last session filled, or was cancelled.
-    if (repeats) await requestNextSession(ctx, tournament);
+    // Enough may already be waiting behind a session that hasn't started.
+    await requestSeating(ctx, line);
     return null;
   },
 });
 
-export const openNext = internalMutation({
-  args: { seriesId: v.id("eventSeries") },
+// Creates a session from the players waiting now, before they fill one.
+export const createSession = mutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
+  handler: async (ctx, { tournamentId }) => {
+    const { line, user } = await requireLine(ctx, tournamentId);
+    return await createSessionNow(ctx, line, user);
+  },
+});
+
+// Gives out the line's seats (model/line.ts).
+export const seat = internalMutation({
+  args: { lineId: v.id("tournaments") },
   returns: v.null(),
-  handler: async (ctx, { seriesId }) => {
-    await openNextSession(ctx, seriesId);
+  handler: async (ctx, { lineId }) => {
+    await seatLine(ctx, lineId);
+    return null;
+  },
+});
+
+// Starts a session once its line has filled it and everyone is checked in.
+export const start = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    await startSession(ctx, tournamentId);
     return null;
   },
 });

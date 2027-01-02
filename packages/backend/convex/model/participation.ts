@@ -260,6 +260,14 @@ async function patchRegistrationRow(
           attendanceRevision: (existing.attendanceRevision ?? 0) + 1,
         }
       : {}),
+    // Re-entering a line puts the player at its back.
+    ...(update.entryStatus !== existing.entryStatus
+      ? {
+          checkInBy: undefined,
+          missedCheckIn: undefined,
+          ...(update.entryStatus === "confirmed" && { confirmedAt: updatedAt }),
+        }
+      : {}),
     participationStatus,
     // Only an undecided pending application carries the flag; every other
     // transition clears it, so a row leaving the review queue leaves it on

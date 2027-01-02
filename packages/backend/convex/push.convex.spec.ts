@@ -12,6 +12,7 @@ import {
   organizerIdentity,
   playerIdentity,
   rawSeed,
+  seedOrganizer,
   seedTournamentWithPlayers,
 } from "./specHelpers";
 
@@ -854,7 +855,7 @@ test("rescheduling during a handoff preserves one retry and the other seat’s f
     { handoffs: 1, state: "accepted" },
   ]);
   expect(
-    (await staff.query(rounds.listRoundPairings, { roundId: a.roundId }))[0]
+    (await staff.query(rounds.listRoundPairings, { roundId: a.roundId! }))[0]
       .match._id,
   ).toBe(matchId);
 });
@@ -1164,4 +1165,168 @@ test("a denied operator retry during a pause preserves a permanent refusal throu
     { state: "failed", handoffs: 1, attempt: 1 },
     { state: "accepted", handoffs: 1, attempt: 1 },
   ]);
+});
+
+const day = {
+  opensAt: Date.parse("2026-05-08T12:00Z"),
+  closesAt: Date.parse("2026-05-08T22:00Z"),
+};
+
+// Two-player sessions with check-in on, and player 1's phone registered.
+async function lineFixture() {
+  const t = createConvexTest(true);
+  const { organizationId } = await seedOrganizer(t);
+  const staff = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const tournamentId = await staff.mutation(
+    api.tournaments.lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Hidden event",
+      onDemand: day,
+      repeats: true,
+      playerCapacity: 2,
+      format: "standard",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  const event = { tournamentId };
+  await staff.mutation(api.tournaments.lifecycle.publishTournament, event);
+  const settle = async (ms = 0) => {
+    vi.advanceTimersByTime(ms);
+    for (let i = 0; i < 30; i++) {
+      vi.advanceTimersByTime(1);
+      await t.finishInProgressScheduledFunctions();
+    }
+  };
+  const join = async (...players: number[]) => {
+    for (const n of players)
+      await t
+        .withIdentity(playerIdentity(n))
+        .mutation(api.tournaments.registrations.registerSelf, event);
+    await settle();
+  };
+  const optIn = async (changes: Partial<typeof settings> = {}) => {
+    await player.mutation(api.users.upsertMe, {});
+    await player.mutation(push.save, { settings: { ...settings, ...changes } });
+    await player.mutation(push.register, device);
+  };
+  const asked = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("deliveries").take(100)).flatMap((d) =>
+        d.channel === "push" && d.notice === "check_in" ? [d] : [],
+      ),
+    );
+  const seat = async () =>
+    (await player.query(api.tournaments.player.getMySeat, event))!;
+  return { t, staff, player, event, settle, join, optIn, asked, seat };
+}
+
+test("a seat from a line asks its player once to check in, and opens the session", async () => {
+  const { t, player, join, optIn, asked, seat, settle } = await lineFixture();
+  await optIn();
+  await join(1, 2);
+  const { tournamentId, publicCode, checkIn } = await seat();
+  // Player 2 has no phone.
+  const [sent, ...rest] = await asked();
+  expect(rest).toEqual([]);
+  expect(sent).toMatchObject({
+    ownerId: tournamentId,
+    state: "accepted",
+    simulated: true,
+    expiresAt: checkIn!.by,
+  });
+  expect(sent).not.toHaveProperty("roundId");
+  const resolve = () =>
+    player.query(push.resolve, { reference: sent.reference });
+  expect(await resolve()).toMatchObject({
+    kind: "tournament",
+    code: publicCode,
+    foreground: { notice: "check_in" },
+  });
+  expect(
+    await t
+      .withIdentity(playerIdentity(2))
+      .query(push.resolve, { reference: sent.reference }),
+  ).toBeNull();
+  // Opened too late, it leads to the line, which says what happened.
+  await settle(5 * 60_000);
+  const late = await resolve();
+  expect(late).toMatchObject({ kind: "tournament" });
+  expect(late!.code).not.toBe(publicCode);
+  expect(await asked()).toHaveLength(1);
+});
+
+test("each new deadline asks again, and a check-in or the settings stop it", async () => {
+  const { t, staff, player, join, optIn, asked, seat, settle } =
+    await lineFixture();
+  await optIn();
+  await join(1, 2);
+  const { tournamentId } = await seat();
+  const [first] = await asked();
+  // Still waiting to be sent when the player checks in.
+  await t.run((ctx) =>
+    ctx.db.patch("deliveries", first._id, {
+      state: "ready",
+      dueAt: Date.now(),
+      attempt: 5,
+    }),
+  );
+  await player.mutation(api.tournaments.player.checkInSelf, { tournamentId });
+  await t.mutation(jobs.pump, { channel: "push" });
+  await t.mutation(jobs.beginPush, { leases: [{ id: first._id, attempt: 6 }] });
+  expect(await asked()).toMatchObject([
+    { state: "suppressed", suppression: "finished" },
+  ]);
+  // Staff undo it, which starts the player's time again.
+  const entry = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", first.registrationId),
+  );
+  vi.advanceTimersByTime(1000);
+  await staff.mutation(api.tournaments.registrations.setAttendance, {
+    tournamentId,
+    registrationId: first.registrationId,
+    expectedRevision: entry!.attendanceRevision!,
+    decision: null,
+  });
+  await settle();
+  const again = (await asked()).find((d) => d._id !== first._id);
+  expect(again).toMatchObject({
+    state: "accepted",
+    expiresAt: (await seat()).checkIn!.by,
+  });
+});
+
+test("a check-in push follows the start switch and quiet hours", async () => {
+  for (const changes of [
+    { push: { ...all, tournament: false } },
+    { enabled: false },
+    { quiet: { from: "00:00", to: "23:59" } },
+  ]) {
+    const { join, optIn, asked, seat } = await lineFixture();
+    await optIn(changes);
+    await join(1, 2);
+    expect((await seat()).checkIn).not.toBeNull();
+    expect(await asked()).toEqual([]);
+  }
+});
+
+test("a live check-in push names neither the event nor its players", async () => {
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "secret");
+  vi.stubEnv("PUSH_ENVIRONMENT", "development");
+  network.mockImplementation(async () =>
+    Response.json({ data: [{ status: "ok", id: "ticket" }] }),
+  );
+  const { join, optIn, seat } = await lineFixture();
+  await optIn();
+  await join(1, 2);
+  const [[, request]] = network.mock.calls;
+  expect(JSON.parse(String(request!.body))).toMatchObject([
+    {
+      to: device.token,
+      body: "You have a seat. Check in now to keep it.",
+      expiration: Math.floor((await seat()).checkIn!.by! / 1000),
+    },
+  ]);
+  expect(network).toHaveBeenCalledOnce();
 });

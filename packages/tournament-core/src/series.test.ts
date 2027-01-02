@@ -20,13 +20,19 @@ const session: SeriesSession = {
   awaitingReview: false,
   canClaim: false,
   queueBusy: false,
+  forming: false,
+  checkInBy: undefined,
+  checkedIn: false,
   registrationRequiresApproval: false,
 };
+
+// A session with its own size. An on-demand event's line takes many more.
+const full = { onDemand: undefined, registeredCount: 8 };
 
 describe("describeSession", () => {
   it.each<[string, Partial<SeriesSession>, number, string, string | null]>([
     ["has room", {}, 1500, "open", null],
-    ["is full", { registeredCount: 8 }, 1500, "other", "Full"],
+    ["is full", full, 1500, "other", "Full"],
     ["is for a later day", {}, 500, "other", "Not open yet"],
     ["is past its day", {}, 2500, "other", "Registration closed"],
     [
@@ -80,7 +86,7 @@ describe("describeSession", () => {
     ],
     [
       "queues players once full",
-      { registeredCount: 8, automaticWaitlist: true },
+      { ...full, automaticWaitlist: true },
       1500,
       "open",
       "Waitlist open",
@@ -102,7 +108,7 @@ describe("describeSession", () => {
     [
       "takes applications once full",
       {
-        registeredCount: 8,
+        ...full,
         automaticWaitlist: true,
         registrationRequiresApproval: true,
       },

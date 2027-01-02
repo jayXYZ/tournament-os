@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   network: vi.fn(),
   register: vi.fn(),
   cancel: vi.fn(),
+  seat: vi.fn(),
   dimensions: { width: 390, fontScale: 1 },
   access: vi.fn(),
   shared: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   publishTabTournament: vi.fn(),
   setParams: vi.fn(),
   dismissTo: vi.fn(),
+  push: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
   announce: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({
     setParams: mocks.setParams,
     dismissTo: mocks.dismissTo,
+    push: mocks.push,
   }),
   useNavigation: () => ({ setOptions: mocks.setOptions }),
 }));
@@ -152,6 +155,9 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
     },
   useFeePreview: () => null,
   useMyEntryOrder: () => null,
+  useMySeat: () => mocks.seat(),
+  useMissedCheckIn: () => null,
+  useMyRegistration: () => ({ _id: "reg", admissionRevision: "r1" }),
   usePlayerTournamentAccess: mocks.access,
   useMyCurrentMatch: mocks.current,
   useMyDecklist: mocks.saved,
@@ -2320,4 +2326,79 @@ test("a draft shows the player's seat on a diagram of their table", () => {
     "Seat 3, You",
     "Seat 4, Di",
   ]);
+});
+
+test("a seat from a line can be checked in to or given up before play, and a place in line is no match", async () => {
+  mocks.seat.mockReturnValue({
+    tournamentId: "event",
+    publicCode: "ABC123",
+    name: "Friday Draft #3",
+    lifecycle: "upcoming",
+    checkIn: { done: true, waitingFor: 2 },
+  });
+  const tournament = { ...access.event.tournament, forming: true };
+  mocks.access.mockReturnValue({
+    ...access,
+    event: { ...access.event, tournament },
+  });
+  render();
+  expect(document.body.textContent).toContain(
+    "You have a seat in Friday Draft #3You’re checked in. Waiting for 2 more players.",
+  );
+  expect(document.body.textContent).not.toContain("Session details");
+  await act(async () => button("Give up my seat").click());
+  await act(async () => button("Confirm: give up my seat").click());
+  expect(mocks.cancel).toHaveBeenCalledWith({
+    tournamentId: "event",
+    expectedRevision: "r1",
+  });
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      tournament: {
+        ...access.event.tournament,
+        onDemand: { opensAt: 0, closesAt: 1 },
+      },
+    },
+  });
+  render();
+  expect(document.body.textContent).toBe("Join");
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+});
+
+test("a player who is out can find another session while this one plays", async () => {
+  const label = "Find another session";
+  const show = (lifecycle: string, myRegistrationStatus: string) => {
+    mocks.access.mockReturnValue({
+      ...access,
+      event: {
+        ...access.event,
+        series: { publicCode: "PDS234" },
+        tournament: { ...access.event.tournament, lifecycle },
+      },
+    });
+    mocks.current.mockReturnValue({
+      ...match,
+      kind: "between_rounds",
+      tournament: { lifecycle },
+      myRegistrationStatus,
+    });
+    render();
+  };
+  show("in_progress", "active");
+  expect(document.body.textContent).not.toContain(label);
+  for (const [lifecycle, status] of [
+    ["completed", "active"],
+    ["in_progress", "eliminated"],
+  ]) {
+    show(lifecycle, status);
+    expect(document.body.textContent).toContain(label);
+  }
+  show("in_progress", "dropped");
+  await tap(label);
+  expect(mocks.push).toHaveBeenCalledWith({
+    pathname: "/join/[code]",
+    params: { code: "PDS234" },
+  });
 });

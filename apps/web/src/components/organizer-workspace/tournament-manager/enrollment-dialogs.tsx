@@ -3,6 +3,7 @@ import { useMutation } from 'convex/react'
 import { UserPen, UserPlus, UserRoundPlus } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { entryLimit } from '@paper-pairings/shared/event-start'
 import { toast } from 'sonner'
 import type { FormEvent, ReactNode } from 'react'
 import type {
@@ -52,7 +53,7 @@ export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
   return (
     tournament !== undefined &&
     tournament.lifecycle === 'upcoming' &&
-    tournament.confirmedRegistrationCount < tournament.playerCapacity
+    tournament.confirmedRegistrationCount < entryLimit(tournament)
   )
 }
 

@@ -23,6 +23,11 @@ vi.mock('@paper-pairings/core', async (importOriginal) => ({
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ user: null, loading: false, refreshAuth: vi.fn() }),
 }))
+vi.mock('./tournament-public-page', () => ({
+  TournamentPublicPageContent: (props: object) => (
+    <output>{JSON.stringify(props)}</output>
+  ),
+}))
 vi.mock('@/hooks/use-client-clock', () => ({ useClientClock: () => 1500 }))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: React.ReactNode }) => (
@@ -64,6 +69,9 @@ const session = (
   awaitingReview: false,
   canClaim: false,
   queueBusy: false,
+  forming: false,
+  checkInBy: undefined,
+  checkedIn: false,
   registrationRequiresApproval: false,
   ...change,
 })
@@ -95,6 +103,7 @@ function render(
       organizationName: 'Shop',
       organizerReviewed: true,
       suspended: false,
+      line: null,
       sessions,
       ...organizer,
     },
@@ -119,7 +128,7 @@ const groups = () =>
 test('lists the viewer’s seats, then what has room, then the rest', () => {
   render([
     session('CCC'),
-    session('BBB', { registeredCount: 8 }),
+    session('BBB', { onDemand: undefined, registeredCount: 8 }),
     session('AAA', { lifecycle: 'in_progress', entryStatus: 'confirmed' }),
   ])
   expect(groups()).toEqual([
@@ -132,7 +141,7 @@ test('lists the viewer’s seats, then what has room, then the rest', () => {
 })
 
 test('says when nothing has room', () => {
-  render([session('AAA', { registeredCount: 8 })])
+  render([session('AAA', { onDemand: undefined, registeredCount: 8 })])
   expect(container.textContent).toContain('No session has room right now.')
 })
 
@@ -164,6 +173,20 @@ test('hands the app the code that opened the page', () => {
   join.resolved = null
   render([session('AAA')], true)
   expect(link()).toBeNull()
+})
+
+test('an on-demand event’s series is where players join its line', () => {
+  const line = { publicCode: 'LNE234' } as SeriesPage['line']
+  const shown = () => JSON.parse(container.querySelector('output')!.textContent)
+  render([session('AAA')], false, { line })
+  expect(shown()).toEqual({ publicCode: 'LNE234', inviteCode: 'ABCDEFGHJK' })
+  render([session('AAA')], true, { line })
+  expect(shown().joinCode).toBe('ABCDEFGHJK')
+  // Closed: its sessions are all there is to see.
+  render([session('AAA', { forming: true, registration: 'closed' })])
+  expect(container.querySelector('output')).toBeNull()
+  expect(groups()).toEqual([['Other sessions', 'AAA?ABCDEFGHJK']])
+  expect(container.textContent).toContain('Checking in')
 })
 
 test('a hidden series offers sign-in, and an unknown one is not found', () => {

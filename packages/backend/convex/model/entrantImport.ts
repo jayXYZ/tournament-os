@@ -1,3 +1,4 @@
+import { entryLimit } from "@paper-pairings/shared/event-start";
 import { queueMoving } from "./waitlist";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
@@ -122,7 +123,7 @@ export async function reviewImport(
   const seatsRemaining =
     !window && (await queueMoving(ctx, tournament))
       ? 0
-      : tournament.playerCapacity - tournament.confirmedRegistrationCount;
+      : entryLimit(tournament) - tournament.confirmedRegistrationCount;
   // Include cancelled and review rows. Never let a partial scan admit a
   // second name-only guest, even when two imports race.
   const history = await ctx.db

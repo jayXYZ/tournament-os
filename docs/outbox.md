@@ -152,6 +152,23 @@ policy. A child event also offers a web link if the viewer can open its
 convention. Rewind removes the old target, and a finished assignment
 opens the selected History row.
 
+### A seat to check in to
+
+An [on-demand event](plans/on-demand-line.md) gives its players seats with a
+deadline to check in. Each deadline records one `check_in_started` fact naming
+those players, and its job sends each of them one `check_in` push. That covers a
+new seat, a check-in staff undid, check-in being turned on, and the end of a
+suspension. The delivery has no round and expires at the deadline. Before handoff
+the worker checks that the player still holds the seat, has that same deadline
+and hasn't checked in.
+
+It follows the **Tournament start** push switch and quiet hours, so a player in
+line during their quiet hours isn't told. The app shows the banner even while it
+is open. A tap opens the session, or the line once the seat is gone. The message
+names neither the event nor its players.
+
+### Result reminders
+
 Staff select an optional offset in tournament Settings. The scheduled
 page runs at the base deadline plus the offset. A table extension can
 move its own check later. Changes to the clock fact, extension revision

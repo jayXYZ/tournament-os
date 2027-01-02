@@ -1,7 +1,10 @@
 import { venuePatch, type VenueSelection } from "./venues";
 
 import { recordFact } from "./outbox";
-import type { OnDemandHours } from "@paper-pairings/shared/event-start";
+import {
+  DEFAULT_CHECK_IN_MINUTES,
+  type OnDemandHours,
+} from "@paper-pairings/shared/event-start";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -23,7 +26,8 @@ import {
   writePhases,
 } from "./phases";
 import { inviteCodeGrantsAccess } from "./invites";
-import { onDemandStart } from "./onDemand";
+import { enteredThroughLine } from "./lineEntries";
+import { onDemandStart, requireSessionSize } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
@@ -473,7 +477,7 @@ export async function createTournament(
     // players and can start in.
     startDate?: number;
     onDemand?: OnDemandHours;
-    // On demand, open another session whenever this one fills or starts.
+    // On demand, keep creating sessions until the last start.
     repeats?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
@@ -499,6 +503,7 @@ export async function createTournament(
   const venue = await venuePatch(ctx, args.organizationId, args);
   if ((args.startDate === undefined) === (args.onDemand === undefined))
     throw userError("Choose either a start time or on-demand hours.");
+  if (args.onDemand) requireSessionSize(args.playerCapacity);
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
@@ -509,12 +514,18 @@ export async function createTournament(
     lifecycle: "setup",
     registration: "closed",
     ...(args.onDemand
-      ? { ...onDemandStart(args.onDemand, venue.timeZone), seriesId }
+      ? {
+          ...onDemandStart(args.onDemand, venue.timeZone),
+          seriesId,
+          // A test event's players can't check themselves in.
+          checkInEnabled: !args.isTestEvent,
+          checkInMinutes: DEFAULT_CHECK_IN_MINUTES,
+        }
       : { startDate: validStartDate(args.startDate!) }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
-    // Nobody may be at the desk when an on-demand field fills, so its
+    // Nobody may be at the desk when an on-demand session fills, so its
     // pairings go straight to players unless the organizer turns this off.
     autoPublishPairings: args.onDemand !== undefined,
     decklistRequired: args.decklistRequired,
@@ -524,6 +535,8 @@ export async function createTournament(
     seed: args.seed ?? Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
+  if (seriesId)
+    await ctx.db.patch("eventSeries", seriesId, { lineId: tournamentId });
 
   if (args.enforceDecklistLegality === false) {
     await logAuditEvent(ctx, {
@@ -696,7 +709,9 @@ export async function tournamentViewAccess(
     viewer._id,
   );
   return {
-    allowed: registration !== null,
+    allowed:
+      registration !== null ||
+      (await enteredThroughLine(ctx, tournament, viewer._id)),
     confirmed: registration?.entryStatus === "confirmed",
     viewer,
   };

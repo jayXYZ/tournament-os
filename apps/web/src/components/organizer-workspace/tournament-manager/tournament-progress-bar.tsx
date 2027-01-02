@@ -15,10 +15,9 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
-import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
-import { describeNextStep, withinOnDemandHours } from './next-step'
+import { describeNextStep } from './next-step'
 import { advanceAction, describeAdvanceTarget } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
 import { PublishTournamentButton } from './settings/publish-tournament-button'
@@ -28,7 +27,6 @@ import type { AdvanceStep } from './progression-timeline'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { HoldButton } from '@/components/ui/hold-button'
-import { useClientClock } from '@/hooks/use-client-clock'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -41,13 +39,9 @@ export function TournamentProgressBar({
   tournamentId: Id<'tournaments'>
   publicCode: string
 }) {
-  const live = useQuery(api.tournaments.rounds.getPairingsBoard, {
+  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
-  const now = useClientClock({
-    enabled: !!live && awaitsOnDemandStart(live.tournament),
-  })
-  const board = live && withinOnDemandHours(live, now)
   // Registrations has a local count button that also clears search and payment.
   const onRoster = useLocation({
     select: (location) => /\/registrations\/?$/.test(location.pathname),

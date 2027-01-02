@@ -149,7 +149,8 @@ export async function recordFact(
     !clock &&
     !table &&
     fact.kind !== "tournament_started" &&
-    fact.kind !== "round_started"
+    fact.kind !== "round_started" &&
+    fact.kind !== "check_in_started"
   )
     return eventId;
   const tournamentId = ctx.db.normalizeId("tournaments", ownerId);
@@ -183,7 +184,9 @@ export async function recordFact(
   if (fact.kind === "tournament_started" && tournament.autoPublishPairings)
     return eventId;
   if (
-    (fact.kind === "tournament_started" || fact.kind === "round_started") &&
+    (fact.kind === "tournament_started" ||
+      fact.kind === "round_started" ||
+      fact.kind === "check_in_started") &&
     !(await ctx.db.query("pushDevices").first())
   )
     return eventId;
@@ -203,7 +206,9 @@ export async function recordFact(
         ? "result_deadline"
         : fact.kind === "round_started"
           ? "round_push"
-          : "start_push",
+          : fact.kind === "check_in_started"
+            ? "check_in_push"
+            : "start_push",
     cursor: null,
     dueAt,
   });

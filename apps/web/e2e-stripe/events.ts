@@ -97,18 +97,27 @@ export async function publishEvent({ organize, query }: Sandbox, draft: Draft) {
 export type EventFixture = Awaited<ReturnType<typeof publishEvent>>
 
 export async function cancelEvent({ organize, query }: Sandbox, event: Draft) {
-  const lifecycle = await query<string>(
-    `return (await ctx.db.get("${event.id}")).lifecycle`,
-  )
-  if (lifecycle === 'completed' || lifecycle === 'cancelled') return
-  if (event.kind === 'badge')
-    await organize(api.conventions.lifecycle.cancelConvention, {
-      conventionId: event.id,
-    })
-  else
-    await organize(api.tournaments.lifecycle.cancelTournament, {
-      tournamentId: event.id,
-    })
+  if (event.kind === 'badge') {
+    const lifecycle = await query<string>(
+      `return (await ctx.db.get("${event.id}")).lifecycle`,
+    )
+    if (lifecycle !== 'completed' && lifecycle !== 'cancelled')
+      await organize(api.conventions.lifecycle.cancelConvention, {
+        conventionId: event.id,
+      })
+    return
+  }
+  // Closing a line leaves its sessions running, so each one is cancelled too.
+  const open = await query<Array<Id<'tournaments'>>>(`
+    const event = await ctx.db.get("${event.id}");
+    const rows = event.seriesId
+      ? await ctx.db.query("tournaments").withIndex("by_seriesId",
+          q => q.eq("seriesId",event.seriesId)).take(10)
+      : [event];
+    return rows.filter(row => row.lifecycle !== "completed" && row.lifecycle !== "cancelled")
+      .sort((a, b) => !!b.onDemand - !!a.onDemand).map(row => row._id)`)
+  for (const tournamentId of open)
+    await organize(api.tournaments.lifecycle.cancelTournament, { tournamentId })
 }
 
 // Each fixture has one buyer. Read through the event index so a second
@@ -126,11 +135,17 @@ export function state({ query }: Sandbox, event: EventFixture) {
     registration:
       Doc<'tournamentRegistrations'> | Doc<'conventionRegistrations'>
   }>(`
-    const id = "${event.id}";
-    const order = await ctx.db.query("paymentOrders")
-      .withIndex("${index}", q => q.eq("${field}",id)).unique();
-    if (!order) throw new Error("No checkout order");
-    const event = await ctx.db.get(id);
+    const fixture = await ctx.db.get("${event.id}");
+    // An order moves with its player from the line to a session and back.
+    const ids = fixture.seriesId
+      ? (await ctx.db.query("tournaments").withIndex("by_seriesId",
+          q => q.eq("seriesId",fixture.seriesId)).take(10)).map(row => row._id)
+      : [fixture._id];
+    const orders = (await Promise.all(ids.map(id => ctx.db.query("paymentOrders")
+      .withIndex("${index}", q => q.eq("${field}",id)).take(2)))).flat();
+    if (orders.length !== 1) throw new Error("Expected one checkout order");
+    const [order] = orders;
+    const event = await ctx.db.get(order.${field});
     return {order, registration:await ctx.db.get(order.registrationId),
       count:event.confirmedRegistrationCount, lifecycle:event.lifecycle};
   `)

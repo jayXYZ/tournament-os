@@ -42,8 +42,8 @@ export function EntryFeeCard({
       idPrefix="settings"
       copy={copy}
       noRefundDeadline={
-        tournament.onDemand
-          ? 'Players’ cards are held at signup and charged when play starts. Cancelling before then costs them nothing.'
+        tournament.onDemand || tournament.formingFrom
+          ? 'Players’ cards are held when they join the line and charged when their session starts. Leaving before then costs them nothing.'
           : undefined
       }
       onSave={async ({ entryFeeCents, refundDeadline }) => {

@@ -55,7 +55,17 @@ export function describeSession(
     return { group: "mine", note: "A seat is saved for you" };
   if (live && entryStatus === "confirmed")
     return (session.participationStatus ?? "active") === "active"
-      ? { group: "mine", note: "You’re registered" }
+      ? {
+          group: "mine",
+          note:
+            lifecycle === "upcoming" && session.forming
+              ? session.checkedIn
+                ? "You’re checked in"
+                : session.checkInBy !== undefined
+                  ? "Check in now"
+                  : "You have a seat"
+              : "You’re registered",
+        }
       : { group: "other", note: "You’re no longer playing" };
   if (live && entryStatus === "waitlisted")
     return { group: "mine", note: "On the waitlist" };
@@ -71,6 +81,7 @@ export function describeSession(
       ? { group: "other", note: "Invitation only" }
       : { group: "open", note: null };
   if (lifecycle !== "upcoming") return { group: "other", note: null };
+  if (session.forming) return { group: "other", note: "Checking in" };
   if (session.registration === "closed")
     return {
       group: "other",

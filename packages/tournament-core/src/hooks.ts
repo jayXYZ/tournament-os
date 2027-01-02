@@ -437,6 +437,30 @@ export function useMyBadgeRefundFlag(conventionId: Id<"conventions"> | null) {
   );
 }
 
+// The viewer's seat in a session from this on-demand event's line, or in this
+// session itself. Undefined while it loads. Pass null for an event that can't
+// have one.
+export function useMySeat(tournamentId: Id<"tournaments"> | null) {
+  return useQuery(
+    api.tournaments.player.getMySeat,
+    useTournamentQueryArgs(tournamentId),
+  );
+}
+
+export type MySeat = NonNullable<ReturnType<typeof useMySeat>>;
+
+// The seat they last lost by not checking in, until they enter again.
+export function useMissedCheckIn(tournamentId: Id<"tournaments"> | null) {
+  return useQuery(
+    api.tournaments.player.getMissedCheckIn,
+    useTournamentQueryArgs(tournamentId),
+  );
+}
+
+export function useCheckInSelf() {
+  return useMutation(api.tournaments.player.checkInSelf);
+}
+
 export function useRegisterSelf() {
   return useMutation(api.tournaments.registrations.registerSelf);
 }

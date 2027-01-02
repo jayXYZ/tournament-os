@@ -1,25 +1,19 @@
-import { Link } from '@tanstack/react-router'
-import {
-  describeSession,
-  suspendedSessions,
-  useSeriesPage,
-} from '@paper-pairings/core'
-import { ChevronRight } from 'lucide-react'
-import type { SeriesPage, SeriesSession } from '@paper-pairings/core'
+import { suspendedSessions, useSeriesPage } from '@paper-pairings/core'
+import { Sessions, useSessionGroups } from './series-sessions'
+import { TournamentPublicPageContent } from './tournament-public-page'
+import type { SeriesPage } from '@paper-pairings/core'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
-import { TournamentLifecycleBadge } from '@/components/tournaments'
-import { formatTournamentStartShort } from '@/components/tournaments/tournament-display'
-import { useClientClock } from '@/hooks/use-client-clock'
-import { formatCents } from '@/lib/money'
 import { useAppAuth } from '@/lib/use-app-auth'
 
-// The page a series' link opens (CONTEXT.md "Series"): the viewer's own
-// seats, the session with room, then the rest. It never picks one for them.
+// The page a series' link opens (CONTEXT.md "Series"). Players join an on-demand
+// event's line here, so while it is open this is the line's own page. Otherwise
+// it lists the viewer's own seats, the sessions with room, then the rest, and
+// never picks one for them.
 export function SeriesPublicPage({
   publicCode,
   inviteCode,
@@ -52,6 +46,12 @@ export function SeriesPublicPage({
           title="Event not found"
           description="This event does not exist or is not open to the public."
         />
+      ) : read.page.line ? (
+        <TournamentPublicPageContent
+          publicCode={read.page.line.publicCode}
+          inviteCode={inviteCode}
+          joinCode={offerApp ? (inviteCode ?? publicCode) : undefined}
+        />
       ) : (
         <SeriesDetails
           page={read.page}
@@ -72,16 +72,7 @@ function SeriesDetails({
   inviteCode?: string
   offerApp: boolean
 }) {
-  const now = useClientClock()
-  const sessions = page.sessions.map((session) => ({
-    session,
-    ...describeSession(session, now, page.suspended),
-  }))
-  const inGroup = (group: (typeof sessions)[number]['group']) =>
-    sessions.filter((row) => row.group === group)
-  const mine = inGroup('mine')
-  const open = inGroup('open')
-  const others = inGroup('other')
+  const { mine, open, others } = useSessionGroups(page)
   return (
     <article className="flex flex-col gap-6">
       <header>
@@ -126,57 +117,5 @@ function SeriesDetails({
         />
       )}
     </article>
-  )
-}
-
-function Sessions({
-  title,
-  rows,
-  inviteCode,
-}: {
-  title: string
-  rows: Array<{ session: SeriesSession } & ReturnType<typeof describeSession>>
-  inviteCode?: string
-}) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">{title}</h2>
-      <ul className="divide-y rounded-lg border bg-card">
-        {rows.map(({ session, group, note }) => (
-          <li key={session._id}>
-            <Link
-              to="/tournaments/$tournamentId"
-              params={{ tournamentId: session.publicCode }}
-              search={{ invite: inviteCode }}
-              className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50 focus-visible:focus-ring"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="font-medium wrap-anywhere">
-                  {session.name}
-                </span>
-                <span className="text-muted-foreground">
-                  {formatTournamentStartShort(session)}
-                </span>
-                <span className="text-muted-foreground">
-                  {session.registeredCount} of {session.playerCapacity} players
-                  {session.entryFeeCents
-                    ? ` · ${formatCents(session.entryFeeCents)} entry`
-                    : ''}
-                </span>
-              </div>
-              {note ? (
-                <span className="text-right">{note}</span>
-              ) : group === 'open' ? null : (
-                <TournamentLifecycleBadge lifecycle={session.lifecycle} />
-              )}
-              <ChevronRight
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }

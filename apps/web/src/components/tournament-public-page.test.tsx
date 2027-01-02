@@ -35,6 +35,9 @@ type Answers = {
   order: unknown
   refundFlag: unknown
   feePreview: unknown
+  seat: unknown
+  missed: Core.MissedCheckIn | null
+  seriesPage: unknown
 }
 
 const state = vi.hoisted(() => {
@@ -45,6 +48,9 @@ const state = vi.hoisted(() => {
     order: undefined,
     refundFlag: undefined,
     feePreview: undefined,
+    seat: null,
+    missed: null,
+    seriesPage: undefined,
   }
   return {
     answers,
@@ -52,6 +58,7 @@ const state = vi.hoisted(() => {
     subject: vi.fn(),
     resolveJoinCode: vi.fn(),
     registerSelf: vi.fn(),
+    checkInSelf: vi.fn(),
     mine: vi.fn(),
     decide: vi.fn(),
     cancelMyRegistration: vi.fn(),
@@ -117,6 +124,15 @@ vi.mock('@paper-pairings/core', async (importOriginal) => ({
   useMyRefundFlag: (id: string | null) =>
     id === null ? undefined : state.answers.refundFlag,
   useRestartConvexAuth: () => state.restartAuth,
+  useMissedCheckIn: (id: string | null) =>
+    id === null ? undefined : state.answers.missed,
+  useMySeat: (id: string | null) =>
+    id === null ? undefined : state.answers.seat,
+  useCheckInSelf: () => state.checkInSelf,
+  useSeriesPage: () =>
+    state.answers.seriesPage
+      ? { state: 'ready', page: state.answers.seriesPage }
+      : { state: 'loading' },
 }))
 
 vi.mock('@/hooks/use-my-order', () => ({
@@ -216,6 +232,10 @@ type Scenario = {
   badgeGate?: BadgeGate
   series?: Core.PlayerTournamentEvent['series']
   onDemand?: Doc<'tournaments'>['onDemand']
+  forming?: true
+  seat?: Core.MySeat | null | undefined
+  missed?: Core.MissedCheckIn
+  seriesPage?: Partial<Core.SeriesPage>
   details?: string
 }
 
@@ -260,7 +280,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
 // (still loading) apart from "not given".
 function setScenario(scenario: Scenario) {
   state.answers.event = {
-    tournament: tournament(scenario),
+    tournament: { ...tournament(scenario), forming: scenario.forming },
     publication: scenario.publication ?? {
       pairings: true,
       standings: true,
@@ -279,6 +299,9 @@ function setScenario(scenario: Scenario) {
   state.answers.registration =
     'registration' in scenario ? scenario.registration : null
   state.answers.order = 'order' in scenario ? scenario.order : null
+  state.answers.seat = 'seat' in scenario ? scenario.seat : null
+  state.answers.missed = scenario.missed ?? null
+  state.answers.seriesPage = scenario.seriesPage
   state.answers.refundFlag =
     'refundFlag' in scenario
       ? scenario.refundFlag
@@ -475,6 +498,139 @@ test('a session with others links to all of them', () => {
   expect(link()).toBeUndefined()
   render({ series: { publicCode: 'PDS234' } })
   expect(link()?.getAttribute('href')).toContain('/series/')
+})
+
+describe('an on-demand event', () => {
+  const onDemand = { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER }
+  const series = { publicCode: 'PDS234' }
+  const line = (registeredCount: number, place: number | null) =>
+    ({
+      playerCapacity: 8,
+      registeredCount,
+      place,
+      checkInMinutes: 5,
+    }) as Core.SeriesPage['line']
+  const page = (
+    registeredCount: number,
+    place: number | null,
+    sessions: Core.SeriesPage['sessions'] = [],
+  ) => ({ line: line(registeredCount, place), sessions, suspended: false })
+  const seat = (checkIn: Core.MySeat['checkIn']): Core.MySeat => ({
+    tournamentId: 'session' as Id<'tournaments'>,
+    publicCode: 'POD003',
+    name: 'Friday Draft #3',
+    lifecycle: 'upcoming',
+    checkIn,
+  })
+  const text = () => clean(container.textContent)
+
+  test('shows how close the next session is and lets a player join', async () => {
+    state.registerSelf.mockResolvedValue('registration-1')
+    // More are waiting than one session holds, and that fills nothing.
+    render({ onDemand, series, spotsLeft: -20, seriesPage: page(36, null) })
+    expect(text()).toContain('36 players in line')
+    expect(text()).not.toContain('full')
+    render({ onDemand, series, seriesPage: page(6, null) })
+    expect(text()).toContain('6 of 8 players for the next session')
+    expect(text()).toContain('5 minutes to check in')
+    expect(text()).not.toMatch(/in line\.|spots left|See all sessions/)
+    await click('Join the line')
+    expect(state.registerSelf).toHaveBeenCalledOnce()
+    expect(state.toast.success).toHaveBeenCalledWith('You’re in line.')
+  })
+
+  test('shows a waiting player their place and lets them leave', () => {
+    render({
+      onDemand,
+      series,
+      registration: confirmed('active'),
+      seriesPage: page(6, 3),
+    })
+    expect(text()).toContain('You’re number 3 in line.')
+    expect(panel()).toContain('button: Leave the line')
+  })
+
+  test('a seat replaces joining until the player gives it up', async () => {
+    state.checkInSelf.mockResolvedValue(null)
+    const scenario = { onDemand, series, seriesPage: page(2, null) }
+    // Joining is never offered before the seat is known.
+    render({ ...scenario, seat: undefined })
+    expect(panel()).not.toContain('button: Join the line')
+    render({
+      ...scenario,
+      seat: seat({ by: Date.now() + 90_000, done: false, waitingFor: 5 }),
+    })
+    expect(text()).toContain('You have a seat in Friday Draft #3')
+    expect(text()).toMatch(/Check in within 1:3[01]/)
+    expect(panel()).not.toContain('button: Join the line')
+    await click('Check in')
+    expect(state.checkInSelf).toHaveBeenCalledWith({ tournamentId: 'session' })
+
+    render({ ...scenario, seat: seat({ done: true, waitingFor: 1 }) })
+    expect(text()).toContain('You’re checked in. Waiting for 1 more player.')
+    render({ ...scenario, seat: { ...seat(null), lifecycle: 'in_progress' } })
+    expect(panel()).toContain(
+      'link(/tournaments/POD003/play): Open my player view',
+    )
+    // Out of that session, they can play again.
+    render(scenario)
+    expect(panel()).toContain('button: Join the line')
+  })
+
+  test('says why a seat is gone, and offers the line again while it is open', () => {
+    const missed = { session: 'Friday Draft #3', held: true }
+    const registration: Row = { entryStatus: 'cancelled' }
+    render({
+      onDemand,
+      series,
+      registration,
+      missed,
+      seriesPage: page(2, null),
+    })
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'You missed check-in for Friday Draft #3, so you lost your seat. Your card wasn’t charged. You can join the line again.',
+    )
+    expect(panel()).toContain('button: Join the line')
+    // The session's page leads back to the line instead.
+    render({
+      forming: true,
+      closed: true,
+      series,
+      missed: { ...missed, held: false },
+    })
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'You missed check-in for Friday Draft #3, so you lost your seat.',
+    )
+  })
+
+  test('a session’s own page checks its player in and sends others to the line', () => {
+    render({
+      forming: true,
+      closed: true,
+      series,
+      registration: confirmed('active'),
+      seat: seat({ by: Date.now() + 60_000, done: false, waitingFor: 2 }),
+    })
+    expect(panel()).toContain('button: Check in')
+    expect(panel()).toContain('button: Give up my seat')
+    render({ forming: true, closed: true, series })
+    expect(panel()).toEqual([
+      'note: This session takes its players from the event’s line.',
+    ])
+    expect(text()).toContain('See the line and other sessions of this event')
+  })
+
+  test('once closed it says so and leaves out results it never had', () => {
+    render({
+      onDemand,
+      series,
+      lifecycle: 'cancelled',
+      seriesPage: page(0, null),
+    })
+    expect(document.querySelector('header')!.textContent).toContain('Closed')
+    expect(text()).toContain('no longer takes players')
+    expect(text()).not.toContain('This event was cancelled')
+  })
 })
 
 describe('Open in the app', () => {
@@ -1416,7 +1572,7 @@ describe('RegistrationPanel actions', () => {
   test('an on-demand event takes players within its hours and says when the card is charged', async () => {
     const day = 24 * 60 * 60_000
     render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
-    expect(panel()).toEqual(['note: Registration is closed for this event.'])
+    expect(panel()).toEqual(['note: The line is closed.'])
     expect(document.querySelector('header')?.textContent).toContain(
       'Registration closed',
     )
@@ -1431,16 +1587,16 @@ describe('RegistrationPanel actions', () => {
       'Registration not open yet',
     )
     expect(panel()).toEqual([
-      'note: Registration opens Friday, March 6, 2099 at 12:00 AM EST.',
+      'note: The line opens Friday, March 6, 2099 at 12:00 AM EST.',
     ])
     const today = { opensAt: Date.now() - day, closesAt: Date.now() + day }
     render({ paid: true, onDemand: today })
     expect(panel()).toContain(
-      'note: Your card is held now and charged when play starts. Cancel before then and you won’t be charged.',
+      'note: Your card is held now and charged when your session starts. Leave before then, or miss check-in, and you won’t be charged.',
     )
     // Checkout refuses if those terms have changed since.
     state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
-    await click('Register — $16.52')
+    await click('Join the line — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
       expectedHoldDay: today.opensAt,
       tournamentId,
@@ -1453,7 +1609,7 @@ describe('RegistrationPanel actions', () => {
       order: order('authorized', 'registration', 'hold_released'),
     })
     expect(panel()).toContain(
-      'note: Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.',
+      'note: Your card is on hold until your session starts. Leaving before then releases it, or refunds you in full if you were just charged.',
     )
   })
 
@@ -1522,13 +1678,6 @@ describe('RegistrationPanel actions', () => {
     })
     expect(state.createEntryCheckout).not.toHaveBeenCalled()
     expect(container.textContent).toContain('24 hours')
-    render({
-      automaticWaitlist: true,
-      paid: true,
-      spotsLeft: 0,
-      onDemand: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
-    })
-    expect(container.textContent).toContain('pay before the last start')
   })
 
   test('a free registration calls registerSelf with the invite code', async () => {

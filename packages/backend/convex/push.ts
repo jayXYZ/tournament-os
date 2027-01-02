@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import {
+  deliveryNotice,
   notice,
   ownerId,
   channels,
@@ -140,7 +141,7 @@ const convention = v.optional(
 );
 const foreground = v.object({
   registrationId: v.id("tournamentRegistrations"),
-  notice,
+  notice: deliveryNotice,
 });
 const destination = v.union(
   v.object({
@@ -180,20 +181,28 @@ export const resolve = query({
       !["sending", "accepted", "parked"].includes(d.state)
     )
       return null;
-    const tournament = await ctx.db.get("tournaments", d.ownerId);
+    const asked = d.notice === "check_in";
+    // A missed check-in returns the entry to the line, whose page says so.
+    const ownerId =
+      (asked &&
+        (await ctx.db.get("tournamentRegistrations", d.registrationId))
+          ?.tournamentId) ||
+      d.ownerId;
+    const tournament = await ctx.db.get("tournaments", ownerId);
     if (
       !tournament ||
       tournament.pendingCleanup ||
-      tournament.lifecycle === "cancelled"
+      (tournament.lifecycle === "cancelled" && !asked)
     )
       return null;
     const code = tournament.publicCode;
     const access = await eventPublication(ctx, { publicCode: code });
-    const reg = await registrationForUser(ctx, d.ownerId, user._id);
+    const reg = await registrationForUser(ctx, ownerId, user._id);
     if (
-      !access?.publication.pairings ||
+      !access ||
       reg?._id !== d.registrationId ||
-      reg.entryStatus !== "confirmed"
+      (!asked &&
+        (!access.publication.pairings || reg.entryStatus !== "confirmed"))
     )
       return null;
     const foreground = {
@@ -207,12 +216,15 @@ export const resolve = query({
       parent && (await canViewConvention(ctx, parent, undefined))
         ? { kind: "convention" as const, code: parent.publicCode }
         : undefined;
-    const round = await ctx.db.get("tournamentRounds", d.roundId);
+    if (asked)
+      return { kind: "tournament" as const, code, convention, foreground };
+    const round =
+      d.roundId && (await ctx.db.get("tournamentRounds", d.roundId));
     if (!round || round.tournamentId !== d.ownerId) return null;
     if (d.notice === "tournament")
       return { kind: "tournament" as const, code, convention, foreground };
     if (!isPairingsVisibleToPlayers(round)) return null;
-    const seat = await playerMatchInRound(ctx, d.registrationId, d.roundId);
+    const seat = await playerMatchInRound(ctx, d.registrationId, round._id);
     if (!seat || seat.match._id !== d.matchId) return null;
     const view = await currentMatchForPlayer(ctx, tournament, reg);
     if (

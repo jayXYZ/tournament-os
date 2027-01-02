@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from './clerk-ticket'
-import { createTestTournament, ensureOrganization } from './helpers'
+import {
+  advanceButton,
+  createTestTournament,
+  ensureOrganization,
+} from './helpers'
 import type { Browser, Page } from '@playwright/test'
 
 // A scheduled event repeated at set times (CONTEXT.md "Series"): the organizer
@@ -55,7 +59,7 @@ test('an organizer repeats an event and a player picks one session', async ({
   await expect(sessions.first()).toContainText('This session')
 
   // -- Publishing one publishes all three ----------------------------------
-  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await advanceButton(page, 'Publish').click()
   const confirm = page.getByRole('alertdialog', {
     name: `Publish 3 sessions of ${name}?`,
   })

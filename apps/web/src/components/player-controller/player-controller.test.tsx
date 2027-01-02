@@ -38,6 +38,7 @@ vi.mock('@paper-pairings/core', async (original) => ({
     return view && [{ publicCode: 'ABC123', ...view }]
   },
   useMyDecklistStatus: () => null,
+  useMySeat: () => undefined,
   useRoundTimer: () => null,
 }))
 vi.mock('./use-player-tournament-access', () => ({
@@ -287,7 +288,65 @@ vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof Router>()),
   useNavigate: () => mocks.navigate,
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
+  Link: ({
+    to,
+    params,
+    children,
+  }: {
+    to: string
+    params: { code?: string }
+    children: ReactNode
+  }) => <a href={to.replace('$code', params.code ?? '')}>{children}</a>,
 }))
+
+test('a player who is out can find another session while this one plays', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 1,
+  })
+  const link = (
+    lifecycle: string,
+    myRegistrationStatus: string,
+    series: unknown = { publicCode: 'PDS234' },
+  ) => {
+    mocks.access.mockReturnValue({
+      state: 'ready',
+      registration: { _id: 'reg' },
+      event: {
+        series,
+        tournament: { _id: 'event', name: 'Friday Draft #1', lifecycle },
+        publication: {},
+      },
+    })
+    mocks.current.mockReturnValue({
+      kind: 'between_rounds',
+      myRegistrationStatus,
+      myRegistrationId: 'reg',
+      tournament: { lifecycle },
+      round: { roundNumber: 1, roundName: 'Round 1' },
+    })
+    act(() => root.render(<PlayerController publicCode="ABC123" />))
+    return [...container.querySelectorAll('a')].find(
+      (el) => el.textContent === 'Find another session',
+    )
+  }
+  try {
+    expect(link('in_progress', 'active')).toBeUndefined()
+    expect(link('in_progress', 'dropped')?.getAttribute('href')).toBe(
+      '/series/PDS234',
+    )
+    expect(link('in_progress', 'eliminated')).toBeDefined()
+    expect(link('completed', 'active')).toBeDefined()
+    expect(link('in_progress', 'dropped', null)).toBeUndefined()
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
 
 test('a direct play or decklist link to a registration event returns to the event page', async () => {
   const { DecklistPage } = await import('./decklist/decklist-page')

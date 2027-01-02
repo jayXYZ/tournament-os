@@ -53,6 +53,8 @@ import {
 import { Badge } from "@/components/badge";
 import { DraftTableDiagram } from "@/components/draft-table-diagram";
 import { JoinEventView } from "@/components/join-event-view";
+import { SessionSeat } from "@/components/on-demand";
+import { SeriesLink } from "@/components/series-link";
 import {
   ReportResultScoreboard,
   scoreKey,
@@ -118,11 +120,14 @@ function EventBody({
   const { live } = usePlayerConnection();
   const appAuth = useAppAuth();
 
-  usePublishTabTournament(
+  // Neither is ever played: one only collects entries, the other is the line of
+  // an on-demand event, whose sessions are events of their own.
+  const played =
     access.state === "ready" &&
-      access.event.tournament.format !== "registration only"
-      ? access.event.tournament.publicCode
-      : undefined,
+    access.event.tournament.format !== "registration only" &&
+    !access.event.tournament.onDemand;
+  usePublishTabTournament(
+    played ? access.event.tournament.publicCode : undefined,
   );
 
   // Update the header title once the event resolves. Done via setOptions
@@ -227,10 +232,7 @@ function EventBody({
 
   // The join panel keeps any invite from a direct event link. A confirmed
   // registration moves the access ladder to ready and opens Player View.
-  if (
-    access.state === "notRegistered" ||
-    access.event.tournament.format === "registration only"
-  ) {
+  if (!played) {
     return (
       <JoinEventView
         event={access.event}
@@ -644,7 +646,11 @@ function Play({
                 Refreshing pairing. Previous score entry only.
               </Text>
             )}
-            {review?.status === "pending" || review?.status === "submitted" ? (
+            {event.tournament.forming ? (
+              view &&
+              tab === "Match" && <SessionSeat tournament={event.tournament} />
+            ) : review?.status === "pending" ||
+              review?.status === "submitted" ? (
               <Text accessibilityLiveRegion="polite" style={ui.muted}>
                 Dropping from event…
               </Text>
@@ -665,6 +671,17 @@ function Play({
                 registrationId={registrationId}
               />
             )}
+            {/* A player who drops or is eliminated can enter another session
+                while this one is still being played. */}
+            {event.series &&
+              (view?.myRegistrationStatus === "dropped" ||
+                view?.myRegistrationStatus === "eliminated" ||
+                event.tournament.lifecycle === "completed") && (
+                <SeriesLink
+                  code={event.series.inviteCode ?? event.series.publicCode}
+                  label="Find another session"
+                />
+              )}
           </ScrollView>
         </View>
         {tab === "History" && (

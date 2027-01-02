@@ -312,6 +312,32 @@ test('waits for refundable orders and dismisses a changed refund on the same sea
   })
 })
 
+test('a player with a seat is skipped until they check in', async () => {
+  const seated = { ...cancel, registration: { ...seat, checkInBy: 1 } }
+  await render(seated)
+  await selectAction('Skip player')
+  expect(dialog()?.textContent).toContain('Skip Bo?')
+  expect(dialog()?.textContent).toContain('the next player in line')
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedDropToken: 'reviewed',
+  })
+  await render({
+    ...seated,
+    registration: {
+      ...seated.registration,
+      attendance: { kind: 'checked_in' },
+    },
+  })
+  await selectAction('Drop player')
+  expect(dialog()?.textContent).toContain('Drop Bo?')
+})
+
 test('removing a player whose card is on hold says the hold ends', async () => {
   dropReview.mockReturnValue({
     dropToken: 'held',

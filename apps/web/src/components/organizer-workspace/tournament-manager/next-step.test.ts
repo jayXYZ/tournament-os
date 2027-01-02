@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { describeNextStep, withinOnDemandHours } from './next-step'
+import { describeNextStep } from './next-step'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -117,63 +117,6 @@ test('the action and confirmation say when ending a round posts standings', () =
     actionLabel: 'End round',
     reviewLabel: 'Complete round',
   })
-})
-
-test('the start waits for an on-demand event’s hours', () => {
-  const opensAt = Date.parse('2027-03-06T05:00Z')
-  const base = board({ kind: 'startTournament', ready: true, reason: null })
-  const waiting = {
-    ...base,
-    tournament: {
-      ...base.tournament,
-      lifecycle: 'upcoming' as const,
-      registration: 'open' as const,
-      timeZone: 'America/New_York',
-      confirmedRegistrationCount: 4,
-      onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
-    },
-  }
-  expect(withinOnDemandHours(waiting, opensAt - 1).nextStep).toMatchObject({
-    ready: false,
-    reason:
-      'Can’t start before it opens on Saturday, March 6, 2027 at 12:00 AM EST',
-  })
-  const phaseId = 'phase-a' as PairingsBoard['phases'][number]['phase']['_id']
-  const pods = {
-    ...waiting,
-    nextStep: {
-      kind: 'startDraft' as const,
-      ready: true as const,
-      reason: null,
-      phaseId,
-    },
-  }
-  expect(withinOnDemandHours(pods, opensAt - 1).nextStep.kind).toBe(
-    'startDraft',
-  )
-  expect(withinOnDemandHours(pods, opensAt - 1).nextStep).toMatchObject({
-    ready: false,
-  })
-  expect(withinOnDemandHours(waiting, opensAt)).toBe(waiting)
-  expect(withinOnDemandHours(base, 0)).toBe(base)
-  const after = opensAt + 86_400_000
-  expect(withinOnDemandHours(waiting, after).nextStep).toMatchObject({
-    ready: false,
-    reason: 'The last start passed before this event filled',
-  })
-  const full = {
-    ...waiting,
-    tournament: { ...waiting.tournament, confirmedRegistrationCount: 8 },
-  }
-  expect(withinOnDemandHours(full, after)).toBe(full)
-  const meeting = {
-    ...waiting,
-    phases: base.phases.map((entry) => ({
-      ...entry,
-      phase: { ...entry.phase, playerMeetingStatus: 'in_progress' as const },
-    })),
-  }
-  expect(withinOnDemandHours(meeting, after)).toBe(meeting)
 })
 
 test('a draft event walks through seating, drafting and deck building', () => {

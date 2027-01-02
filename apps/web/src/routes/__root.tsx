@@ -14,6 +14,7 @@ import type { ConvexReactClient } from 'convex/react'
 import { SafeAreaProvider } from '@/components/shared/safe-area'
 import { AccountSetup } from '@/components/account-setup'
 import { MatchSurfaceProvider } from '@/components/player-alerts/match-surface'
+import { SeatSurfaceProvider } from '@/components/player-alerts/seat-surface'
 import { PlayerAlerts } from '@/components/player-alerts/player-alerts'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -116,9 +117,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ThemeProvider>
           <SafeAreaProvider>
             <MatchSurfaceProvider>
-              {children}
-              <AccountSetup />
-              <PlayerAlerts />
+              <SeatSurfaceProvider>
+                {children}
+                <AccountSetup />
+                <PlayerAlerts />
+              </SeatSurfaceProvider>
             </MatchSurfaceProvider>
             {/* The app's only Toaster. A second would show each toast twice. */}
             <Toaster />

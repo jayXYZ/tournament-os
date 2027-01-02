@@ -1,4 +1,8 @@
-import { requestOnDemandClose, requestOnDemandStart } from "./onDemand";
+import {
+  entryLimit,
+  type OnDemandHours,
+} from "@paper-pairings/shared/event-start";
+import { requestSeating } from "./onDemand";
 import type {
   IndexRangeBuilder,
   OrderedQuery,
@@ -689,19 +693,30 @@ export async function paginateRegistrationHistory(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
   filter: RegistrationFilter | undefined,
+  {
+    automaticWaitlist,
+    onDemand,
+  }: Pick<Doc<"tournaments">, "automaticWaitlist" | "onDemand">,
   paginationOpts: PaginationOptions,
   payment?: ReadonlyArray<PaymentOrderStatus>,
-  automaticWaitlist = false,
 ) {
   const walk =
-    automaticWaitlist && filter === "waitlisted"
-      ? ctx.db
+    onDemand && filter === "confirmed"
+      ? // Everyone waiting, front first (model/line.ts).
+        ctx.db
           .query("tournamentRegistrations")
-          .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
-            q.eq("tournamentId", tournamentId).gt("waitlistTicket", 0),
+          .withIndex("by_tournamentId_and_entryStatus_and_confirmedAt", (q) =>
+            q.eq("tournamentId", tournamentId).eq("entryStatus", "confirmed"),
           )
           .order("asc")
-      : registrationHistoryWalk(ctx, tournamentId, filter);
+      : automaticWaitlist && filter === "waitlisted"
+        ? ctx.db
+            .query("tournamentRegistrations")
+            .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+              q.eq("tournamentId", tournamentId).gt("waitlistTicket", 0),
+            )
+            .order("asc")
+        : registrationHistoryWalk(ctx, tournamentId, filter);
   if (payment === undefined || payment.length === 0) {
     return await walk.paginate(paginationOpts);
   }
@@ -922,8 +937,9 @@ function interleaveByRank<T>(
 export function hasCapacityAvailable(event: {
   confirmedRegistrationCount: number;
   playerCapacity: number;
+  onDemand?: OnDemandHours;
 }) {
-  return event.confirmedRegistrationCount < event.playerCapacity;
+  return event.confirmedRegistrationCount < entryLimit(event);
 }
 
 type AdmissionEvent = {
@@ -955,7 +971,11 @@ export function registrationOpen(event: AdmissionEvent) {
 
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
   if (!hasCapacityAvailable(tournament)) {
-    throw userError("Tournament is at capacity");
+    throw userError(
+      tournament.onDemand
+        ? "The line for this event is full."
+        : "Tournament is at capacity",
+    );
   }
 }
 
@@ -978,12 +998,8 @@ export async function adjustConfirmedRegistrationCount(
   const tournamentId = ctx.db.normalizeId("tournaments", event._id);
   if (tournamentId) {
     await ctx.db.patch("tournaments", tournamentId, patch);
+    await requestSeating(ctx, event as Doc<"tournaments">);
   } else {
     await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
   }
-  if ("onDemand" in event)
-    await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, {
-      ...event,
-      confirmedRegistrationCount,
-    });
 }
