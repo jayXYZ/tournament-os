@@ -489,6 +489,7 @@ export async function materializeAwardedByeMatch(
   });
   const inserted = { matchStatus: "upcoming" as const };
   args.tallies.change(matchId, null, inserted);
+  args.tallies.seat(args.slice, [args.registration._id]);
   // Inserted bare and completed by the shared tail, so the bye's result
   // facts have the same single writer as every reported result.
   await recordCurrentResult(ctx, {

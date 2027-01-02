@@ -132,6 +132,34 @@ export async function expectTalliesMatch(
         empty: count((match) => unfinished(match) && !!match.tableEmpty),
         entered: count(matchHasEnteredResult),
       });
+      const seats = await ctx.db
+        .query("tournamentMatchPlayers")
+        .withIndex(
+          "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+          (q) => q.eq("tournamentRoundId", round._id),
+        )
+        .collect();
+      const sliceOf = new Map(matches.map(({ _id, slice }) => [_id, slice]));
+      const seatings = await ctx.db
+        .query("roundSeatings")
+        .withIndex("by_tournamentRoundId_and_slice", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .collect();
+      expect(
+        seatings
+          .flatMap(({ slice, playerIds }) =>
+            playerIds.map((id) => `${slice} ${id}`),
+          )
+          .sort(),
+        `round ${round.roundNumber}`,
+      ).toEqual(
+        seats
+          .map(
+            (seat) => `${sliceOf.get(seat.tournamentMatchId)} ${seat.playerId}`,
+          )
+          .sort(),
+      );
     }
   });
 }

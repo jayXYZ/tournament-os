@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { tournamentPhaseBestOfValidator } from "../validators";
 import { draftSeats } from "./draft";
-import { filterUnpaired } from "./manualPairing";
+import { filterUnpaired, playersIn } from "./manualPairing";
 import { draftSeatsFormBracket } from "./pairing";
 import { requirePhase, roundNumberInPhase } from "./phases";
 import { publicPlayerName } from "./publicResults";
@@ -149,7 +149,7 @@ export async function readRoundPrint(
     !bracket &&
     filterUnpaired(
       field.filter((r) => r.participationStatus === "active"),
-      matches,
+      playersIn(matches),
       roundId,
     ).length
   ) {

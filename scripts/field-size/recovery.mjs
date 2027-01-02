@@ -168,27 +168,35 @@ export async function recovery({
     return next._id;
   }
   const removed = [];
+  // The standings each rewind took from the round it reopened.
+  const retired = [];
   let drainAt;
   // At most 8,192 seats, including two full Swiss draws, the full
-  // bracket, its half-size successor and the half-size redraw.
+  // bracket, its half-size successor and the half-size redraw. Standings can
+  // hold twice that: each round's own and every version waiting for cleanup.
   async function checkCleanup() {
     if (!pendingData || field.length <= 512) return;
     const stale = new Set(
       removed.flatMap((rows) => rows.map((r) => r.match._id)),
     );
-    const retiredRounds = new Set(roundIds.slice(-removed.length));
+    const snapshots = new Set(retired.map((round) => round.standingsId));
     function counts() {
       return [
-        "tournamentMatches",
-        "tournamentMatchPlayers",
-        "matchResultRevisions",
-        "roundStandings",
-      ].map((table) => {
-        const rows = pendingData(table, 8193);
-        assert(rows.length <= 8192, `${table} exceeds the cleanup probe bound`);
+        ["tournamentMatches", 8192],
+        ["tournamentMatchPlayers", 8192],
+        ["matchResultRevisions", 8192],
+        ["roundStandings", 16384],
+        ["standingsHistories", 512],
+        ["standingsSnapshots", 512],
+      ].map(([table, bound]) => {
+        const rows = pendingData(table, bound + 1);
+        assert(
+          rows.length <= bound,
+          `${table} exceeds the cleanup probe bound`,
+        );
         return rows.filter((row) =>
-          table === "roundStandings"
-            ? retiredRounds.has(row.tournamentRoundId)
+          table.startsWith("standings") || table === "roundStandings"
+            ? snapshots.has(row.snapshotId ?? row._id)
             : stale.has(row.tournamentMatchId ?? row._id),
         ).length;
       });
@@ -198,15 +206,28 @@ export async function recovery({
       probe === "--manual-byes" && ids.length > 1024 ? ids.length : 0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
-      automatic ? field.length : 0,
+      retired.reduce((n, round) => n + round.standingsCount, 0),
+      retired.reduce(
+        (n, round) => n + Math.ceil(round.standingsCount / 128),
+        0,
+      ),
+      retired.length,
     ]);
-    console.log("pending matches, seats, revisions, standings", before);
+    console.log(
+      "pending matches, seats, revisions, standings, histories, snapshots",
+      before,
+    );
     await sleep(Math.max(0, drainAt - Date.now()));
-    assert.deepEqual(counts(), [0, 0, 0, 0]);
+    assert.deepEqual(counts(), [0, 0, 0, 0, 0, 0]);
     console.log("cleanup verified");
   }
   async function rewind(n) {
     await settle();
+    const reopened =
+      n > 1 &&
+      pendingData?.("tournamentRounds", 64).find(
+        (round) => round._id === roundIds[n - 2],
+      );
     const result = await attempt("rewind " + n, () =>
       owner.mutation(rounds.rewindLatestRound, event),
     );
@@ -225,6 +246,7 @@ export async function recovery({
       return false;
     }
     removed.push(history[n - 1]);
+    if (reopened) retired.push(reopened);
     drainAt = Date.now() + 33000;
     assert.equal(result, roundIds[n - 2] ?? null);
     const state = await board();

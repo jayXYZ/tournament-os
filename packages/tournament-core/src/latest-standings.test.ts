@@ -33,17 +33,23 @@ const table = {
   ],
 };
 let latest: ReturnType<typeof useLatestStandings>;
-function Probe({ standingsOpen }: { standingsOpen: boolean }) {
+function Probe({
+  standingsOpen,
+  id,
+}: {
+  standingsOpen: boolean;
+  id: Id<"tournaments">;
+}) {
   latest = useLatestStandings({
-    tournament: { _id, publicCode: "ABC123" },
+    tournament: { _id: id, publicCode: "ABC123" },
     publication: { standingsOpen },
   });
   return null;
 }
 let root: Root;
-function render(standingsOpen: boolean) {
+function render(standingsOpen: boolean, id = _id) {
   asked = {};
-  act(() => root.render(createElement(Probe, { standingsOpen })));
+  act(() => root.render(createElement(Probe, { standingsOpen, id })));
   return latest?.rows.map((row) => row.isMe);
 }
 beforeEach(() => {
@@ -93,6 +99,38 @@ test("restricted standings are empty without a key and loading with an old one",
   results.set(RESTRICTED, null);
   render(false);
   expect(latest).toBeUndefined();
+});
+
+test("restricted standings stay up while the next table loads", () => {
+  results.set(OWN, { version: "1.5", rank: 1 });
+  results.set(KEY, "first");
+  results.set(RESTRICTED, table);
+  expect(render(false)).toEqual([true, false]);
+  // The old key closes before the new one is known, then the new table loads.
+  results.set(RESTRICTED, null);
+  results.set(OWN, { version: "2.6", rank: 2 });
+  expect(render(false)).toEqual([true, false]);
+  results.set(KEY, "second");
+  results.delete(RESTRICTED);
+  expect(render(false)).toEqual([true, false]);
+  results.set(RESTRICTED, { ...table, version: "2.6" });
+  expect(render(false)).toEqual([false, true]);
+  // Losing the key takes the table away at once, and none comes back.
+  results.set(KEY, null);
+  render(false);
+  expect(latest).toBeNull();
+  results.set(KEY, "third");
+  results.delete(RESTRICTED);
+  expect(render(false)).toBeUndefined();
+});
+
+test("another event's restricted standings never stand in", () => {
+  results.set(OWN, { version: "1.5", rank: 1 });
+  results.set(KEY, "first");
+  results.set(RESTRICTED, table);
+  expect(render(false)).toEqual([true, false]);
+  results.delete(RESTRICTED);
+  expect(render(false, "other" as Id<"tournaments">)).toBeUndefined();
 });
 
 test("loads until both reads arrive, then marks nobody without a place", () => {

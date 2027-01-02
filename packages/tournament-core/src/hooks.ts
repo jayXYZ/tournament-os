@@ -5,7 +5,13 @@ import {
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   useConvex,
   useMutation,
@@ -98,19 +104,26 @@ export function useLatestStandings({
     args !== "skip" && key ? { ...args, key } : "skip",
   );
   // The key is null until a round is released. The table is null once its key
-  // is out of date, so keep loading until the next key arrives.
+  // is out of date, so that is loading too, until the next key arrives.
   const restricted = key === null ? null : (keyed ?? undefined);
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
   // loading until its page reports that and the other query takes over.
   const table = open ? shared?.standings : restricted;
-  return useMemo(
+  const marked = useMemo(
     () =>
       table === undefined || own === undefined
         ? undefined
         : markOwnRow(table, own),
     [table, own],
   );
+  // Every change to a restricted table brings a new key. Show the last table
+  // while the next one loads, but only to a viewer who still holds a key.
+  const holder = !open && args !== "skip" && key ? tournament._id : null;
+  const held = useRef({ holder, marked });
+  if (marked !== undefined || holder === null || held.current.holder !== holder)
+    held.current = { holder, marked };
+  return held.current.marked;
 }
 
 // A `null` result always means the server really found no registration row —

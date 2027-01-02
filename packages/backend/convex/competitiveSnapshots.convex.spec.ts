@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import {
@@ -9,7 +9,9 @@ import {
   currentPairings,
   seedStartedTournament,
 } from "./adjudicationFixtures.runtime";
+import { analyzeProgression } from "./model/progression";
 import { standingsForKey } from "./model/publicResults";
+import { standingsHistory, standingsInRankOrder } from "./model/standings";
 import {
   organizerDrop,
   organizerIdentity,
@@ -81,6 +83,22 @@ test("every way a match changes keeps the round's tallies exact", async () => {
   const [[a, b], [c, d]] = held.map(({ players }) =>
     players.map(({ playerId }) => playerId),
   );
+  // The board counts them without reading a match, so results never reach it.
+  await t.run(async (ctx) => {
+    const tournament = (await ctx.db.get("tournaments", tournamentId))!;
+    const db = new Proxy(ctx.db, {
+      get(target, name) {
+        if (name !== "query") return Reflect.get(target, name);
+        return (table: Parameters<typeof target.query>[0]) => {
+          expect(table).not.toBe("tournamentMatches");
+          expect(table).not.toBe("tournamentMatchPlayers");
+          return target.query(table);
+        };
+      },
+    });
+    const { facts } = await analyzeProgression({ ...ctx, db }, tournament);
+    expect(facts.unpairedActiveCount).toBe(4);
+  });
   await owner.mutation(rounds.pairPlayers, {
     roundId,
     playerOneRegistrationId: a,
@@ -322,6 +340,99 @@ test("only an entrant gets the key to a private table, and it stops working once
     .query(player.getStandingsKey, args))!;
   expect(next).not.toBe(key);
   expect((await open(next))?.rows).toHaveLength(5);
+
+  // Its rows go in batches once the event is being deleted.
+  await rawSeed(t, "the moment between asking and the first batch", (ctx) =>
+    ctx.db.patch("tournaments", tournamentId, { pendingCleanup: "delete" }),
+  );
+  await t.run(async (ctx) => {
+    expect(await standingsForKey(ctx, tournamentId, next)).toBeNull();
+  });
+});
+
+test("releasing reviewed standings writes them as one new snapshot", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Reviewed",
+    playerCount: 6,
+  });
+  const owner = t.withIdentity(organizerIdentity);
+  const args = { tournamentId };
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...args,
+    reviewStandings: true,
+  });
+  const roundId = await owner.mutation(rounds.startTournament, args);
+  await playOutCurrentRound(t, tournamentId);
+  await settle(t);
+  const read = () =>
+    t.run(async (ctx) => {
+      const round = (await ctx.db.get("tournamentRounds", roundId))!;
+      return {
+        id: round.standingsId,
+        rows: await standingsInRankOrder(ctx, round),
+        history: [...(await standingsHistory(ctx, round)).values()],
+      };
+    });
+  const before = await read();
+  const preview = await owner.query(rounds.previewStandings, { roundId });
+  await owner.mutation(rounds.releaseStandings, {
+    roundId,
+    expectedToken: preview!.token,
+  });
+  const after = await read();
+  expect(after.id).not.toBe(before.id);
+  expect(after.history).toEqual(before.history);
+  expect(after.rows.map(({ playerId, rank }) => [playerId, rank])).toEqual(
+    before.rows.map(({ playerId, rank }) => [playerId, rank]),
+  );
+  expect(after.rows.map(({ released }) => released?.rank)).toEqual([
+    1, 2, 3, 4, 5, 6,
+  ]);
+  // Nothing is left to approve, and the old version goes.
+  expect(await owner.query(rounds.previewStandings, { roundId })).toBeNull();
+  await settle(t);
+  await expectOnlyCurrentStandings(t);
+});
+
+test("an undone draft larger than one batch loses every seat and no others", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Large draft",
+    format: "draft",
+    playerCount: 2,
+  });
+  const phaseId = await rawSeed(
+    t,
+    "two drafts' worth of seats",
+    async (ctx) => {
+      const phase = (await ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
+        .first())!;
+      for (let index = 0; index < 1100; index++)
+        await ctx.db.insert("draftSeats", {
+          tournamentId,
+          tournamentPhaseId: phase._id,
+          seating: index < 1090 ? 1 : 2,
+          registrationId: registrationIds[0],
+          podNumber: Math.floor(index / 8) + 1,
+          seatNumber: (index % 8) + 1,
+        });
+      return phase._id;
+    },
+  );
+  await t.mutation(internal.tournaments.draft.drainDraftSeats, {
+    phaseId,
+    seating: 1,
+  });
+  const left = () =>
+    t.run(async (ctx) => (await ctx.db.query("draftSeats").collect()).length);
+  expect(await left()).toBe(1100 - 512);
+  await settle(t);
+  expect(await left()).toBe(10);
 });
 
 test("a large round loads in parts that add up to the whole", async () => {
@@ -364,6 +475,8 @@ test("a large round loads in parts that add up to the whole", async () => {
     playerOneRegistrationId: one.players[1].playerId,
     playerTwoRegistrationId: two.players[1].playerId,
   });
+  // The one with the fewest players, both times.
+  expect((await sliced()).map((rows) => rows.length)).toEqual([62, 64, 24]);
   const edited = ids((await sliced()).flat());
   expect(edited).toContain(made);
   expect([...edited].sort()).toEqual([...ids(await whole())].sort());
@@ -415,6 +528,10 @@ test("a large round loads in parts that add up to the whole", async () => {
   );
   expect(chunks.map((rows) => rows.length)).toEqual([255, 43]);
   expect(chunks.flat()).toEqual(table);
+  for (const chunk of [2, -1, 0.5])
+    expect(
+      await owner.query(rounds.listRoundStandings, { roundId, chunk }),
+    ).toEqual([]);
 }, 60_000);
 
 test("deleting a tournament takes its snapshots, histories and tallies", async () => {
@@ -432,6 +549,7 @@ test("deleting a tournament takes its snapshots, histories and tallies", async (
   await settle(t);
   for (const table of [
     "matchTallies",
+    "roundSeatings",
     "standingsSnapshots",
     "standingsHistories",
     "roundStandings",

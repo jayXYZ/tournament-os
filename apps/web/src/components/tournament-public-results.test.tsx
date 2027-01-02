@@ -416,6 +416,32 @@ test('a large round loads in parts and reads as one list', () => {
   ])
 })
 
+test('a withdrawn round goes at once, even while the round before it loads', () => {
+  const current = matchesFor(2)
+  const inParts = (whole: typeof current) => ({
+    ...whole,
+    round: { ...whole.round, slices: 2 },
+  })
+  state.matches = ({ slice }) => ({
+    ...inParts(current),
+    matches: slice === 0 ? current.matches.slice(0, 1) : [],
+  })
+  render('in_progress')
+  expect(rows()).toHaveLength(1)
+
+  // The same round with a part missing keeps what it showed.
+  state.matches = ({ slice }) => (slice === 0 ? inParts(current) : undefined)
+  render('in_progress')
+  expect(rows().length).toBeGreaterThan(0)
+  expect(text()).toContain('Round 2')
+
+  const earlier = inParts(matchesFor(1, 1))
+  state.matches = ({ slice }) => (slice === 0 ? earlier : undefined)
+  render('in_progress')
+  expect(rows()).toEqual([])
+  expect(text()).not.toContain('Round 2')
+})
+
 test('a completed event with restricted standings opens on the matches', () => {
   state.matches = () => matchesFor(2)
   render('completed', {

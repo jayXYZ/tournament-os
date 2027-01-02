@@ -217,7 +217,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
           CONVEX_DISABLE_TELEMETRY: "1",
         },
         timeout: 60000,
-        maxBuffer: 8 * 1024 * 1024,
+        maxBuffer: 64 * 1024 * 1024,
         stdio: "pipe",
       });
       if (result.error) throw result.error;
@@ -302,7 +302,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         (round) => round._id === roundId,
       );
       return new Map(
-        data("standingsHistories", 256)
+        data("standingsHistories", 1024)
           .filter((chunk) => chunk.snapshotId === standingsId)
           .flatMap((chunk) => chunk.players)
           .map((player) => [player.playerId, player]),

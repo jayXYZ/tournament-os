@@ -1,3 +1,4 @@
+import { STANDINGS_PER_CHUNK } from "@paper-pairings/shared/standings";
 import type { WithoutSystemFields } from "convex/server";
 
 import { internal } from "../_generated/api";
@@ -19,6 +20,7 @@ import {
 import {
   MAX_TOURNAMENT_PLAYERS,
   disqualifiedRegistrations,
+  organizerRoundEntries,
   participantRegistrations,
 } from "./registrations";
 import { playerSeatHistory, roundMatchesWithPlayers } from "./tournaments";
@@ -180,9 +182,19 @@ type NewStanding = Omit<
   "snapshotId"
 >;
 
+// A stored row's values, to write again in the next snapshot.
+export function standingFields({
+  _id,
+  _creationTime,
+  snapshotId: _retired,
+  ...row
+}: Doc<"roundStandings">): NewStanding {
+  return row;
+}
+
 // Makes these rows the round's standings. `history` carries the players'
 // totals, or "keep" when only places and stamps changed.
-async function writeSnapshot(
+export async function writeSnapshot(
   ctx: MutationCtx,
   round: Doc<"tournamentRounds">,
   rows: NewStanding[],
@@ -288,9 +300,8 @@ async function restackStandings(
       standing.sortKey !== index + 1 ||
       standing.playerName !== playerName ||
       standing.disqualified !== disqualified;
-    const { _id, _creationTime, snapshotId: _retired, ...row } = standing;
     return {
-      ...row,
+      ...standingFields(standing),
       rank: index + 1,
       sortKey: index + 1,
       playerName,
@@ -364,8 +375,6 @@ export async function standingsForDisplay(
   return displayRows(ctx, tournament, round, rows);
 }
 
-const STAFF_CHUNK = 256;
-
 // The table staff read, or one chunk of it by rank. Historic snapshots
 // predate any later disqualification, so live statuses leave those players
 // out and close their gaps. A chunk reads its own entries and the disqualified
@@ -378,10 +387,11 @@ export async function staffStandings(
 ) {
   const snapshotId = round.standingsId;
   if (!snapshotId) return [];
-  const first = (chunk ?? 0) * STAFF_CHUNK + 1;
-  const last =
-    chunk === undefined ? MAX_TOURNAMENT_PLAYERS : first + STAFF_CHUNK - 1;
-  const [stored, disqualified] = await Promise.all([
+  const whole = chunk === undefined;
+  if (!whole && !(Number.isInteger(chunk) && chunk >= 0)) return [];
+  const first = (chunk ?? 0) * STANDINGS_PER_CHUNK + 1;
+  const last = whole ? MAX_TOURNAMENT_PLAYERS : first + STANDINGS_PER_CHUNK - 1;
+  const [stored, disqualified, entries] = await Promise.all([
     ctx.db
       .query("roundStandings")
       .withIndex("by_snapshotId_and_rank", (q) =>
@@ -389,6 +399,8 @@ export async function staffStandings(
       )
       .take(last - first + 1),
     disqualifiedRegistrations(ctx, tournament._id),
+    // The whole table needs the whole field, and one range reads it.
+    whole ? organizerRoundEntries(ctx, tournament._id) : null,
   ]);
   const removed = (
     await mapAsyncInBatches(disqualified, DATABASE_IO_BATCH_SIZE, (entry) =>
@@ -403,7 +415,9 @@ export async function staffStandings(
         ...row,
         rank: row.rank - removed.filter((rank) => rank < row.rank).length,
       },
-      entry: await ctx.db.get("tournamentRegistrations", row.playerId),
+      entry: entries
+        ? (entries.get(row.playerId) ?? null)
+        : await ctx.db.get("tournamentRegistrations", row.playerId),
     }),
   );
   return rows.filter(

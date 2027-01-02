@@ -266,6 +266,7 @@ export async function insertPairedMatch(
     updatedAt: args.now,
   });
   args.tallies.change(matchId, null, { matchStatus: "upcoming" });
+  args.tallies.seat(args.slice, [args.playerOne._id, args.playerTwo._id]);
   await ctx.db.insert("tournamentMatchPlayers", {
     tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,

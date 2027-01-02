@@ -580,8 +580,10 @@ done
 - At every size, completing, rewinding or restacking a round points it at
   new standings or at none. The replaced rows drain separately in batches
   of 512. Undoing a draft lets go of its seats the same way.
-  `--delay-cleanup` changes only the disposable schedule of both drains from
-  zero to 30 seconds. It checks that retired rows still exist after
+  `--delay-cleanup` changes only the disposable schedules of
+  `cleanupRewoundRows` and `drainStandings` from zero to 30 seconds. Draft
+  seats keep their normal schedule. It checks that the removed rounds' rows
+  and every standings version a rewind retired still exist after
   regeneration or the second rewind, verifies their removal and rechecks
   replacement seats.
   Omit the flag to exercise normal scheduling.

@@ -199,9 +199,9 @@ function usePublicMatches(
       roundId: round?.roundId,
       slice: index + 1,
     })),
-    `${round?.roundId}`,
+    JSON.stringify([args.publicCode, args.inviteCode, round?.roundId]),
   )
-  return useMemo(() => {
+  const live = useMemo(() => {
     if (!first?.round) return first
     // A slice of a round that was just withdrawn answers for another one.
     const current = first.round.roundId
@@ -216,6 +216,7 @@ function usePublicMatches(
       ),
     }
   }, [first, rest])
+  return { live, phases: first?.phases }
 }
 
 function PublicMatchesView({
@@ -231,13 +232,21 @@ function PublicMatchesView({
   onSelectRound: (roundId: Id<'tournamentRounds'> | undefined) => void
   cancelled: boolean
 }) {
-  const live = usePublicMatches({ publicCode, inviteCode, roundId })
+  const { live, phases } = usePublicMatches({ publicCode, inviteCode, roundId })
   // Convex answers undefined while a changed round argument loads; holding
   // the previous round's matches keeps the list (and the viewer's place on
   // the page) steady through the switch. The event page remounts this view
   // per public code, so one event's matches never stand in for another's.
+  // A round the organizer has withdrawn is never held: the new round index
+  // can arrive before the rest of the round that replaces it.
   const held = useRef<PublicMatches | null | undefined>(undefined)
-  if (live !== undefined) {
+  const heldRound = held.current?.round?.roundId
+  const withdrawn =
+    phases !== undefined &&
+    !phases.some(({ rounds }) =>
+      rounds.some((round) => round.roundId === heldRound),
+    )
+  if (live !== undefined || withdrawn) {
     held.current = live
   }
   const result = live ?? held.current

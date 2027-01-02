@@ -64,10 +64,11 @@ import {
   cutoffPartitionForNextPhase,
   cutoffQualifiers,
 } from "./cutoffs";
-import { filterUnpaired } from "./manualPairing";
+import { filterUnpaired, playersIn } from "./manualPairing";
 import {
   MatchTallies,
   deleteRoundTallies,
+  seatedPlayers,
   roundProgress,
   type RoundProgress,
 } from "./matchTally";
@@ -389,7 +390,7 @@ export async function analyzeProgression(
     heldSwiss && round && registrations !== null
       ? filterUnpaired(
           registrations,
-          await roundMatchesWithPlayers(ctx, round._id),
+          await seatedPlayers(ctx, round._id),
           round._id,
         ).length
       : null;
@@ -1397,7 +1398,7 @@ export async function publishPairings(
     phase.phaseType === SWISS_FORMAT &&
     filterUnpaired(
       field.filter((row) => row.participationStatus === "active"),
-      matches,
+      playersIn(matches),
       roundId,
     ).length
   )

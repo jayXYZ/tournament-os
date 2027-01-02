@@ -1736,6 +1736,15 @@ export default defineSchema({
     ...matchTallyFields,
   }).index("by_tournamentRoundId_and_shard", ["tournamentRoundId", "shard"]),
 
+  // Who is seated in each slice of a round (tournamentMatches.slice), written
+  // only when a pairing is made or broken. The organizer board finds the
+  // unpaired players here, so a result never makes it read every seat.
+  roundSeatings: defineTable({
+    tournamentRoundId: v.id("tournamentRounds"),
+    slice: v.number(),
+    playerIds: v.array(v.id("tournamentRegistrations")),
+  }).index("by_tournamentRoundId_and_slice", ["tournamentRoundId", "slice"]),
+
   // Append-only history of every result a match has carried, one row per
   // entry or override — the adjudication record behind the denormalized
   // current-result fields on tournamentMatchPlayers, which stay the hot read

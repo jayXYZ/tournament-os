@@ -135,6 +135,33 @@ test("the last seat starts play, releases round one and dates the event", async 
   ]);
 });
 
+test("an import that fills several seats starts play once", async () => {
+  const { t, owner, event, join, settle, read } = await setup();
+  await join(1);
+  const csv = "name,email\r\nAda,\r\nBo,\r\nCy,";
+  const { token } = await owner.query(api.tournaments.entrantImport.preview, {
+    ...event,
+    csv,
+  });
+  await owner.mutation(api.tournaments.entrantImport.confirm, {
+    ...event,
+    csv,
+    token,
+  });
+  const starts = await t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+      ({ name, state }) =>
+        name.includes("startOnDemand") && state.kind === "pending",
+    ),
+  );
+  expect(starts).toHaveLength(1);
+  await settle();
+  expect(await read()).toMatchObject({
+    lifecycle: "in_progress",
+    confirmedRegistrationCount: 4,
+  });
+});
+
 test("a full event with a start date still waits for the organizer", async () => {
   const startDate = Date.parse("2027-03-08T15:30Z");
   const { join, read } = await setup({ startDate });

@@ -1,11 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
-// A round's progress, counted beside the matches so the organizer board never
-// scans them. Every insert, delete and status change of a match goes through a
-// MatchTallies in the same transaction. Completing and rewinding a round still
-// read the matches themselves, so these counts only ever decide what the board
-// offers.
+// A round's progress and its seated players, kept beside the matches so the
+// organizer board never scans them. Every insert, delete and status change of
+// a match goes through a MatchTallies in the same transaction. The counts also
+// decide whether a round may complete or rewind. Both then read the matches
+// again, which catches a count that allows too much but not one that refuses
+// too much, so the tests recount them after every kind of change.
 
 const SHARDS = 32;
 
@@ -83,6 +85,10 @@ function shardRow(
 // each shard once. The caller applies it after its last match write.
 export class MatchTallies {
   private readonly shards = new Map<number, Counts>();
+  private readonly seats = new Map<
+    number,
+    { added: Id<"tournamentRegistrations">[]; removed: Set<string> }
+  >();
 
   constructor(private readonly roundId: Id<"tournamentRounds">) {}
 
@@ -99,7 +105,45 @@ export class MatchTallies {
     this.shards.set(shard, counts);
   }
 
+  // Kept apart from the counts: a result changes those and never these.
+  private slice(slice: number) {
+    const seats = this.seats.get(slice) ?? { added: [], removed: new Set() };
+    this.seats.set(slice, seats);
+    return seats;
+  }
+
+  seat(slice: number, playerIds: Id<"tournamentRegistrations">[]) {
+    this.slice(slice).added.push(...playerIds);
+  }
+
+  unseat(slice: number, playerIds: Id<"tournamentRegistrations">[]) {
+    for (const id of playerIds) this.slice(slice).removed.add(id);
+  }
+
   async apply(ctx: MutationCtx) {
+    for (const [slice, { added, removed }] of this.seats) {
+      const row = await ctx.db
+        .query("roundSeatings")
+        .withIndex("by_tournamentRoundId_and_slice", (q) =>
+          q.eq("tournamentRoundId", this.roundId).eq("slice", slice),
+        )
+        .unique();
+      if (!row) {
+        await ctx.db.insert("roundSeatings", {
+          tournamentRoundId: this.roundId,
+          slice,
+          playerIds: added,
+        });
+        continue;
+      }
+      await ctx.db.patch("roundSeatings", row._id, {
+        playerIds: [
+          ...row.playerIds.filter((id) => !removed.has(id)),
+          ...added,
+        ],
+      });
+    }
+    this.seats.clear();
     for (const [shard, delta] of this.shards) {
       if (KEYS.every((key) => delta[key] === 0)) continue;
       const row = await shardRow(ctx, this.roundId, shard);
@@ -122,10 +166,24 @@ export class MatchTallies {
 export async function recordMatchChange(
   ctx: MutationCtx,
   before: Doc<"tournamentMatches">,
-  after: Counted | null,
+  after: Counted,
 ) {
   const tallies = new MatchTallies(before.tournamentRoundId);
   tallies.change(before._id, before, after);
+  await tallies.apply(ctx);
+}
+
+export async function recordMatchRemoval(
+  ctx: MutationCtx,
+  match: Doc<"tournamentMatches">,
+  players: Pick<Doc<"tournamentMatchPlayers">, "playerId">[],
+) {
+  const tallies = new MatchTallies(match.tournamentRoundId);
+  tallies.change(match._id, match, null);
+  tallies.unseat(
+    match.slice,
+    players.map(({ playerId }) => playerId),
+  );
   await tallies.apply(ctx);
 }
 
@@ -150,6 +208,37 @@ export async function roundProgress(
   return total;
 }
 
+// Each slice's seated players. Only pairing and breaking a pairing write
+// these, so reading them never subscribes to the round's results.
+async function seatingRows(ctx: QueryCtx, roundId: Id<"tournamentRounds">) {
+  return await ctx.db
+    .query("roundSeatings")
+    .withIndex("by_tournamentRoundId_and_slice", (q) =>
+      q.eq("tournamentRoundId", roundId),
+    )
+    .take(slicesFor(MAX_TOURNAMENT_PLAYERS));
+}
+
+export async function seatedPlayers(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+) {
+  const rows = await seatingRows(ctx, roundId);
+  return new Set(rows.flatMap(({ playerIds }) => playerIds));
+}
+
+// The slice with the fewest players, where a hand-made pairing goes so that
+// none grows much larger than the rest.
+export async function roomiestSlice(
+  ctx: QueryCtx,
+  round: Doc<"tournamentRounds">,
+) {
+  const sizes = Array.from({ length: round.matchSlices }, () => 0);
+  for (const { slice, playerIds } of await seatingRows(ctx, round._id))
+    sizes[slice] = playerIds.length;
+  return sizes.indexOf(Math.min(...sizes));
+}
+
 // Goes with the round itself.
 export async function deleteRoundTallies(
   ctx: MutationCtx,
@@ -157,7 +246,9 @@ export async function deleteRoundTallies(
 ) {
   const rows = await tallyRows(ctx, roundId);
   for (const row of rows) await ctx.db.delete("matchTallies", row._id);
-  return rows.length;
+  const seatings = await seatingRows(ctx, roundId);
+  for (const row of seatings) await ctx.db.delete("roundSeatings", row._id);
+  return rows.length + seatings.length;
 }
 
 // Matches a client loads, and re-reads, together.

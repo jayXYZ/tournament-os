@@ -19,7 +19,9 @@ import {
 import {
   MatchTallies,
   matchHasEnteredResult,
-  recordMatchChange,
+  recordMatchRemoval,
+  roomiestSlice,
+  seatedPlayers,
 } from "./matchTally";
 import { insertPairedMatch } from "./pairing";
 import { SWISS_FORMAT, requirePhase } from "./phases";
@@ -32,7 +34,6 @@ import {
   requireCompetition,
   requireRound,
   roundMatches,
-  roundMatchesWithPlayers,
   tableRegistrations,
 } from "./tournaments";
 
@@ -128,7 +129,7 @@ export async function breakPairing(
     await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
-  await recordMatchChange(ctx, match, null);
+  await recordMatchRemoval(ctx, match, players);
   await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
@@ -185,7 +186,7 @@ export async function pairPlayersManually(
     fixed ?? (await nextFreeTableNumber(ctx, tournament, round));
   const tallies = new MatchTallies(round._id);
   const matchId = await insertPairedMatch(ctx, {
-    slice: nextSlice(round),
+    slice: await roomiestSlice(ctx, round),
     tallies,
     tournament,
     phase,
@@ -245,7 +246,7 @@ export async function assignByeManually(
 
   const tallies = new MatchTallies(round._id);
   const matchId = await materializeAwardedByeMatch(ctx, {
-    slice: nextSlice(round),
+    slice: await roomiestSlice(ctx, round),
     tallies,
     tournament,
     phase,
@@ -271,45 +272,41 @@ export async function assignByeManually(
   return matchId;
 }
 
-// Each edit advances the revision, so hand-made pairings go around the slices
-// and none of them grows much larger than the rest.
-function nextSlice(round: Doc<"tournamentRounds">) {
-  return (round.pairingRevision ?? 0) % round.matchSlices;
-}
-
 // The active players holding no pairing in the round — the pool manual
 // pairing draws from, and the set that must be empty before pairings can be
-// published (model/progression.ts). Derived from the round's pairing rows so
-// it can never disagree with what the pairings list shows.
+// published (model/progression.ts). Publishing checks the pairing rows
+// themselves again.
 export async function unpairedActiveRegistrations(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
   roundId: Id<"tournamentRounds">,
 ): Promise<Doc<"tournamentRegistrations">[]> {
-  const matchesWithPlayers = await roundMatchesWithPlayers(ctx, roundId);
+  const seated = await seatedPlayers(ctx, roundId);
   const registrations = await activeRegistrations(ctx, tournamentId);
-  return filterUnpaired(registrations, matchesWithPlayers, roundId);
+  return filterUnpaired(registrations, seated, roundId);
 }
 
-// The filter behind unpairedActiveRegistrations, split out so
-// analyzeProgression can reuse the rows it already loaded.
+// The filter behind unpairedActiveRegistrations, split out for callers that
+// have already loaded the registrations.
 export function filterUnpaired(
   registrations: Doc<"tournamentRegistrations">[],
-  matchesWithPlayers: readonly {
-    players: readonly Pick<Doc<"tournamentMatchPlayers">, "playerId">[];
-  }[],
+  seated: ReadonlySet<Id<"tournamentRegistrations">>,
   roundId: Id<"tournamentRounds">,
 ): Doc<"tournamentRegistrations">[] {
-  const pairedIds = new Set<Id<"tournamentRegistrations">>();
-  for (const { players } of matchesWithPlayers) {
-    for (const player of players) {
-      pairedIds.add(player.playerId);
-    }
-  }
   return registrations.filter(
     (registration) =>
-      !pairedIds.has(registration._id) &&
+      !seated.has(registration._id) &&
       !registration.lateEntry?.roundIds.includes(roundId),
+  );
+}
+
+export function playersIn(
+  matches: readonly {
+    players: readonly Pick<Doc<"tournamentMatchPlayers">, "playerId">[];
+  }[],
+) {
+  return new Set(
+    matches.flatMap(({ players }) => players.map(({ playerId }) => playerId)),
   );
 }
 

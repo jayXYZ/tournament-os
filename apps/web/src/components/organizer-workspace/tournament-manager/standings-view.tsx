@@ -9,6 +9,7 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import { STANDINGS_PER_CHUNK } from '@paper-pairings/shared/standings'
 import {
   FavoriteMark,
   FavoritesFilter,
@@ -269,15 +270,12 @@ function FavoriteRanks({
   )
 }
 
-// listRoundStandings answers this many ranks at a time.
-const RANKS_PER_CHUNK = 256
-
 function StandingsTable({
   round: { _id: roundId, standingsCount = 0 },
 }: {
   round: { _id: Id<'tournamentRounds'>; standingsCount?: number }
 }) {
-  const chunks = Math.max(1, Math.ceil(standingsCount / RANKS_PER_CHUNK))
+  const chunks = Math.max(1, Math.ceil(standingsCount / STANDINGS_PER_CHUNK))
   const loaded = useQueryParts(
     api.tournaments.rounds.listRoundStandings,
     Array.from({ length: chunks }, (_, chunk) => ({ roundId, chunk })),

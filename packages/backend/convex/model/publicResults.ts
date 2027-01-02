@@ -3,7 +3,6 @@ import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { registrationByDecklistCode } from "./decklists";
@@ -15,8 +14,10 @@ import {
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
 import {
+  standingFields,
   standingFor,
   standingsInRankOrder,
+  writeSnapshot,
   displayRows,
   holdsPlace,
   standingsForDisplay,
@@ -167,7 +168,7 @@ export async function standingsReview(
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const token = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { round, final, rows: reviewRows, token };
+  return { round, final, raw, rows: reviewRows, token };
 }
 
 export async function releaseStandings(
@@ -181,14 +182,21 @@ export async function releaseStandings(
     throw userError(
       "Standings changed. Review the latest round before releasing.",
     );
-  const { round, rows, final } = review;
-  await mapAsyncInBatches(
-    rows,
-    DATABASE_IO_BATCH_SIZE,
-    ({ id, values, registrationStatus }) =>
-      ctx.db.patch("roundStandings", id, {
-        released: { ...values, registrationStatus },
-      }),
+  const { round, raw, rows, final } = review;
+  const approved = new Map(
+    rows.map(({ id, values, registrationStatus }) => [
+      id,
+      { ...values, registrationStatus },
+    ]),
+  );
+  await writeSnapshot(
+    ctx,
+    round,
+    raw.map((row) => ({
+      ...standingFields(row),
+      released: approved.get(row._id),
+    })),
+    "keep",
   );
   await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
@@ -213,7 +221,8 @@ export async function releasedRound(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (!playHasStarted(tournament)) return null;
+  // While an event is being deleted or reset its rows go in batches.
+  if (!playHasStarted(tournament) || tournament.pendingCleanup) return null;
   const latest = await latestCompletedRoundContext(
     ctx,
     tournament._id,
@@ -320,7 +329,9 @@ export async function publicStandings(
 // A table only confirmed entrants may read is shared among them too. The key
 // costs each viewer a small query that checks their seat. The table it opens
 // then reads no identity, so one cached result serves everyone who has it. A
-// key names one snapshot, so it opens nothing once a later round is released.
+// key names one snapshot, so it opens nothing once that round's standings
+// change or a later round's are released. A completed event's last key keeps
+// working for anyone who was given it.
 export async function standingsKey(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
