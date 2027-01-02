@@ -8,7 +8,6 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyDecklistStatus,
-  usePairingAlert,
   useRoundTimer,
 } from '@paper-pairings/core'
 import {
@@ -27,6 +26,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { useAnnounceMatchSurface } from '@/components/player-alerts/match-surface'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
@@ -40,7 +40,6 @@ import { useClientClock } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
-import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -81,7 +80,6 @@ export function PlayerController({ publicCode }: { publicCode: string }) {
         subtitle="Player controller"
         actions={access.state === 'notFound' ? undefined : eventPageAction}
         appBar
-        toaster
       >
         <PlayerAccessShell
           access={access}
@@ -159,14 +157,6 @@ function ControllerReady({
     () => new Set(['match']),
   )
   const isDesktop = useIsDesktop()
-  const [visible, setVisible] = useState(
-    () => typeof document !== 'undefined' && !document.hidden,
-  )
-  useEffect(() => {
-    const update = () => setVisible(!document.hidden)
-    document.addEventListener('visibilitychange', update)
-    return () => document.removeEventListener('visibilitychange', update)
-  }, [])
   const matchPanel = useRef<HTMLElement>(null)
   const [inView, setInView] = useState(true)
   useEffect(() => {
@@ -180,11 +170,6 @@ function ControllerReady({
     observer.observe(panel)
     return () => observer.disconnect()
   }, [isDesktop])
-  const { alert, setFocused, setHovered, dismiss } = usePairingAlert(
-    view?.myRegistrationId === registrationId ? view : undefined,
-    visible && isWebSocketConnected,
-    isDesktop ? inView : tab === 'match',
-  )
 
   useEffect(() => {
     if (!isDesktop) return
@@ -200,6 +185,15 @@ function ControllerReady({
     setTab(next)
     setVisitedTabs((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
   }
+  // The alerts themselves are at the root (PlayerAlerts).
+  useAnnounceMatchSurface({
+    registrationId,
+    onMatch: isDesktop ? inView : tab === 'match',
+    open: () => {
+      selectTab('match')
+      if (isDesktop) matchPanel.current?.scrollIntoView({ block: 'center' })
+    },
+  })
   const panelMounted = (panel: ControllerTab) =>
     isDesktop || visitedTabs.has(panel)
 
@@ -238,7 +232,6 @@ function ControllerReady({
       <SiteShell
         subtitle="Player controller"
         actions={eventPageAction}
-        toaster
         appBar={
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -280,32 +273,6 @@ function ControllerReady({
           </nav>
         }
       >
-        <div role="status" className="sr-only" aria-atomic="true">
-          {alert?.text}
-        </div>
-        {alert?.toast && (
-          <div
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
-            className="fixed left-[calc(var(--safe-left)+1rem)] right-[calc(var(--safe-right)+1rem)] bottom-[calc(var(--bottom-clearance)+1rem)] z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
-          >
-            <span aria-hidden="true">{alert.text}</span>
-            <Button
-              type="button"
-              variant="secondary"
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              onClick={() => {
-                dismiss()
-                selectTab('match')
-                if (isDesktop)
-                  matchPanel.current?.scrollIntoView({ block: 'center' })
-              }}
-            >
-              View match
-            </Button>
-          </div>
-        )}
         <div className="hidden pt-8 lg:block">
           <WorkspacePageHeader title={event.tournament.name} />
         </div>

@@ -1,0 +1,365 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AlertToast } from './alert-toast'
+import { PlayerAlerts } from './player-alerts'
+import type * as Core from '@paper-pairings/core'
+import type * as Convex from 'convex/react'
+import type { ReactNode } from 'react'
+import type { Root } from 'react-dom/client'
+import type { PlayerAlert } from './alert-toast'
+import { Toaster } from '@/components/ui/sonner'
+
+const mocks = vi.hoisted(() => ({
+  events: vi.fn(),
+  connection: vi.fn(),
+  navigate: vi.fn(),
+  user: vi.fn(),
+}))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ userId: mocks.user() }),
+}))
+vi.mock('@/components/theme-provider', () => ({
+  useTheme: () => ({ theme: 'light' }),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => mocks.navigate,
+}))
+vi.mock('convex/react', async (original) => ({
+  ...(await original<typeof Convex>()),
+  useConvexConnectionState: mocks.connection,
+}))
+vi.mock('@paper-pairings/core', async (original) => ({
+  ...(await original<typeof Core>()),
+  useMyAlerts: mocks.events,
+}))
+
+const inApp = { tournament: true, pairing: true, round: true, reminder: true }
+const alerts = {
+  inApp,
+  zone: 'UTC',
+  quiet: null as { from: string; to: string } | null,
+  clockStarted: false,
+  reminder: false,
+}
+const upcoming = {
+  kind: 'waiting',
+  publicCode: 'FRIDAY',
+  tournament: { name: 'Friday Modern', lifecycle: 'upcoming' },
+  myRegistrationId: 'reg',
+  myRegistrationStatus: 'active',
+}
+const live = {
+  ...upcoming,
+  tournament: { ...upcoming.tournament, lifecycle: 'in_progress' },
+  alerts,
+}
+const held = { ...live, kind: 'pairings_pending' }
+const match = {
+  ...live,
+  kind: 'match',
+  round: { roundNumber: 1 },
+  match: { _id: 'm1', matchStatus: 'upcoming', tableNumber: 7 },
+  me: { isBye: false },
+}
+const clock = { ...match, alerts: { ...alerts, clockStarted: true } }
+const due = { ...match, alerts: { ...clock.alerts, reminder: true } }
+
+let root: Root
+let hidden = false
+// Sonner adds and removes toasts on timers.
+const settle = (ms = 300) => act(() => vi.advanceTimersByTime(ms))
+function render(source: ReactNode) {
+  act(() =>
+    root.render(
+      <>
+        {source}
+        <Toaster />
+      </>,
+    ),
+  )
+  settle()
+}
+function show(...events: Array<unknown>) {
+  mocks.events.mockReturnValue(events)
+  render(<PlayerAlerts />)
+}
+// A toast keeps its place for a moment while it animates out.
+const onScreen = '[data-sonner-toast][data-removed=false]'
+const toasts = () =>
+  [...document.querySelectorAll(onScreen)].map(
+    (el) =>
+      el.querySelector('[data-title]')!.textContent +
+      ' | ' +
+      (el.querySelector('[data-description]')?.textContent ?? ''),
+  )
+const action = () =>
+  document.querySelector<HTMLButtonElement>(onScreen + ' [data-action]')!
+const spoken = () =>
+  [...document.querySelectorAll('[role=status]')]
+    .map((el) => el.textContent)
+    .join('')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(Date.parse('2026-05-08T19:00:00Z'))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  hidden = false
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  mocks.user.mockReturnValue('player')
+  mocks.navigate.mockReset()
+  mocks.events.mockReset()
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 1,
+  })
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+afterEach(() => {
+  act(() => root.unmount())
+  settle()
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+test('each category alerts once on any page and opens that event', () => {
+  show(upcoming)
+  expect(toasts()).toEqual([])
+  show(held)
+  expect(toasts()).toEqual([
+    'Tournament started. Waiting for pairings. | Friday Modern',
+  ])
+  // The next alert for an event takes the place of its last one.
+  show(match)
+  expect(toasts()).toEqual(['Round 1 · Table 7 | Friday Modern'])
+  show(clock)
+  expect(toasts()).toEqual(['The round clock has started. | Friday Modern'])
+  show(due)
+  expect(toasts()).toEqual(['Your match still needs a result. | Friday Modern'])
+  // Sonner's live region reads toasts out, so ours stays quiet.
+  expect(spoken()).toBe('')
+  act(() => action().click())
+  settle()
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
+    to: '/tournaments/$tournamentId/play',
+    params: { tournamentId: 'FRIDAY' },
+  })
+  expect(toasts()).toEqual([])
+  show({ ...due })
+  expect(toasts()).toEqual([])
+})
+
+test('two events alert separately, and losing one withdraws only its toast', () => {
+  const other = {
+    ...match,
+    publicCode: 'SUNDAY',
+    myRegistrationId: 'other',
+    tournament: { name: 'Sunday Draft', lifecycle: 'in_progress' },
+    match: { ...match.match, _id: 'm9', tableNumber: 2 },
+  }
+  show(held, { ...other, kind: 'pairings_pending' })
+  show(match, other)
+  expect(toasts().sort()).toEqual(
+    [
+      'Round 1 · Table 7 | Friday Modern',
+      'Round 1 · Table 2 | Sunday Draft',
+    ].sort(),
+  )
+  show(match)
+  expect(toasts()).toEqual(['Round 1 · Table 7 | Friday Modern'])
+  act(() => mocks.user.mockReturnValue(undefined))
+  show(match)
+  expect(toasts()).toEqual([])
+})
+
+test('a first load, a reconnect and a return to the tab replay nothing', () => {
+  show(due)
+  expect(toasts()).toEqual([])
+  show(held)
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: false,
+    connectionCount: 1,
+  })
+  show(held)
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 2,
+  })
+  mocks.events.mockReturnValue(undefined)
+  render(<PlayerAlerts />)
+  expect(mocks.events).toHaveBeenLastCalledWith(2)
+  show(match)
+  expect(toasts()).toEqual([])
+
+  show(held)
+  hidden = true
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(mocks.events).toHaveBeenLastCalledWith(null)
+  mocks.events.mockReturnValue([match])
+  hidden = false
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('a result, a rewind and a muted category withdraw the toast', () => {
+  const gone = [
+    { ...match, match: { ...match.match, matchStatus: 'completed' } },
+    { ...match, match: { ...match.match, alertsRetired: true } },
+    held,
+    { ...match, alerts: { ...alerts, inApp: { ...inApp, pairing: false } } },
+  ]
+  for (const next of gone) {
+    show(held)
+    show(match)
+    expect(toasts()).toHaveLength(1)
+    show(next)
+    expect(toasts()).toEqual([])
+  }
+})
+
+test('muted categories and quiet hours show nothing', () => {
+  const muted = {
+    ...alerts,
+    inApp: { ...inApp, tournament: false, pairing: false },
+  }
+  show(upcoming)
+  show({ ...match, alerts: muted })
+  expect(toasts()).toEqual([])
+  show({ ...match, alerts: { ...muted, clockStarted: true } })
+  expect(toasts()).toHaveLength(1)
+  const quiet = { ...alerts, quiet: { from: '18:00', to: '08:00' } }
+  show({ ...held, alerts: quiet })
+  show({ ...match, alerts: quiet })
+  expect(toasts()).toEqual([])
+})
+
+test('a toast lasts six seconds, and longer under the pointer or focus', () => {
+  show(held)
+  show(match)
+  settle(5000)
+  expect(toasts()).toHaveLength(1)
+  settle(1000)
+  expect(toasts()).toEqual([])
+
+  show(held)
+  show(match)
+  const list = document.querySelector('[data-sonner-toaster]')!
+  act(() => {
+    list.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+  })
+  settle(20_000)
+  expect(toasts()).toHaveLength(1)
+  act(() => {
+    list.dispatchEvent(
+      new MouseEvent('mouseout', {
+        bubbles: true,
+        relatedTarget: document.body,
+      }),
+    )
+  })
+  settle(6000)
+  settle()
+  expect(toasts()).toEqual([])
+
+  show(held)
+  show(match)
+  act(() => action().focus())
+  settle(20_000)
+  expect(toasts()).toHaveLength(1)
+  act(() => action().blur())
+  settle(5000)
+  expect(toasts()).toHaveLength(1)
+  settle(1000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('page toasts share the one Toaster', () => {
+  show(held)
+  act(() => void toast.success('Saved.'))
+  show(match)
+  expect(toasts().sort()).toEqual([
+    'Round 1 · Table 7 | Friday Modern',
+    'Saved. | ',
+  ])
+})
+
+// The shape a later "your session is ready" source will pass.
+test('a lasting alert stays until it is withdrawn, closed or past its deadline', () => {
+  const run = vi.fn()
+  const onClose = vi.fn()
+  const session: PlayerAlert = {
+    id: 'session/1',
+    kind: 'session',
+    text: 'Your session is ready. Check in by 7:42 PM.',
+    action: { label: 'Check in', run },
+    persist: true,
+  }
+  const ready = ['Your session is ready. Check in by 7:42 PM. | ']
+  const source = (alert: PlayerAlert | null | undefined) =>
+    render(<AlertToast alert={alert} onClose={onClose} />)
+
+  // It is true now, so a first load shows it.
+  source(session)
+  settle(600_000)
+  expect(toasts()).toEqual(ready)
+  // A source that is reconnecting cannot tell, so the alert stays.
+  source(undefined)
+  expect(toasts()).toEqual(ready)
+  source({ ...session, text: 'Check in by 7:45 PM.' })
+  expect(toasts()).toEqual(['Check in by 7:45 PM. | '])
+  source(null)
+  expect(toasts()).toEqual([])
+  expect(onClose).not.toHaveBeenCalled()
+
+  source({ ...session, id: 'session/2', deadline: Date.now() + 60_000 })
+  settle(59_000)
+  expect(toasts()).toEqual(ready)
+  settle(1000)
+  settle()
+  expect(toasts()).toEqual([])
+
+  // Closing it is final for this occurrence, whatever the source says next.
+  source({ ...session, id: 'session/3' })
+  act(() =>
+    document
+      .querySelector<HTMLButtonElement>(onScreen + ' [data-close-button]')!
+      .click(),
+  )
+  settle()
+  expect(onClose).toHaveBeenCalledOnce()
+  source({ ...session, id: 'session/3', text: 'Check in soon.' })
+  expect(toasts()).toEqual([])
+
+  source({ ...session, id: 'session/4' })
+  act(() => action().click())
+  settle()
+  expect(run).toHaveBeenCalledOnce()
+  expect(toasts()).toEqual([])
+
+  source({ ...session, id: 'session/5' })
+  expect(toasts()).toEqual(ready)
+  render(null)
+  expect(toasts()).toEqual([])
+})
+
+test('an alert for what is already on screen is only read out', () => {
+  const alert: PlayerAlert = {
+    id: 'pairing/1',
+    kind: 'pairing',
+    text: 'Round 1 · Table 7',
+    action: { label: 'View match', run: vi.fn() },
+    announceOnly: true,
+  }
+  const onClose = vi.fn()
+  render(<AlertToast alert={alert} onClose={onClose} />)
+  expect(toasts()).toEqual([])
+  expect(spoken()).toBe('Round 1 · Table 7')
+  settle(6000)
+  expect(onClose).toHaveBeenCalledOnce()
+})

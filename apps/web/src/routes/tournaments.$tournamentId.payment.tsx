@@ -90,7 +90,6 @@ function RouteComponent() {
     <SiteShell
       subtitle={event ? 'Registration payment' : 'Event'}
       readingColumn
-      toaster
       actions={
         <SiteShellBackLink
           to="/tournaments/$tournamentId"

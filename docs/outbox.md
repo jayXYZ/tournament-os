@@ -1,9 +1,43 @@
 # Pairing alerts and delivery capture
 
-Player View observes the player's authorized match on every tab. A new
-assignment gets one announcement, plus a six-second toast outside Match.
-Focus or hover pauses the dismissal timer. No toast is saved. Pairings never produce email. The native push handler
-leaves foreground announcements to Player View.
+A signed-in player hears about a new assignment while the app is open. On
+the website that means [any page](#alerts-on-the-website). On the phone it
+means any tab of the event's Player View. Each gets one announcement, plus a
+six-second toast outside Match. Focus or hover pauses the dismissal timer. No
+toast is saved. Pairings never produce email. The native push handler leaves
+foreground announcements to Player View.
+
+## Alerts on the website
+
+[PlayerAlerts](../apps/web/src/components/player-alerts/player-alerts.tsx) is
+mounted once at the root for signed-in users. It covers every event the player
+is active in, with the four in-app categories: tournament start, pairings,
+round clock and missing result. **View match** opens Match in that event's
+player controller. An open controller reports whether Match is in view, so
+pairings, start and clock alerts are then read to screen readers without a
+toast. The missing result reminder still shows.
+
+All events come from one query, `getMyAlerts`. It reads up to 64 entries that
+haven't ended and, for each event under way, the player's own seat, round and
+settings. It never reads the opponent, decklists or roster, and a held round
+says only that pairings are pending. A hidden tab unsubscribes. First load,
+reconnecting and returning to the tab set a baseline, so nothing missed is
+replayed. Suspended events alert nobody, as with push. The alert rules are in
+[useLiveAlert](../packages/tournament-core/src/pairing-alert.ts), shared with
+the phone.
+
+To add an alert:
+
+1. Write a component that subscribes to its own state and returns an
+   [AlertToast](../apps/web/src/components/player-alerts/alert-toast.tsx).
+2. Pass a `PlayerAlert` while the alert is true, `null` once it isn't, and
+   `undefined` while it can't tell, such as during a reconnect.
+3. Set `persist` to keep it up until the player closes it or it is withdrawn.
+   Set `deadline` to withdraw it at a given time.
+4. Render the component in `PlayerAlerts`.
+
+A new category also needs a switch in settings. The app has one `Toaster`, at
+the root. Don't add another, because each would show every toast.
 
 ## What commits together
 
@@ -106,9 +140,9 @@ Without a draft, a held first round gives active entrants a generic
 start notice, and automatic first publication combines start and
 assignment. A draft event starts when its first draft is seated, which
 sends no push, and its first round sends only the pairing. Only the
-first clock start produces a round notice. The Player View subscription
-owns in-app announcements. A focused Player View suppresses a matching
-foreground banner when its in-app category is on. Other screens and
+first clock start produces a round notice. On the phone the Player View
+subscription owns in-app announcements. A focused Player View suppresses a
+matching foreground banner when its in-app category is on. Other screens and
 push-only categories retain the system alert. If the foreground handler
 cannot verify account access within two seconds, it hides the
 notification. The default preview omits event names and opponents.

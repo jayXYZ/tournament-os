@@ -17,6 +17,10 @@ export async function browse({ url, token }, run) {
     plugins: [tailwindcss(), react()],
     resolve: {
       alias: [
+        {
+          find: "@/components/account-setup",
+          replacement: resolve("scripts/pilot/adapters.js"),
+        },
         { find: "@", replacement: resolve("apps/web/src") },
         {
           find: /^@(clerk\/tanstack-react-start|tanstack\/react-start)(\/server)?$/,
@@ -99,6 +103,29 @@ export async function browse({ url, token }, run) {
   } finally {
     await browser.close();
   }
+}
+// Runs in the page. Keeps each distinct player alert, including ones that
+// fade: toasts, and the ones only read out because Match is on screen.
+export function watchAlerts() {
+  window.announced = [];
+  let last = "";
+  new MutationObserver(() => {
+    const text =
+      [
+        ...document.querySelectorAll(
+          '[data-testid^="player-alert-"][data-removed=false] [data-title], [role=status][aria-atomic=true].sr-only',
+        ),
+      ]
+        .map((node) => node.textContent)
+        .find(Boolean) ?? "";
+    if (text !== last && text) window.announced.push(text);
+    last = text;
+  }).observe(document, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ["data-removed"],
+  });
 }
 export async function print(page, format, size = "Letter", held = true) {
   const button = (root, name) =>

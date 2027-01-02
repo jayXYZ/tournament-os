@@ -108,9 +108,10 @@ padding does not position them. Use the shared dialog, sheet and menu primitives
 Put phone tabs and persistent submit actions in `SiteShell`'s `bottomBar`.
 The shell measures the border box on resize. The measured height includes the
 home indicator padding and feeds document scroll padding, content clearance
-and toast offsets. Render any additional sticky status bar with the shell at
-mount and mark it with `data-site-sticky` so keyboard and programmatic
-scrolling clear it. The shell discovers these elements when it mounts.
+and toast offsets. The only `Toaster` is in `__root.tsx`. Render any
+additional sticky status bar with the shell at mount and mark it with
+`data-site-sticky` so keyboard and programmatic scrolling clear it. The shell
+discovers these elements when it mounts.
 
 Run `pnpm --filter @paper-pairings/web test:layout` for an isolated browser
 check. Add a populated case or an explicit fallback state for every new page

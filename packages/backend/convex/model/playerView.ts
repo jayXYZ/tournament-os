@@ -36,16 +36,15 @@ import {
   matchOutcomeValidator,
 } from "../validators";
 
+export const alertSettings = v.object({
+  inApp: categories,
+  quiet: preferences.fields.quiet,
+  zone: v.string(),
+  clockStarted: v.boolean(),
+  reminder: v.boolean(),
+});
 const player = v.object({
-  alerts: v.optional(
-    v.object({
-      inApp: categories,
-      quiet: preferences.fields.quiet,
-      zone: v.string(),
-      clockStarted: v.boolean(),
-      reminder: v.boolean(),
-    }),
-  ),
+  alerts: v.optional(alertSettings),
   tournament: v.object({
     name: v.string(),
     lifecycle: tournamentLifecycleValidator,

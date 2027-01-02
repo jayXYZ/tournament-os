@@ -10,6 +10,7 @@ export const useAuth = () => ({
 export const useUser = () => ({
   user: userId
     ? {
+        id: userId,
         firstName: userId,
         primaryEmailAddress: { emailAddress: userId + "@field.invalid" },
       }
@@ -17,6 +18,8 @@ export const useUser = () => ({
 });
 export const useClerk = () => ({});
 export const ClerkProvider = ({ children }) => children;
+// The synthetic accounts skip choosing a player name.
+export const AccountSetup = () => null;
 export const SignIn = () => null,
   SignUp = SignIn,
   getCookie = SignIn;

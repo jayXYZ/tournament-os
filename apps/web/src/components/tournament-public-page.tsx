@@ -93,7 +93,6 @@ export function TournamentPublicPage({
     <SiteShell
       subtitle="Tournament details"
       readingColumn
-      toaster
       actions={<SiteShellBackLink to="/">All tournaments</SiteShellBackLink>}
     >
       <TournamentPublicPageContent
