@@ -231,6 +231,7 @@ describe('before the dialog has downloaded', () => {
     ).toBe('Account setup didn’t load')
     const [signOut, reload] = notice.querySelectorAll('button')
     expect(reload.textContent).toBe('Reload')
+    expect(document.activeElement).toBe(reload)
     expect(signOut.textContent).toBe('Sign out')
     act(() => signOut.click())
     expect(mocks.signOut).toHaveBeenCalledOnce()

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
+import type * as CalendarModule from '@/components/ui/calendar'
 import type { DataTableFilterDef } from './data-table-toolbar'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
@@ -80,6 +81,25 @@ test('opening a date filter downloads the calendar and moves focus to the chosen
 test('a calendar that arrives late leaves focus on Clear', async () => {
   await open()
   act(() => clear().focus())
+  await act(async () => {
+    await import('@/components/ui/calendar')
+  })
+  expect(popover()!.querySelector('[data-slot=calendar]')).not.toBeNull()
+  expect(document.activeElement).toBe(clear())
+}, 20_000)
+
+// React may hold a rendered calendar back for a moment before showing it.
+test('focus that reaches Clear before the calendar appears stays there', async () => {
+  const { Calendar } = await vi.importActual<typeof CalendarModule>(
+    '@/components/ui/calendar',
+  )
+  vi.doMock('@/components/ui/calendar', () => ({
+    Calendar: (props: React.ComponentProps<typeof Calendar>) => {
+      clear().focus()
+      return <Calendar {...props} />
+    },
+  }))
+  await open()
   await act(async () => {
     await import('@/components/ui/calendar')
   })

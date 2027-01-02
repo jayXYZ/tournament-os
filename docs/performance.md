@@ -796,10 +796,10 @@ one hook from a file that also loaded the card catalog, with its gzip, hashing
 and IndexedDB code. Two routes' `validateSearch` came from view files. The
 account setup dialog was part of the root.
 
-Before figures are `ab8b17a4`. After figures are the change that added this
-section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1 and pnpm
-11.9.0. `pnpm perf:web` and `pnpm perf:native` passed there on both revisions.
-CI uses Linux and Node 24.
+Before figures are `ab8b17a4`. After figures are the whole pull request that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1
+and pnpm 11.9.0. `pnpm perf:web` and `pnpm perf:native` passed there on both
+revisions. CI uses Linux and Node 24.
 
 ### What changed
 
@@ -824,19 +824,19 @@ gzip, by 3.3 to 84.9 kB. No route loads more files than before.
 
 | Page                    |    Raw before → after | Gzip before → after | Files   |
 | ----------------------- | --------------------: | ------------------: | ------- |
-| Tournament finder       | 1,308,388 → 1,201,284 |   388,563 → 351,688 | 45 → 23 |
-| Tournament details      | 1,173,608 → 1,148,962 |   348,339 → 336,392 | 46 → 30 |
-| Player match page       | 1,165,519 → 1,155,234 |   346,448 → 339,594 | 43 → 31 |
-| Decklist                | 1,156,069 → 1,142,369 |   340,430 → 334,200 | 30 → 20 |
-| Player settings         | 1,121,170 → 1,116,645 |   327,736 → 324,394 | 20 → 18 |
-| Convention details      | 1,502,042 → 1,218,105 |   442,724 → 357,798 | 54 → 28 |
-| Sign in                 |   1,055,765 → 900,811 |   302,665 → 252,735 | 5 → 4   |
-| Organizer event list    | 1,340,169 → 1,231,063 |   399,118 → 361,200 | 55 → 30 |
-| Organizer overview      | 1,234,446 → 1,204,616 |   371,997 → 357,900 | 57 → 39 |
-| Organizer pairings      | 1,472,511 → 1,373,160 |   451,067 → 415,382 | 82 → 53 |
-| Organizer registrations | 1,462,508 → 1,354,540 |   445,477 → 407,274 | 77 → 50 |
-| Organizer standings     | 1,429,344 → 1,324,812 |   436,249 → 399,877 | 75 → 50 |
-| Organizer settings      | 1,361,062 → 1,324,977 |   416,193 → 398,341 | 75 → 47 |
+| Tournament finder       | 1,308,388 → 1,201,420 |   388,563 → 351,742 | 45 → 23 |
+| Tournament details      | 1,173,608 → 1,149,027 |   348,339 → 336,428 | 46 → 30 |
+| Player match page       | 1,165,519 → 1,155,299 |   346,448 → 339,630 | 43 → 31 |
+| Decklist                | 1,156,069 → 1,142,434 |   340,430 → 334,223 | 30 → 20 |
+| Player settings         | 1,121,170 → 1,116,710 |   327,736 → 324,416 | 20 → 18 |
+| Convention details      | 1,502,042 → 1,218,241 |   442,724 → 357,868 | 54 → 28 |
+| Sign in                 |   1,055,765 → 900,876 |   302,665 → 252,748 | 5 → 4   |
+| Organizer event list    | 1,340,169 → 1,231,199 |   399,118 → 361,271 | 55 → 30 |
+| Organizer overview      | 1,234,446 → 1,204,681 |   371,997 → 357,931 | 57 → 39 |
+| Organizer pairings      | 1,472,511 → 1,373,296 |   451,067 → 415,463 | 82 → 53 |
+| Organizer registrations | 1,462,508 → 1,354,676 |   445,477 → 407,355 | 77 → 50 |
+| Organizer standings     | 1,429,344 → 1,324,948 |   436,249 → 399,950 | 75 → 50 |
+| Organizer settings      | 1,361,062 → 1,325,042 |   416,193 → 398,369 | 75 → 47 |
 
 A convention with a description loads its Markdown renderer in a second step.
 Opening a date filter loads the calendar.
@@ -849,19 +849,19 @@ and catches its Markdown renderer loading up front again.
 
 | Asset                                   |        Raw before → after / limit | Gzip before → after / limit | Files before → after / limit |
 | --------------------------------------- | --------------------------------: | --------------------------: | ---------------------------: |
-| Entry JS                                |       887,043 → 735,988 / 850,000 | 273,906 → 224,816 / 262,000 |                    2 → 1 / 4 |
+| Entry JS                                |       887,043 → 736,053 / 850,000 | 273,906 → 224,823 / 262,000 |                    2 → 1 / 4 |
 | Entry CSS                               |       167,763 → 163,940 / 174,000 |    28,163 → 27,377 / 29,000 |                    1 → 1 / 3 |
-| All client JS + CSS                     | 2,585,085 → 2,574,222 / 2,780,000 | 814,565 → 804,317 / 875,000 |              169 → 138 / 150 |
-| `/`                                     |       253,582 → 301,356 / 325,000 |   86,494 → 99,495 / 107,000 |                 42 → 21 / 27 |
-| `/tournaments/demo`                     |       118,802 → 249,034 / 270,000 |    46,270 → 84,199 / 91,000 |                 43 → 28 / 34 |
-| `/tournaments/demo/play`                |       110,713 → 255,306 / 276,000 |    44,379 → 87,401 / 94,500 |                 40 → 29 / 35 |
-| `/tournaments/demo/decklist`            |       101,263 → 242,441 / 262,000 |    38,361 → 82,007 / 88,500 |                 27 → 18 / 24 |
-| `/conventions/demo`                     |       447,236 → 318,177 / 342,000 | 140,655 → 105,605 / 114,000 |                 51 → 26 / 32 |
-| `/admin/tournaments/demo`               |       179,640 → 304,688 / 329,000 |  69,928 → 105,707 / 114,000 |                 54 → 37 / 43 |
-| `/admin/tournaments/demo/pairings`      |       417,705 → 473,232 / 508,000 | 148,998 → 163,189 / 175,000 |                 79 → 51 / 57 |
-| `/admin/tournaments/demo/registrations` |       407,702 → 454,612 / 489,000 | 143,408 → 155,081 / 167,000 |                 74 → 48 / 54 |
-| `/admin/tournaments/demo/settings`      |       306,256 → 425,049 / 457,000 | 114,124 → 146,148 / 157,000 |                 72 → 45 / 51 |
-| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,749 / 230,000 |                   7 → 7 / 13 |
+| All client JS + CSS                     | 2,585,085 → 2,574,358 / 2,780,000 | 814,565 → 804,438 / 875,000 |              169 → 138 / 150 |
+| `/`                                     |       253,582 → 301,427 / 325,000 |   86,494 → 99,542 / 107,000 |                 42 → 21 / 27 |
+| `/tournaments/demo`                     |       118,802 → 249,034 / 270,000 |    46,270 → 84,228 / 91,000 |                 43 → 28 / 34 |
+| `/tournaments/demo/play`                |       110,713 → 255,306 / 276,000 |    44,379 → 87,430 / 94,500 |                 40 → 29 / 35 |
+| `/tournaments/demo/decklist`            |       101,263 → 242,441 / 262,000 |    38,361 → 82,023 / 88,500 |                 27 → 18 / 24 |
+| `/conventions/demo`                     |       447,236 → 318,248 / 342,000 | 140,655 → 105,668 / 114,000 |                 51 → 26 / 32 |
+| `/admin/tournaments/demo`               |       179,640 → 304,688 / 329,000 |  69,928 → 105,731 / 114,000 |                 54 → 37 / 43 |
+| `/admin/tournaments/demo/pairings`      |       417,705 → 473,303 / 508,000 | 148,998 → 163,263 / 175,000 |                 79 → 51 / 57 |
+| `/admin/tournaments/demo/registrations` |       407,702 → 454,683 / 489,000 | 143,408 → 155,155 / 167,000 |                 74 → 48 / 54 |
+| `/admin/tournaments/demo/settings`      |       306,256 → 425,049 / 457,000 | 114,124 → 146,169 / 157,000 |                 72 → 45 / 51 |
+| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,752 / 230,000 |                   7 → 7 / 13 |
 
 Fewer preload links made every server response smaller.
 
@@ -880,15 +880,15 @@ Fewer preload links made every server response smaller.
 The web check also fails if the payment return page, the account setup dialog,
 the card catalog or the player writes appear in an entry chunk.
 
-Native bundles did not change: 9,290,948 bytes of Hermes on iOS (+39) and
+Native bundles barely changed: 9,290,948 bytes of Hermes on iOS (+39) and
 9,388,350 on Android (-138). Metro includes every file either way. Native
 screens no longer load the card catalog or player writes just by importing
 another hook from the package, but no launch time was measured.
 
 ### Sentry now fits
 
-A separate build that kept `Sentry.init` had 799,764 raw and 246,951 gzip
-bytes of entry JS, and 2,637,560 and 826,602 for all client code. All are
+A separate build that kept `Sentry.init` had 799,829 raw and 246,969 gzip
+bytes of entry JS, and 2,637,696 and 826,640 for all client code. All are
 inside the limits above, which leave about 6% for it in the entry. Production
 builds [still leave it out](error-monitoring.md#web-appsweb--sentrytanstackstart-react).
 

@@ -63,6 +63,9 @@ function SetupNotice({
 
 function SetupUnavailable() {
   const { signOut } = useAppAuth()
+  const reload = useRef<HTMLButtonElement>(null)
+  // The dialog opens with focus on its first button, which signs out.
+  useEffect(() => reload.current!.focus(), [])
   const button =
     'h-8 rounded-(--radius-2) px-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
   return (
@@ -79,6 +82,7 @@ function SetupUnavailable() {
           Sign out
         </button>
         <button
+          ref={reload}
           type="button"
           className={`${button} bg-primary text-primary-foreground`}
           onClick={() => window.location.reload()}

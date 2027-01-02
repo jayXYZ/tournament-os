@@ -49,26 +49,19 @@ function CalendarUnavailable() {
 const focusOnMount = (element: HTMLElement | null) =>
   element?.focus({ preventScroll: true })
 
-// A render that waits for the download keeps no state, so this looks at focus
-// when the calendar is ready to appear.
-function DateRangeCalendar({
-  clear,
-  ...props
-}: {
-  clear: React.RefObject<HTMLButtonElement | null>
+// The day takes focus from the element that held it during the download. React
+// can show the calendar well after rendering it, so this looks at focus then.
+function DateRangeCalendar(props: {
   selected: DateRange | undefined
   onSelect: (next: DateRange | undefined) => void
 }) {
-  const [autoFocus] = React.useState(
-    () => document.activeElement !== clear.current,
-  )
+  React.useEffect(() => {
+    const focused = document.activeElement
+    if (focused?.matches('[data-slot=date-range-calendar]'))
+      focused.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus()
+  }, [])
   return (
-    <Calendar
-      mode="range"
-      autoFocus={autoFocus}
-      defaultMonth={props.selected?.from}
-      {...props}
-    />
+    <Calendar mode="range" defaultMonth={props.selected?.from} {...props} />
   )
 }
 
@@ -562,7 +555,6 @@ export function DataTableDateRangeFilter({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
-  const clear = React.useRef<HTMLButtonElement>(null)
   const range = readDateRange(filter)
   const selected: DateRange | undefined =
     range.from === undefined && range.to === undefined
@@ -583,7 +575,12 @@ export function DataTableDateRangeFilter({
     >
       {/* Holds focus until the calendar arrives. Otherwise it would start on
           Clear and move away as the player presses it. */}
-      <div ref={focusOnMount} tabIndex={-1} className="outline-none">
+      <div
+        ref={focusOnMount}
+        data-slot="date-range-calendar"
+        tabIndex={-1}
+        className="outline-none"
+      >
         <React.Suspense
           fallback={
             // The size of a five-week month.
@@ -593,7 +590,6 @@ export function DataTableDateRangeFilter({
           }
         >
           <DateRangeCalendar
-            clear={clear}
             selected={selected}
             onSelect={(next) =>
               writeDateRange(
@@ -612,7 +608,6 @@ export function DataTableDateRangeFilter({
       {selected ? (
         <div className="mt-2 border-t border-gray-a6 pt-2">
           <Button
-            ref={clear}
             type="button"
             variant="ghost"
             className="w-full justify-start"
