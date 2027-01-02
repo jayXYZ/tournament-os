@@ -19,6 +19,7 @@ import {
 import {
   adjustConfirmedRegistrationCount,
   registrationOpen,
+  takingEntries,
 } from "./registrations";
 
 type Tournament = Doc<"tournaments">;
@@ -166,7 +167,7 @@ export async function advanceWaitlist(
   } else {
     if (
       // Paused until registration opens again.
-      !registrationOpen(t) ||
+      !takingEntries(t) ||
       // An on-demand event's seats are taken within its hours.
       onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||

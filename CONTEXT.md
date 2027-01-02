@@ -357,6 +357,12 @@ closed until they open it. They can open or close it until play starts.
   itself, no later than the event's start. Opening or closing by hand, or
   starting play, clears it. An On-demand Event has none: it takes players
   during its hours.
+- **Closing time.** An organizer can also set when registration closes, at or
+  before the event's start. It is off by default and does just what closing by
+  hand does, except that no player can enter after it even if that runs late. It
+  is a setting, so closing early keeps it and a copy can take it.
+  Reopening after it has passed clears it. An On-demand Event and a
+  Registration-only Event have none.
 - **Starting play** closes registration. It also ends the waitlist, Personal
   Invitations and unpaid checkouts for good. Undoing the first Draft, or
   rewinding round one of an event without one, returns the event to Upcoming
@@ -617,8 +623,9 @@ test status, entry fee, starting table, policies and phase configuration.
 An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
-decklist and refund deadlines in the event zone. Suggestions move by
-calendar days, so a change in UTC offset does not shift the wall clock.
+registration closing time and the decklist and refund deadlines in the event
+zone. Suggestions move by calendar days, so a change in UTC offset does not
+shift the wall clock.
 
 A copy begins in setup with a new Public Code. It keeps the standings
 review setting and starts with no approvals or standings. Invite Links,
@@ -989,11 +996,12 @@ theirs that its hours touch; an organizer's, on the day of its last start.
 
 An organizer repeats a scheduled event by picking its other start times. Each
 time copies the settings of the session it was added from and takes the next
-number in the order added. Its deadlines keep their distance from its start, but a
-decklist deadline that would already be over is dropped. A time can't be
-added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
+number in the order added. Its deadlines and registration closing time keep their
+distance from its start, but a decklist deadline or closing time that would
+already be over is dropped. A time can't be added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
 session publishes every one with the same registration choice. A time added to
-an Upcoming event takes its registration setting and opening time, and one added
+an Upcoming event takes its registration setting and opening time, so it starts
+closed if that one has closed, and one added
 later is open. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand

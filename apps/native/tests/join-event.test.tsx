@@ -112,6 +112,17 @@ test("staff viewing a private event need a live invite to register", () => {
   ).toBe("Register for this event");
 });
 
+test("the event says when registration closes", () => {
+  render(event);
+  expect(document.body.textContent).not.toContain("Registration closes");
+  const registrationClosesAt = Date.UTC(2099, 2, 6, 18);
+  render({
+    ...event,
+    tournament: { ...event.tournament, registrationClosesAt },
+  });
+  expect(document.body.textContent).toMatch(/Registration closes.*Mar.* 6/);
+});
+
 test("an on-demand event waits until it opens, then takes entries", () => {
   const opened = {
     ...event,

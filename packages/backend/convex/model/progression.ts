@@ -33,6 +33,7 @@ import {
   closedRegistration,
   logRegistration,
   registrationFieldsFor,
+  scheduleClosing,
   scheduleOpening,
   type RegistrationChoice,
 } from "./registrationState";
@@ -98,6 +99,7 @@ import {
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  closingPassed,
   MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
@@ -1011,6 +1013,10 @@ async function publishOne(
   { tournament, user }: ProgressionActor,
   choice: RegistrationChoice,
 ) {
+  if (choice !== "closed" && closingPassed(tournament))
+    throw userError(
+      `${tournament.name}'s registration closing time has passed. Change or clear it in Settings.`,
+    );
   const registration = registrationFieldsFor(tournament, choice);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
@@ -1024,6 +1030,7 @@ async function publishOne(
     updatedAt: Date.now(),
   });
   await scheduleOpening(ctx, tournament._id, registration);
+  await scheduleClosing(ctx, tournament._id, tournament);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,

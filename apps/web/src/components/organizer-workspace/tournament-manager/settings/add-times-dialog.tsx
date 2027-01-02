@@ -104,9 +104,12 @@ export function AddTimesDialog({
                 : tournament.lifecycle === 'upcoming' &&
                     tournament.registration === 'closed'
                   ? tournament.registrationOpensAt === undefined
-                    ? 'Registration starts closed, like this one’s.'
+                    ? 'Registration starts closed, like this one’s, until you open it.'
                     : 'Registration opens at the same time as this one’s.'
                   : 'Registration opens as soon as you add it.'}{' '}
+              {tournament.registrationClosesAt === undefined
+                ? ''
+                : 'Registration closes as long before each start as this one’s does, unless that time has passed. '}
               Later changes to this session won’t reach the others.
             </DialogDescription>
           </DialogHeader>

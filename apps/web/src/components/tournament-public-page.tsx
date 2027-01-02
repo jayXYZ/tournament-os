@@ -3,6 +3,7 @@ import {
   formatOpening,
   formatVenue,
   onDemandHours,
+  registrationClosing,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { Suspense, lazy, useDeferredValue, useState } from 'react'
@@ -260,6 +261,7 @@ function TournamentDetails({
     viewer,
   )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
+  const closesAt = registrationClosing(tournament)
 
   return (
     <article className="flex flex-col gap-4">
@@ -327,6 +329,13 @@ function TournamentDetails({
             label="Starts"
             value={formatTournamentStartLong(tournament)}
           />
+          {closesAt !== null && (
+            <DetailLine
+              label="Registration closes"
+              icon={CalendarDays}
+              value={formatTournamentDateLong(closesAt, tournament.timeZone)}
+            />
+          )}
           {tournament.venue && (
             <DetailLine
               label="Venue"

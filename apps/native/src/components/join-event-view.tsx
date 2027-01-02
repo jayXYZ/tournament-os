@@ -8,6 +8,7 @@ import {
   formatOpening,
   onDemandHours,
   formatVenue,
+  registrationClosing,
 } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
@@ -374,6 +375,7 @@ function LiveJoin({
         )} fees)`
       : formatCents(tournament.entryFeeCents!)
     : "Free";
+  const closesAt = registrationClosing(tournament);
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
@@ -398,6 +400,12 @@ function LiveJoin({
             />
           ) : null}
           <Detail label="Starts" value={formatEventStart(tournament)} />
+          {closesAt !== null && (
+            <Detail
+              label="Registration closes"
+              value={formatEventDate(closesAt, tournament.timeZone)}
+            />
+          )}
           {tournament.venue && (
             <Detail label="Venue" value={formatVenue(tournament.venue)} />
           )}

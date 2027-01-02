@@ -202,6 +202,7 @@ type Scenario = {
   lifecycle?: Lifecycle
   closed?: true
   opensAt?: number
+  closesAt?: number
   paid?: boolean
   approval?: boolean
   automaticWaitlist?: boolean
@@ -234,6 +235,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
         ? 'closed'
         : 'open',
     registrationOpensAt: scenario.opensAt,
+    registrationClosesAt: scenario.closesAt,
     startDate: 0,
     timeZone: 'America/New_York',
     onDemand: scenario.onDemand,
@@ -464,6 +466,16 @@ test('a failed Markdown download shows the text and keeps registration', async (
     vi.doUnmock('@/components/shared/markdown-content')
     vi.resetModules()
   }
+})
+
+test('the page says when registration closes, until it has', () => {
+  const closesAt = Date.parse('2099-03-06T23:00Z')
+  render({ closesAt })
+  expect(clean(container.textContent)).toContain(
+    'Registration closes:Friday, March 6, 2099 at 6:00 PM EST',
+  )
+  render({ closesAt, closed: true })
+  expect(container.textContent).not.toContain('Registration closes')
 })
 
 test('a session with others links to all of them', () => {

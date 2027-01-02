@@ -32,8 +32,10 @@ import { mintUniquePublicCode } from "./publicCodes";
 import { registrationForUser } from "./registrations";
 import {
   logRegistration,
-  requireOpensBeforeStart,
+  requireRegistrationTimes,
+  scheduleClosing,
   scheduleOpening,
+  settleClosing,
 } from "./registrationState";
 import { guestJoinAccess } from "./roster";
 import {
@@ -158,6 +160,7 @@ async function copySession(
     | "refundDeadline"
     | "registration"
     | "registrationOpensAt"
+    | "registrationClosesAt"
   > & { lifecycle: "setup" | "upcoming" },
   organizer?: Doc<"users">,
 ) {
@@ -186,6 +189,8 @@ async function copySession(
   if (run.onDemand)
     await scheduleOnDemandHours(ctx, tournamentId, run.onDemand);
   await scheduleOpening(ctx, tournamentId, run);
+  if (run.lifecycle === "upcoming")
+    await scheduleClosing(ctx, tournamentId, run);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,
@@ -265,10 +270,11 @@ export async function unpublishedTimes(
 // registration as that one's stands.
 export async function addSessionTimes(
   ctx: MutationCtx,
-  source: Doc<"tournaments">,
+  event: Doc<"tournaments">,
   organizer: Doc<"users">,
   startDates: number[],
 ) {
+  const source = await settleClosing(ctx, event);
   requireCompetition(source);
   if (source.onDemand)
     throw userError(
@@ -309,7 +315,11 @@ export async function addSessionTimes(
     if (taken.has(startDate))
       throw userError("Two sessions can't start at the same time.");
     taken.add(startDate);
-    requireOpensBeforeStart({ ...source, startDate });
+    requireRegistrationTimes({
+      startDate,
+      registrationOpensAt: source.registrationOpensAt,
+      ...shiftedDeadlines(source, startDate, now),
+    });
   }
 
   let seriesId = series ? series._id : undefined;
@@ -345,16 +355,18 @@ export async function addSessionTimes(
     );
 }
 
-// Deadlines keep their distance from the start. A decklist deadline that would
-// already be over is dropped, since nobody could submit: the start still
-// closes submissions.
+// Deadlines keep their distance from the start. A decklist deadline or closing
+// time that would already be over is dropped, since nobody could submit or
+// register: the start still ends both.
 function shiftedDeadlines(
   source: Doc<"tournaments">,
   startDate: number,
   now: number,
 ) {
   const shift = startDate - source.startDate;
-  const { refundDeadline } = source;
+  const { refundDeadline, registrationClosesAt } = source;
+  const closesAt =
+    registrationClosesAt === undefined ? 0 : registrationClosesAt + shift;
   // Decklist deadlines fall on a minute.
   const decklistDeadline =
     source.decklistDeadline &&
@@ -364,6 +376,7 @@ function shiftedDeadlines(
       decklistDeadline && decklistDeadline > now ? decklistDeadline : undefined,
     refundDeadline:
       refundDeadline === undefined ? undefined : refundDeadline + shift,
+    registrationClosesAt: closesAt > now ? closesAt : undefined,
   };
 }
 

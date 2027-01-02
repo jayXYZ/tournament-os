@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { FunctionArgs } from "convex/server";
+
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -553,6 +555,333 @@ describe("an upcoming event with registration closed", () => {
     const [row] = await listed();
     expect(row).toMatchObject({ registration: "open" });
     expect(row.registrationOpensAt).toBeUndefined();
+  });
+});
+
+describe("a scheduled closing", () => {
+  const CLOSES = NOW + 48 * HOUR;
+  async function closing(
+    options: Parameters<typeof setup>[0] = {},
+    closesAt = CLOSES,
+  ) {
+    const event = await setup({ ...options, publish: false });
+    const edit = (
+      fields: Omit<
+        FunctionArgs<typeof lifecycle.updateTournamentSetup>,
+        "tournamentId"
+      >,
+    ) =>
+      event.owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event.event,
+        ...fields,
+      });
+    await edit({ registrationClosesAt: closesAt });
+    if (options.publish !== false) await event.publish();
+    const stored = async () =>
+      (await event.t.run((ctx) =>
+        ctx.db.get("tournaments", event.event.tournamentId),
+      ))!.registrationClosesAt;
+    return { ...event, edit, stored };
+  }
+
+  test("closes registration as an organizer would, and is logged as the system's", async () => {
+    const { join, player, owner, event, reach, read, changes, status } =
+      await closing({
+        playerCapacity: 2,
+        settings: { automaticWaitlist: true },
+      });
+    await join(1);
+    await join(2);
+    await join(3);
+    await reach(CLOSES - 1000);
+    expect(await read()).toEqual(open);
+    await reach(CLOSES);
+    expect(await read()).toEqual(closed("upcoming"));
+    expect(await changes()).toEqual([["system", "closed", null]]);
+    await expect(join(4)).rejects.toThrow();
+    // The queue only pauses, and staff keep their own ways in.
+    await cancelRegistrationAsPlayer(player(1), event.tournamentId);
+    await reach(CLOSES + HOUR);
+    expect(await status(3)).toBe("waitlisted");
+    await owner.mutation(registrations.addGuest, {
+      ...event,
+      displayName: "Walk In",
+    });
+  });
+
+  test("can be set on creation, standalone or at a convention", async () => {
+    const { t, owner, organizationId, reach } = await setup();
+    const { createConvention, publishConvention } = api.conventions.lifecycle;
+    const conventionId = await owner.mutation(createConvention, {
+      organizationId,
+      name: "Spring weekend",
+      startDate: NOW,
+      endDate: START + 24 * HOUR,
+      playerCapacity: 20,
+    });
+    await owner.mutation(publishConvention, { conventionId });
+    const event = {
+      name: "Main Event",
+      startDate: START,
+      registrationClosesAt: CLOSES,
+      playerCapacity: 8,
+      format: "standard" as const,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" as const }],
+    };
+    const ids = [
+      await owner.mutation(lifecycle.createTournamentWithPhases, {
+        organizationId,
+        ...event,
+      }),
+      await owner.mutation(
+        api.conventions.events.createTournamentForConvention,
+        { conventionId, ...event },
+      ),
+    ];
+    for (const tournamentId of ids)
+      await owner.mutation(lifecycle.publishTournament, { tournamentId });
+    const states = () =>
+      t.run((ctx) =>
+        Promise.all(
+          ids.map(
+            async (id) => (await ctx.db.get("tournaments", id))!.registration,
+          ),
+        ),
+      );
+    expect(await states()).toEqual(["open", "open"]);
+    await reach(CLOSES);
+    expect(await states()).toEqual(["closed", "closed"]);
+    await expect(
+      owner.mutation(lifecycle.createTournamentWithPhases, {
+        organizationId,
+        ...event,
+        registrationClosesAt: START + 1,
+      }),
+    ).rejects.toThrow("can't close after");
+  });
+
+  test("does nothing once moved or cleared", async () => {
+    const moved = await closing();
+    await moved.edit({ registrationClosesAt: CLOSES + HOUR });
+    await moved.reach(CLOSES);
+    expect(await moved.read()).toEqual(open);
+    await moved.edit({ registrationClosesAt: null });
+    await moved.reach(CLOSES + HOUR);
+    expect(await moved.read()).toEqual(open);
+  });
+
+  test("does nothing once the event has started", async () => {
+    const started = await closing();
+    for (let n = 1; n <= 4; n++) await started.join(n);
+    await started.advance();
+    await started.reach(CLOSES);
+    expect(await started.read()).toEqual(closed("in_progress"));
+    expect(await started.changes()).toEqual([]);
+  });
+
+  test("reopening by hand afterwards sets it aside, and closing early doesn't", async () => {
+    const { set, reach, read, stored } = await closing();
+    await set("closed");
+    await set("open");
+    expect(await stored()).toBe(CLOSES);
+    await reach(CLOSES);
+    expect(await read()).toEqual(closed("upcoming"));
+    expect(await stored()).toBe(CLOSES);
+    await set("open");
+    expect(await read()).toEqual(open);
+    expect(await stored()).toBeUndefined();
+  });
+
+  test("follows a scheduled opening, and wins if that one runs late", async () => {
+    const { set, reach, read, openings, t, event } = await closing();
+    await expect(set({ opensAt: CLOSES })).rejects.toThrow(
+      "open before it closes",
+    );
+    await set({ opensAt: OPENS });
+    vi.setSystemTime(CLOSES);
+    await t.mutation(
+      internal.tournaments.lifecycle.closeScheduledRegistration,
+      { ...event, closesAt: CLOSES },
+    );
+    await openings(OPENS);
+    expect(await read()).toEqual(closed("upcoming"));
+    await reach(CLOSES + 1);
+    expect(await read()).toEqual(closed("upcoming"));
+  });
+
+  // Moves the clock without running the jobs that are due.
+  test.each(["opening", "closing"])(
+    "nobody enters once it has passed, even if the jobs run late, %s first",
+    async (first) => {
+      const { t, set, join, changes, read, event, openings } = await closing();
+      await set({ opensAt: OPENS });
+      vi.setSystemTime(CLOSES);
+      const jobs = [
+        () => openings(OPENS),
+        () =>
+          t.mutation(
+            internal.tournaments.lifecycle.closeScheduledRegistration,
+            { ...event, closesAt: CLOSES },
+          ),
+      ];
+      for (const job of first === "opening" ? jobs : jobs.reverse()) {
+        await job();
+        expect(await read()).toEqual(closed("upcoming"));
+        await expect(join(1)).rejects.toThrow("not open for registration");
+      }
+      expect(await changes()).toEqual([
+        ["organizer", "closed", OPENS],
+        ["system", "closed", null],
+      ]);
+    },
+  );
+
+  test("the clock alone stops sign-ups and the waitlist, and reopening restores them", async () => {
+    const { t, join, player, event, set, status, read, stored } = await closing(
+      { playerCapacity: 2, settings: { automaticWaitlist: true } },
+    );
+    await join(1);
+    await join(2);
+    await join(3);
+    vi.setSystemTime(CLOSES);
+    expect(await read()).toEqual(open);
+    await expect(join(4)).rejects.toThrow("not open for registration");
+    await cancelRegistrationAsPlayer(player(1), event.tournamentId);
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    expect(await status(3)).toBe("waitlisted");
+    await set("open");
+    expect(await stored()).toBeUndefined();
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    expect(await status(3)).toBe("confirmed");
+  });
+
+  test("moving, clearing or copying it before a late job runs leaves registration closed", async () => {
+    for (const next of [CLOSES + HOUR, null]) {
+      vi.setSystemTime(NOW);
+      const { edit, join, read } = await closing();
+      vi.setSystemTime(CLOSES);
+      await edit({ registrationClosesAt: next });
+      expect(await read()).toEqual(closed("upcoming"));
+      await expect(join(1)).rejects.toThrow("not open for registration");
+    }
+    vi.setSystemTime(NOW);
+    const { t, owner, event } = await closing();
+    vi.setSystemTime(CLOSES);
+    await owner.mutation(api.series.addTimes, {
+      ...event,
+      startDates: [START + 24 * HOUR],
+    });
+    expect(
+      await t.run(async (ctx) =>
+        (await ctx.db.query("tournaments").take(10)).map(
+          ({ registration }) => registration,
+        ),
+      ),
+    ).toEqual(["closed", "closed"]);
+  });
+
+  test("has to fall between now and the start", async () => {
+    const { edit, stored, reach } = await closing();
+    await expect(edit({ registrationClosesAt: START + 1 })).rejects.toThrow(
+      "can't close after",
+    );
+    await expect(edit({ registrationClosesAt: NOW })).rejects.toThrow(
+      "still to come",
+    );
+    await expect(edit({ startDate: CLOSES - 1 })).rejects.toThrow(
+      "can't close after",
+    );
+    await edit({ startDate: CLOSES + HOUR, registrationClosesAt: CLOSES });
+    await edit({ registrationClosesAt: CLOSES + HOUR });
+    await reach(CLOSES + HOUR);
+    // One that has passed never blocks another setting.
+    await edit({ registrationClosesAt: CLOSES + HOUR, playerCapacity: 16 });
+    expect(await stored()).toBe(CLOSES + HOUR);
+  });
+
+  test("one that has passed stops an event opening on publication", async () => {
+    const { publish, edit, read, reach } = await closing({ publish: false });
+    await reach(CLOSES);
+    await expect(publish()).rejects.toThrow("closing time has passed");
+    await expect(publish({ opensAt: CLOSES + HOUR })).rejects.toThrow(
+      "closing time has passed",
+    );
+    await publish("closed");
+    expect(await read()).toEqual(closed("upcoming"));
+    await edit({ registrationClosesAt: null });
+  });
+
+  test("a draft long past its closing time can still be published closed", async () => {
+    const { edit, publish, read } = await closing({ publish: false });
+    const longAgo = Date.parse("2001-03-01T12:00Z");
+    await edit({ startDate: longAgo, registrationClosesAt: longAgo });
+    await publish("closed");
+    expect(await read()).toEqual(closed("upcoming"));
+  });
+
+  test("on-demand and registration-only events refuse one", async () => {
+    await expect(closing({ onDemand: true })).rejects.toThrow("its hours");
+    const { owner, organizationId } = await setup();
+    const tournamentId = await owner.mutation(
+      lifecycle.createRegistrationEvent,
+      {
+        organizationId,
+        name: "Sign-up sheet",
+        startDate: START,
+        playerCapacity: 8,
+      },
+    );
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        tournamentId,
+        registrationClosesAt: CLOSES,
+      }),
+    ).rejects.toThrow("can't be scheduled");
+  });
+
+  test("added times keep its distance from the start, and close too", async () => {
+    const { t, owner, event, reach } = await closing();
+    await owner.mutation(api.series.addTimes, {
+      ...event,
+      // The first would close an hour ago.
+      startDates: [START - 49 * HOUR, START + 24 * HOUR],
+    });
+    const sessions = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("tournaments").take(10)).map((session) => [
+          session.startDate,
+          session.registrationClosesAt ?? null,
+          session.registration,
+        ]),
+      );
+    expect(await sessions()).toEqual([
+      [START, CLOSES, "open"],
+      [START - 49 * HOUR, null, "open"],
+      [START + 24 * HOUR, CLOSES + 24 * HOUR, "open"],
+    ]);
+    await reach(CLOSES + 24 * HOUR);
+    expect((await sessions()).map(([, , state]) => state)).toEqual([
+      "closed",
+      "open",
+      "closed",
+    ]);
+  });
+
+  test("a copy takes the reviewed closing time, even one already used", async () => {
+    const { t, owner, event, reach } = await closing();
+    await reach(CLOSES);
+    const preview = await owner.query(lifecycle.previewTournamentCopy, event);
+    expect(preview.registrationClosesAt).toBe("2027-03-03T12:00:00.000");
+    const { tournamentId } = await owner.mutation(lifecycle.cloneTournament, {
+      ...event,
+      revision: preview.revision,
+      date: "2027-03-11",
+      decklistDeadline: null,
+      refundDeadline: null,
+      registrationClosesAt: "2027-03-10T12:00:00.000",
+    });
+    const copy = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
+    expect(copy!.registrationClosesAt).toBe(Date.parse("2027-03-10T12:00Z"));
   });
 });
 

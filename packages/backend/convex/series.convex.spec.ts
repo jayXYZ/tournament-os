@@ -1157,6 +1157,7 @@ test("a copy starts its own series that repeats like the original", async () => 
       closesAt: "2027-03-14T20:00:00.000",
     },
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   });
   const copy = await t.run(async (ctx) => {

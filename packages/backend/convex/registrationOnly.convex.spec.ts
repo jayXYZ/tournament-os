@@ -1146,9 +1146,14 @@ test("copying a closed list keeps scheduling and admission settings only", async
     revision: source.revision,
     date: "2031-05-24",
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   };
-  for (const field of ["decklistDeadline", "refundDeadline"]) {
+  for (const field of [
+    "decklistDeadline",
+    "refundDeadline",
+    "registrationClosesAt",
+  ]) {
     await expect(
       owner.mutation(lifecycle.cloneTournament, {
         ...args,
@@ -1186,6 +1191,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
     "entryFeeCents",
     "decklistDeadline",
     "refundDeadline",
+    "registrationClosesAt",
     "checkInEnabled",
     "startingTable",
     "pairingsAudience",
@@ -1880,6 +1886,7 @@ test("personal invitations and automatic tickets admit in order and copy only th
       revision,
       date: "2027-03-14",
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     });
     const draft = await t.run((ctx) =>

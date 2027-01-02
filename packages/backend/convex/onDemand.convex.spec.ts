@@ -441,6 +441,7 @@ test("a copy of a finished or running on-demand event waits for its own field", 
     tournamentId,
     revision,
     decklistDeadline: null,
+    registrationClosesAt: null,
     refundDeadline: null,
   };
   const wall = (date: string, opens: string, lastStart: string) => ({
@@ -493,6 +494,7 @@ test("a copy with unchanged hours keeps which repeated hour it opens in", async 
       revision,
       hours: { opensAt, closesAt: "2027-11-07T20:00:00.000" },
       decklistDeadline: null,
+      registrationClosesAt: null,
       refundDeadline: null,
     });
   const { tournamentId } = await copyAt("2027-11-07T01:30:00.000");

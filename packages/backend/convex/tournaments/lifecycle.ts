@@ -85,7 +85,11 @@ import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
   closedRegistration,
   openScheduledRegistration as openScheduledRegistrationTransition,
-  requireOpensBeforeStart,
+  closeScheduledRegistration as closeScheduledRegistrationTransition,
+  editedClosing,
+  requireRegistrationTimes,
+  scheduleClosing,
+  settleClosing,
   setRegistration as setRegistrationModel,
 } from "../model/registrationState";
 import {
@@ -395,6 +399,7 @@ export const createTournamentWithPhases = mutation({
       startDate: args.startDate,
       onDemand: args.onDemand,
       repeats: args.repeats,
+      registrationClosesAt: args.registrationClosesAt,
       timeZone: args.timeZone,
       venue: args.venue,
       playerCapacity: args.playerCapacity,
@@ -436,13 +441,20 @@ export const updateTournamentSetup = mutation({
     // deadline pairs with the fee: null clears it, a timestamp sets it.
     entryFeeCents: v.optional(v.number()),
     refundDeadline: v.optional(v.union(v.number(), v.null())),
+    // When registration closes by itself. null turns it off.
+    registrationClosesAt: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament, user } = await requireOrganizerAccess(
+    const { tournament: found, user } = await requireOrganizerAccess(
       ctx,
       args.tournamentId,
     );
+    // Moving a time that has passed never keeps registration open.
+    const tournament =
+      args.registrationClosesAt === undefined
+        ? found
+        : await settleClosing(ctx, found);
     requirePreStartEditable(tournament);
     if (
       args.format !== undefined ||
@@ -511,7 +523,6 @@ export const updateTournamentSetup = mutation({
       }
       if (startDate !== tournament.startDate) {
         patch.startDate = startDate;
-        requireOpensBeforeStart({ ...tournament, startDate });
         // Every registration carries a denormalized copy of the start date (it
         // orders player history pages), so a reschedule must rewrite them all —
         // hence the unchanged-date guard above, which keeps unrelated settings
@@ -535,6 +546,14 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
+    if (args.registrationClosesAt !== undefined)
+      patch.registrationClosesAt = editedClosing(
+        tournament,
+        { ...tournament, ...patch },
+        args.registrationClosesAt,
+      );
+    if (patch.startDate !== undefined || "registrationClosesAt" in patch)
+      requireRegistrationTimes({ ...tournament, ...patch });
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (playerCapacity < tournament.confirmedRegistrationCount) {
@@ -668,6 +687,12 @@ export const updateTournamentSetup = mutation({
 
     await checkSeriesEdit(ctx, tournament, { ...tournament, ...patch });
     await ctx.db.patch("tournaments", args.tournamentId, patch);
+    if (
+      tournament.lifecycle === "upcoming" &&
+      "registrationClosesAt" in patch &&
+      patch.registrationClosesAt !== tournament.registrationClosesAt
+    )
+      await scheduleClosing(ctx, tournament._id, patch);
     // Lowering the count completes its field.
     await requestOnDemandStart(ctx, { ...tournament, ...patch });
     return args.tournamentId;
@@ -914,6 +939,15 @@ export const openScheduledRegistration = internalMutation({
   returns: v.null(),
   handler: async (ctx, { tournamentId, opensAt }) => {
     await openScheduledRegistrationTransition(ctx, tournamentId, opensAt);
+    return null;
+  },
+});
+
+export const closeScheduledRegistration = internalMutation({
+  args: { tournamentId: v.id("tournaments"), closesAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, closesAt }) => {
+    await closeScheduledRegistrationTransition(ctx, tournamentId, closesAt);
     return null;
   },
 });

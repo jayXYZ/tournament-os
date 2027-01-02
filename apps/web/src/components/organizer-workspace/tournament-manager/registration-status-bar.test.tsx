@@ -113,6 +113,21 @@ test('an organizer closes, opens and schedules registration', async () => {
   })
 })
 
+test('says when registration will close', () => {
+  const closes = 'It closes Friday, March 6, 2099 at 6:00 PM EST.'
+  const text = () => document.body.textContent.replaceAll('\u202f', ' ')
+  show({ registrationClosesAt: friday })
+  expect(text()).toContain(closes)
+  show({
+    registration: 'closed',
+    registrationOpensAt: friday - 1,
+    registrationClosesAt: friday,
+  })
+  expect(text()).toContain(closes)
+  show({ registration: 'closed', registrationClosesAt: friday })
+  expect(text()).not.toContain('It closes')
+})
+
 test('only an upcoming event has controls, and some choices are left out', () => {
   show({ lifecycle: 'in_progress', registration: 'closed' })
   expect(buttons()).toEqual([])
@@ -179,6 +194,27 @@ test('publishing asks when players can register', async () => {
     tournamentId: 'event',
     registration: { opensAt: friday },
   })
+})
+
+test('publishing says whether registration has a closing time', async () => {
+  const text = () => document.body.textContent.replaceAll('\u202f', ' ')
+  const publish = (fields: Partial<Doc<'tournaments'>>) =>
+    act(() =>
+      root.render(
+        <PublishTournamentButton
+          tournament={{ ...tournament, lifecycle: 'setup', ...fields }}
+        />,
+      ),
+    )
+  publish({})
+  await click('Publish')
+  expect(text()).toContain('Registration has no closing time.')
+  publish({ registrationClosesAt: friday })
+  expect(text()).toContain(
+    'Registration closes Friday, March 6, 2099 at 6:00 PM EST.',
+  )
+  publish({ onDemand: { opensAt: 0, closesAt: friday } })
+  expect(text()).not.toContain('closing time')
 })
 
 test('publishing a registration-only event warns that closing is permanent', async () => {

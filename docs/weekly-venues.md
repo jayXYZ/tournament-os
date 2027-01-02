@@ -8,7 +8,8 @@ A saved event keeps its own schedule.
 1. In the tournament's **Settings**, choose **Copy event**. Check the address,
    new date and local start. The suggested date is a week later. A child
    stays under the same convention.
-2. Check the decklist and refund deadlines in the displayed venue zone.
+2. Check the registration closing time and the decklist and refund deadlines
+   in the displayed venue zone.
    Changing the date resets suggestions. Avoid skipped and repeated times.
    Confirm the deadlines again after edits, then choose **Create draft**.
 3. Check the draft settings before publishing. Verify the starting table,
