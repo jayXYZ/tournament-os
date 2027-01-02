@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { formatEventDate, formatEventStart } from "./format";
 
 test("the join screen labels venue time across daylight saving changes", () => {
@@ -34,4 +34,18 @@ test("an on-demand event shows its hours until it starts", () => {
       },
     }),
   ).toMatch(/2:05 PM/);
+});
+
+test("cards in one time zone share a formatter", () => {
+  const build = vi.spyOn(Intl, "DateTimeFormat");
+  try {
+    const at = Date.parse("2027-03-14T14:30Z");
+    for (let i = 0; i < 3; i++) {
+      expect(formatEventDate(at, "America/Denver")).toMatch(/8:30\sAM MDT/);
+      expect(formatEventDate(at, "Europe/Paris")).toMatch(/3:30\sPM/);
+    }
+    expect(build).toHaveBeenCalledTimes(2);
+  } finally {
+    build.mockRestore();
+  }
 });

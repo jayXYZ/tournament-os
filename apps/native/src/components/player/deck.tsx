@@ -58,11 +58,20 @@ type Update = (editor: Editor | null) => void;
 const boards = ["maindeck", "sideboard"] as const;
 const labels = { maindeck: "Maindeck", sideboard: "Sideboard" };
 
-export function Deck(props: Seat & { collects: boolean }) {
+export function Deck({
+  onDraft,
+  ...props
+}: Seat & {
+  collects: boolean;
+  // Reports whether there is a draft here to lose.
+  onDraft: (drafting: boolean) => void;
+}) {
   // A failing query can remount the content on retry. The draft belongs
   // to the registration above that boundary and survives the retry.
   const [editor, setEditor] = useState<Editor | null>(null);
   const submit = useSubmitMyDecklist(props.registrationId);
+  const drafting = editor !== null;
+  useEffect(() => onDraft(drafting), [drafting, onDraft]);
   async function save(
     draft: DeckEntry,
     actions: ReturnType<typeof nativeDecklistActions>,
@@ -162,6 +171,14 @@ function DeckBody({
   const { live } = usePlayerConnection();
   const keyboardInset = useDeckKeyboardInset();
   const { fontScale } = useWindowDimensions();
+  // The saved version has replaced a submitted draft once its revision moves.
+  const landed =
+    editor?.saving === "submitted" &&
+    saved?.registrationId === registrationId &&
+    saved.revision !== editor.draft.expectedRevision;
+  useEffect(() => {
+    if (landed) update(null);
+  }, [landed, update]);
   if (!live && !saved) return null;
   if (saved === undefined)
     return (
@@ -184,12 +201,7 @@ function DeckBody({
     collects &&
     saved.submissionOpen &&
     (saved.deadline === undefined || now < saved.deadline);
-  const editing =
-    editor &&
-    !(
-      editor.saving === "submitted" &&
-      saved.revision !== editor.draft.expectedRevision
-    );
+  const editing = editor && !landed;
   if (!live && !editing) return null;
   return (
     <ScrollView

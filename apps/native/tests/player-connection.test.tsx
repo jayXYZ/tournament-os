@@ -881,3 +881,17 @@ test("a failed check cannot dismiss account setup, but never locks out a player 
     quiet.mockRestore();
   }
 });
+
+test("the connection keeps its value until something in it changes", () => {
+  render();
+  const first = state;
+  render();
+  expect(state).toBe(first);
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  render();
+  expect(state).not.toBe(first);
+  expect(state.status).toBe("offline");
+});

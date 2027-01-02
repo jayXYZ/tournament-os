@@ -133,3 +133,47 @@ test("late session claims restart Convex with the same token selection as player
     vi.unstubAllGlobals();
   }
 });
+
+test("a new getToken on every render leaves the player token alone", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  let session = "first";
+  const useAuth = () => ({
+    userId: "player",
+    isLoaded: true,
+    isSignedIn: true,
+    // Clerk reads the live session when it is called.
+    getToken: async () => session,
+    orgId: null,
+    orgRole: null,
+    sessionClaims: null,
+  });
+  const client = { setAuth: vi.fn(), clearAuth: vi.fn() };
+  const tokens = new Set<() => Promise<string | null>>();
+  let renders = 0;
+  function Probe() {
+    renders++;
+    tokens.add(usePlayerToken());
+    return null;
+  }
+  const children = createElement(Probe);
+  const render = () =>
+    act(() =>
+      root.render(
+        createElement(ConvexClerkAuthProvider, { client, useAuth, children }),
+      ),
+    );
+  try {
+    render();
+    const settled = renders;
+    render();
+    render();
+    expect(renders).toBe(settled);
+    expect(tokens.size).toBe(1);
+    session = "second";
+    expect(await [...tokens][0]()).toBe("second");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

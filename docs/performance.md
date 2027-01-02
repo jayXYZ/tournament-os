@@ -797,9 +797,10 @@ and IndexedDB code. Two routes' `validateSearch` came from view files. The
 account setup dialog was part of the root.
 
 Before figures are `ab8b17a4`. After figures are the whole pull request that
-added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1
-and pnpm 11.9.0. `pnpm perf:web` and `pnpm perf:native` passed there on both
-revisions. CI uses Linux and Node 24.
+added this section, on top of it, before `71a069b8` was merged in from `main`.
+That merge moved each web figure by less than 0.1%. Both used macOS 27.2.0
+arm64, Node 26.13.1 and pnpm 11.9.0. `pnpm perf:web` and `pnpm perf:native`
+passed there on both revisions. CI uses Linux and Node 24.
 
 ### What changed
 

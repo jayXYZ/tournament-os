@@ -28,17 +28,23 @@ export function formatEventStart(event: {
   );
 }
 
-export function formatEventDate(timestamp: number, timeZone: string) {
-  const eventDateFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "short",
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+// Building a formatter is slow, and a list needs one for every card.
+const eventDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
-  return `${eventDateFormatter.format(timestamp)} (${timeZone})`;
+export function formatEventDate(timestamp: number, timeZone: string) {
+  let formatter = eventDateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "short",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    eventDateFormatters.set(timeZone, formatter);
+  }
+  return `${formatter.format(timestamp)} (${timeZone})`;
 }
