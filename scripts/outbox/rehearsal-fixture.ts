@@ -1,6 +1,10 @@
 // Only loaded in the disposable backend created by rehearse.mjs.
 import { v } from "convex/values";
-import { fixtureRelease } from "../../../packages/shared/src/decklist.fixture";
+import {
+  fixtureRelease,
+  fixtureRows,
+} from "../../../packages/shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 import { internalMutation, internalQuery } from "./_generated/server";
 
 // Seat A with B. Load the offline catalog once for both events.
@@ -17,12 +21,13 @@ export const seed = internalMutation({
     if (await ctx.db.query("cardReleases").first()) return null;
     await ctx.db.insert("cardReleases", {
       version: fixtureRelease.version,
+      generation: 1,
       source: "fixture",
       counts: [],
       updatedAt: Date.now(),
     });
-    for (const [number, contents] of fixtureRelease.parts.entries())
-      await ctx.db.insert("cardBuckets", { number, contents });
+    for (const entry of cardEntries(fixtureRows))
+      await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
     return null;
   },
 });

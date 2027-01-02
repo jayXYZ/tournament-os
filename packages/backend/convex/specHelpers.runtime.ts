@@ -8,7 +8,7 @@
 // files themselves.
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { matchHasEnteredResult, roundProgress } from "./model/matchTally";
@@ -38,6 +38,13 @@ export function createConvexTest(transactionLimits = false) {
   const t = convexTest({ schema, modules, transactionLimits });
   rateLimiterTest.register(t);
   return t;
+}
+
+// Makes spreadSeats (model/seats.ts) try an event's last row of seats first, so
+// a mutation that forgets it shows by writing the first. Restore when done.
+export function lastSeatRowFirst() {
+  let draw = 1;
+  return vi.spyOn(Math, "random").mockImplementation(() => (draw -= 1e-6));
 }
 
 // Asserts a completed round's standings rows against the full-history oracle

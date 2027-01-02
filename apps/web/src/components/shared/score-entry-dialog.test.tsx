@@ -16,8 +16,7 @@ import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
 const pairings = vi.hoisted(() => vi.fn())
-vi.mock(import('@paper-pairings/core'), async (original) => ({
-  ...(await original()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useReportResult: () => save,
 }))
 vi.mock('convex/react', async () => {

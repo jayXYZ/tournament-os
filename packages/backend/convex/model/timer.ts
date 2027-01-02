@@ -1,6 +1,11 @@
 import type { Infer } from "convex/values";
 import { DEFAULT_BUILD_DURATION_MS } from "@paper-pairings/shared/draft";
 import { liveDraftPhase } from "./draft";
+import {
+  reviseProgression,
+  tournamentClock,
+  type TournamentClock,
+} from "./clock";
 import { checkDeckPairing, type expectedDeckCheck } from "./deckChecks";
 import { recordFact } from "./outbox";
 import {
@@ -32,7 +37,7 @@ import {
 } from "./tournaments";
 
 // The organizer controls for the tournament's single live round timer
-// (stored on the tournament doc, see schema.ts). Every write here is an
+// (model/clock.ts). Every write here is an
 // organizer action — the countdown itself ticks client-side against the
 // stored anchors, so there are no per-second writes. Overtime is never
 // stored; a running timer whose endsAt has passed simply reads as negative
@@ -43,6 +48,7 @@ import {
 // timer before and after. Lifecycle-driven cleanup (completeRound, rewind,
 // cancel) is not a control and stays inside the enclosing lifecycle event.
 
+type RoundTimer = TournamentClock["roundTimer"];
 type TimerOperation = Extract<
   TournamentAuditEvent,
   { type: "round_timer_changed" }
@@ -52,18 +58,14 @@ async function writeTimer(
   ctx: MutationCtx,
   { tournament, user }: TournamentAccess,
   operation: TimerOperation,
-  roundTimer: Doc<"tournaments">["roundTimer"],
-  now: number,
+  previousTimer: RoundTimer,
+  roundTimer: RoundTimer,
 ) {
-  // Patching undefined removes the field (clearTimer). Even an adjustment
-  // invalidates a pending reset or round completion that would erase it.
-  await ctx.db.patch("tournaments", tournament._id, {
-    roundTimer,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    updatedAt: now,
-  });
+  // Undefined clears the timer (clearTimer). Even an adjustment invalidates a
+  // pending reset or round completion that would erase it.
+  await reviseProgression(ctx, tournament._id, { roundTimer });
   // Player reminders follow a round's clock. Deck building has none.
-  const roundId = (roundTimer ?? tournament.roundTimer)!.roundId;
+  const roundId = (roundTimer ?? previousTimer)!.roundId;
   if (roundId)
     await recordFact(ctx, tournament._id, {
       kind: "timer_changed",
@@ -78,7 +80,7 @@ async function writeTimer(
     event: {
       type: "round_timer_changed",
       operation,
-      previousTimer: tournament.roundTimer ?? null,
+      previousTimer: previousTimer ?? null,
       timer: roundTimer ?? null,
     },
   });
@@ -102,9 +104,9 @@ export async function setRoundDuration(
   }
   await ctx.db.patch("tournaments", tournament._id, {
     roundDurationMs: durationMs,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
+  await reviseProgression(ctx, tournament._id);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -141,9 +143,9 @@ export async function setBuildDuration(
   }
   await ctx.db.patch("tournaments", tournament._id, {
     buildDurationMs: durationMs,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
+  await reviseProgression(ctx, tournament._id);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -172,12 +174,9 @@ export async function startBuildClock(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
 ) {
-  const now = Date.now();
   const durationMs = tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS;
-  await ctx.db.patch("tournaments", tournament._id, {
-    roundTimer: runningClock(durationMs, now),
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    updatedAt: now,
+  await reviseProgression(ctx, tournament._id, {
+    roundTimer: runningClock(durationMs, Date.now()),
   });
   return durationMs;
 }
@@ -193,6 +192,7 @@ export async function startTimer(
   args: { durationMs?: number; expectedTimer?: ReviewedTimer },
 ) {
   const { tournament } = access;
+  const clock = await tournamentClock(ctx, tournament._id);
   // Between a draft and its first round the only clock is deck building's.
   const drafted = await liveDraftPhase(ctx, tournament);
   if (drafted) {
@@ -202,12 +202,11 @@ export async function startTimer(
     if (
       args.expectedTimer &&
       (args.expectedTimer.roundId ||
-        tournament.roundTimer ||
-        args.expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+        clock.roundTimer ||
+        args.expectedTimer.revision !== clock.progressionRevision)
     ) {
       throw userError("The timer changed. Review it before starting it.");
     }
-    const now = Date.now();
     const durationMs = validDurationMs(
       args.durationMs ??
         tournament.buildDurationMs ??
@@ -217,8 +216,8 @@ export async function startTimer(
       ctx,
       access,
       "started",
-      runningClock(durationMs, now),
-      now,
+      clock.roundTimer,
+      runningClock(durationMs, Date.now()),
     );
     return tournament._id;
   }
@@ -226,8 +225,8 @@ export async function startTimer(
   if (
     args.expectedTimer &&
     (round._id !== args.expectedTimer.roundId ||
-      tournament.roundTimer ||
-      args.expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+      clock.roundTimer ||
+      args.expectedTimer.revision !== clock.progressionRevision)
   ) {
     throw userError(
       "The round or timer changed. Review the timer before starting it.",
@@ -237,13 +236,10 @@ export async function startTimer(
     args.durationMs ?? tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
   );
   const now = Date.now();
-  await writeTimer(
-    ctx,
-    access,
-    "started",
-    { ...runningClock(durationMs, now), roundId: round._id },
-    now,
-  );
+  await writeTimer(ctx, access, "started", clock.roundTimer, {
+    ...runningClock(durationMs, now),
+    roundId: round._id,
+  });
   if (!round.clockStarted) {
     await ctx.db.patch("tournamentRounds", round._id, { clockStarted: true });
     await recordFact(ctx, tournament._id, {
@@ -275,48 +271,36 @@ async function resetOvertimeCredits(
 
 export async function pauseTimer(ctx: MutationCtx, access: TournamentAccess) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
+  const { roundTimer: timer } = await tournamentClock(ctx, tournament._id);
   if (timer?.kind !== "running") {
     throw userError("Timer is not running");
   }
   const now = Date.now();
-  await writeTimer(
-    ctx,
-    access,
-    "paused",
-    {
-      kind: "paused",
-      roundId: timer.roundId,
-      startedAt: timer.startedAt,
-      durationMs: timer.durationMs,
-      // Negative when pausing in overtime; resume picks up mid-overtime.
-      remainingMs: timer.endsAt - now,
-    },
-    now,
-  );
+  await writeTimer(ctx, access, "paused", timer, {
+    kind: "paused",
+    roundId: timer.roundId,
+    startedAt: timer.startedAt,
+    durationMs: timer.durationMs,
+    // Negative when pausing in overtime; resume picks up mid-overtime.
+    remainingMs: timer.endsAt - now,
+  });
   return tournament._id;
 }
 
 export async function resumeTimer(ctx: MutationCtx, access: TournamentAccess) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
+  const { roundTimer: timer } = await tournamentClock(ctx, tournament._id);
   if (timer?.kind !== "paused") {
     throw userError("Timer is not paused");
   }
   const now = Date.now();
-  await writeTimer(
-    ctx,
-    access,
-    "resumed",
-    {
-      kind: "running",
-      roundId: timer.roundId,
-      startedAt: timer.startedAt,
-      durationMs: timer.durationMs,
-      endsAt: now + timer.remainingMs,
-    },
-    now,
-  );
+  await writeTimer(ctx, access, "resumed", timer, {
+    kind: "running",
+    roundId: timer.roundId,
+    startedAt: timer.startedAt,
+    durationMs: timer.durationMs,
+    endsAt: now + timer.remainingMs,
+  });
   return tournament._id;
 }
 
@@ -326,7 +310,7 @@ export async function adjustTimer(
   args: { deltaMs: number },
 ) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
+  const { roundTimer: timer } = await tournamentClock(ctx, tournament._id);
   if (!timer) {
     throw userError("No timer to adjust");
   }
@@ -342,10 +326,10 @@ export async function adjustTimer(
     ctx,
     access,
     "adjusted",
+    timer,
     timer.kind === "running"
       ? { ...timer, endsAt: timer.endsAt + args.deltaMs, durationMs }
       : { ...timer, remainingMs: timer.remainingMs + args.deltaMs, durationMs },
-    Date.now(),
   );
   return tournament._id;
 }
@@ -356,17 +340,18 @@ export async function clearTimer(
   expectedTimer?: ReviewedTimer,
 ) {
   const { tournament } = access;
+  const clock = await tournamentClock(ctx, tournament._id);
   if (
     expectedTimer &&
-    (expectedTimer.roundId !== tournament.roundTimer?.roundId ||
-      expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+    (expectedTimer.roundId !== clock.roundTimer?.roundId ||
+      expectedTimer.revision !== clock.progressionRevision)
   ) {
     throw userError("The timer changed. Review the timer before resetting it.");
   }
   // Idempotent: clearing an absent timer is a no-op, not an error, and
   // appends nothing.
-  if (tournament.roundTimer) {
-    await writeTimer(ctx, access, "cleared", undefined, Date.now());
+  if (clock.roundTimer) {
+    await writeTimer(ctx, access, "cleared", clock.roundTimer, undefined);
   }
   return tournament._id;
 }
@@ -423,7 +408,10 @@ export async function setMatchTimeExtension(
       // where the match's extra time is counted from.
       overtimeCreditMs:
         previous?.overtimeCreditMs ??
-        overtimeCreditAt(access.tournament.roundTimer, now),
+        overtimeCreditAt(
+          (await tournamentClock(ctx, access.tournament._id)).roundTimer,
+          now,
+        ),
       reason,
       setByUserId: access.user._id,
       setAt: now,

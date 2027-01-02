@@ -1,7 +1,10 @@
+import { isOnSale } from "@paper-pairings/shared/ticket-sales";
+
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
 import { requireValidEntryFee } from "./payments";
+import { hasSeats, releaseSeat, takeSeats } from "./seats";
 import { cleanName } from "./tournaments";
 
 // Ticket types (ADR 0004): the purchasable passes a convention sells. A
@@ -85,8 +88,13 @@ export function effectiveSaleEnd(
   );
 }
 
-// Whether the type is purchasable right now: the convention's lifecycle is
-// its whole live run ("registration", ADR 0004 — no in_progress phase), and
+// Whether the convention sells any badge at all. Its lifecycle is its whole
+// live run ("registration", ADR 0004 — no in_progress phase).
+export function ticketSalesOpen(convention: Doc<"conventions">) {
+  return convention.lifecycle === "registration" && !convention.suspended;
+}
+
+// Whether the type is purchasable right now: the convention is selling, and
 // the moment is inside the type's sale window. Checked at purchase begin
 // (register / checkout); the webhook's seat decision re-checks lifecycle
 // and capacity but deliberately not the window — an async payment begun in
@@ -96,12 +104,13 @@ export function isTicketTypeOnSale(
   ticketType: SaleWindow,
   now = Date.now(),
 ) {
-  return (
-    convention.lifecycle === "registration" &&
-    !convention.suspended &&
-    (ticketType.saleStartDate === undefined ||
-      now >= ticketType.saleStartDate) &&
-    now <= effectiveSaleEnd(ticketType, convention)
+  return isOnSale(
+    {
+      salesOpen: ticketSalesOpen(convention),
+      saleStartDate: ticketType.saleStartDate,
+      saleEndDate: effectiveSaleEnd(ticketType, convention),
+    },
+    now,
   );
 }
 
@@ -116,21 +125,12 @@ export function requireTicketTypeOnSale(
 }
 
 // The per-type seat check, layered inside the convention's global capacity
-// (callers check both; requireBadgeSeatAvailable below is the pair).
-export function hasTicketTypeCapacity(ticketType: {
-  capacity?: number;
-  confirmedCount: number;
-}) {
-  return (
-    ticketType.capacity === undefined ||
-    ticketType.confirmedCount < ticketType.capacity
-  );
-}
-
-export function requireTicketTypeCapacityAvailable(
+// (callers check both; requireBadgeCapacityAvailable is the other half).
+export async function requireTicketTypeCapacityAvailable(
+  ctx: QueryCtx,
   ticketType: Doc<"conventionTicketTypes">,
 ) {
-  if (!hasTicketTypeCapacity(ticketType)) {
+  if (!(await hasSeats(ctx, ticketType))) {
     throw userError(`${ticketType.name} is sold out`);
   }
 }
@@ -149,7 +149,7 @@ export async function syncTicketWindow(
   const availableTicketWindows = convention.availableTicketWindows.filter(
     (window) => window.ticketTypeId !== ticketTypeId,
   );
-  if (ticket && hasTicketTypeCapacity(ticket)) {
+  if (ticket && (await hasSeats(ctx, ticket))) {
     availableTicketWindows.push({
       ticketTypeId,
       saleStartDate: ticket.saleStartDate,
@@ -160,26 +160,22 @@ export async function syncTicketWindow(
   await ctx.db.patch("conventions", conventionId, { availableTicketWindows });
 }
 
+// The convention lists the windows of passes with room, so it is written only
+// when a pass sells out or comes back.
 export async function adjustTicketTypeConfirmedCount(
   ctx: MutationCtx,
   ticketType: Doc<"conventionTicketTypes">,
-  delta: number,
-  now = Date.now(),
+  delta: 1 | -1,
 ) {
-  if (delta === 0) {
-    return;
+  if (delta > 0) {
+    await takeSeats(ctx, ticketType, 1);
+    if (await hasSeats(ctx, ticketType)) return;
+  } else {
+    const hadRoom = await hasSeats(ctx, ticketType);
+    await releaseSeat(ctx, ticketType);
+    if (hadRoom) return;
   }
-  const confirmedCount = Math.max(0, ticketType.confirmedCount + delta);
-  await ctx.db.patch("conventionTicketTypes", ticketType._id, {
-    confirmedCount,
-    updatedAt: now,
-  });
-  if (
-    hasTicketTypeCapacity(ticketType) !==
-    hasTicketTypeCapacity({ capacity: ticketType.capacity, confirmedCount })
-  ) {
-    await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
-  }
+  await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
 }
 
 // The order-existence probe behind the price freeze, the delete guard, and
@@ -321,7 +317,6 @@ export async function createDefaultTicketType(
     name: DEFAULT_TICKET_TYPE_NAME,
     priceCents: 0,
     sortOrder: 0,
-    confirmedCount: 0,
     updatedAt: now,
   });
   await syncTicketWindow(ctx, conventionId, ticketTypeId);

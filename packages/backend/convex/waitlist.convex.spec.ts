@@ -9,6 +9,7 @@ import {
   rawSeed,
   seedOrganizer,
   orderNow,
+  tournamentState,
 } from "./specHelpers";
 
 const invites = api.personalInvitations;
@@ -106,8 +107,7 @@ async function fixture(
     ))!;
   };
   const advance = () => t.mutation(workers.advanceWaitlist, event);
-  const tournament = () =>
-    t.run((ctx) => ctx.db.get("tournaments", tournamentId));
+  const tournament = () => t.run((ctx) => tournamentState(ctx, tournamentId));
   const fee = () =>
     rawSeed(t, "Exercise local fee orders without a connected account", (ctx) =>
       ctx.db.patch("tournaments", tournamentId, { entryFeeCents: 1500 }),
@@ -464,7 +464,7 @@ test("promotion checks badge eligibility again and skips ineligible tickets", as
   });
   const [pass] = await owner.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await player(4).mutation(
     api.conventions.registrations.registerSelfForConvention,
@@ -822,16 +822,14 @@ test("a copy preserves admission and qualifier policies without invitations, fil
     registrationClosesAt: null,
     refundDeadline: null,
   });
-  const draft = await t.run((ctx) =>
-    ctx.db.get("tournaments", copy.tournamentId),
-  );
+  const draft = await t.run((ctx) => tournamentState(ctx, copy.tournamentId));
   expect(draft).toMatchObject({
     inviteOnly: true,
     automaticWaitlist: true,
     registrationFields: { publisher: "required", eligibility: "required" },
     confirmedRegistrationCount: 0,
   });
-  expect(draft?.lastTicket).toBeUndefined();
+  expect(draft?.lastTicket).toBe(0);
   expect(
     (
       await owner.query(invites.list, {

@@ -4,6 +4,7 @@ import { LAST_TABLE } from "./fixedTables";
 import { participationCounts } from "./participation";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
+import { seatsTaken } from "./seats";
 
 type Tables = { from: number; to: number };
 
@@ -21,7 +22,7 @@ async function tablesNeeded(ctx: QueryCtx, tournament: Doc<"tournaments">) {
     tournament._id,
   );
   return Math.ceil(
-    (tournament.confirmedRegistrationCount -
+    ((await seatsTaken(ctx, tournament._id)) -
       (dropped + eliminated + disqualified)) /
       2,
   );

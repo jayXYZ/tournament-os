@@ -4,12 +4,10 @@ import { act, forwardRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { JoinLinkCard } from './join-link-card'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReference } from 'convex/server'
 import type { Root } from 'react-dom/client'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // What a scanner would read: each QR component renders the value it was
@@ -36,7 +34,7 @@ const openSession = () => ({
   startDate: 86_399_999,
   onDemand: { opensAt: 0, closesAt: 86_399_999 },
 })
-const series = (newest: Partial<Doc<'tournaments'>> = {}) => ({
+const series = (newest: Partial<ManagedTournament> = {}) => ({
   name: 'Friday Pod',
   publicCode: 'PDS234',
   repeats: true,
@@ -44,8 +42,8 @@ const series = (newest: Partial<Doc<'tournaments'>> = {}) => ({
   registering: openSession(),
   upcoming: [openSession(), ...others],
 })
-let newest: Partial<Doc<'tournaments'>> = {}
-let others: Array<Doc<'tournaments'>> = []
+let newest: Partial<ManagedTournament> = {}
+let others: Array<ManagedTournament> = []
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server')
   return {
@@ -60,8 +58,8 @@ vi.mock('convex/react', async () => {
 })
 
 function tournament(
-  visibility: Doc<'tournaments'>['visibility'],
-): Doc<'tournaments'> {
+  visibility: ManagedTournament['visibility'],
+): ManagedTournament {
   return {
     _id: 'tournament' as Id<'tournaments'>,
     _creationTime: 0,
@@ -109,8 +107,8 @@ afterEach(async () => {
 })
 
 function render(
-  visibility: Doc<'tournaments'>['visibility'],
-  change: Partial<Doc<'tournaments'>> = {},
+  visibility: ManagedTournament['visibility'],
+  change: Partial<ManagedTournament> = {},
 ) {
   act(() => {
     root.render(

@@ -140,7 +140,7 @@ export function pairingsNextStep(
     // The round is being played but its timer was never started (or was
     // reset): starting it is the next step, so the organizer can do it from
     // anywhere and is reminded it exists.
-    if (tournament.roundTimer?.roundId !== round._id) {
+    if (facts.clock.roundTimer?.roundId !== round._id) {
       return { kind: "startTimer", ready: true, reason: null };
     }
     return {

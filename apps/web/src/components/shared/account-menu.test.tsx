@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getFunctionName } from 'convex/server'
+import { TOKEN_VALIDATION_GRACE_MS } from '@paper-pairings/core'
 import { AccountMenu } from './account-menu'
 import type { FunctionReference } from 'convex/server'
 import type { ReactNode } from 'react'
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => {
     authenticated: vi.fn(),
     create: vi.fn(),
     navigate: vi.fn(),
+    read: vi.fn(),
     signOut: vi.fn(),
     refreshAuth: vi.fn(),
     setTheme: vi.fn(),
@@ -23,8 +25,11 @@ const mocks = vi.hoisted(() => {
   }
 })
 vi.mock('convex/react', () => ({
-  useQuery: (ref: FunctionReference<'query'>, args: unknown) =>
-    args === 'skip' ? undefined : mocks.queries[getFunctionName(ref)],
+  useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
+    mocks.read(getFunctionName(ref))
+    return mocks.queries[getFunctionName(ref)]
+  },
   useMutation: () => mocks.create,
   useConvexAuth: () => ({ isAuthenticated: mocks.authenticated() }),
 }))
@@ -91,6 +96,7 @@ async function openMenu() {
   await render(casey)
   const trigger = host.querySelector('button')!
   await act(() => {
+    trigger.focus()
     trigger.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
     )
@@ -192,10 +198,53 @@ test('focus goes to the create dialog, then back to the avatar', async () => {
 })
 
 test('membership stays unstated until Convex has the session', async () => {
-  mocks.authenticated.mockReturnValue(false)
+  vi.useFakeTimers()
+  try {
+    mocks.authenticated.mockReturnValue(false)
+    await openMenu()
+    expect(mocks.read).not.toHaveBeenCalled()
+    expect(links()).toEqual(['/settings'])
+    expect(item('Create an organization')).toBeUndefined()
+    // Its place is held until Convex gives up on the session.
+    expect(item('Loading organizations')).toBeDefined()
+    await act(() => vi.advanceTimersByTime(TOKEN_VALIDATION_GRACE_MS))
+    expect(item('Loading organizations')).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('organizations are read only once someone reaches for the menu, without moving it', async () => {
+  const { queries } = mocks
+  mocks.queries = {}
+  await render(casey)
+  expect(mocks.read).not.toHaveBeenCalled()
   await openMenu()
-  expect(links()).toEqual(['/settings'])
-  expect(item('Create an organization')).toBeUndefined()
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listMine')
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listSuspended')
+  const items = () => document.querySelectorAll('[role=menuitem]').length
+  const held = items()
+  expect(item('Loading organizations').ariaDisabled).toBe('true')
+  mocks.queries = queries
+  await render(casey)
+  expect(item('Loading organizations')).toBeUndefined()
+  expect(item('Create an organization')).toBeDefined()
+  expect(items()).toBe(held)
+})
+
+test.each([
+  // React hears a pointer enter as a pointerover from outside.
+  ['pointing at the avatar', 'pointerover', false],
+  ['focusing the avatar', 'focusin', false],
+  ['a press with no hover or focus first', 'pointerdown', true],
+])('%s starts the organization reads', async (_, type, opens) => {
+  await render(casey)
+  const avatar = host.querySelector('button')!
+  await act(() => {
+    avatar.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+  })
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listMine')
+  expect(document.querySelector('[role=menu]') !== null).toBe(opens)
 })
 
 test.each(['organizations:listMine', 'organizations:listSuspended'])(

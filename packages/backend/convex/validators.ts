@@ -485,6 +485,12 @@ export const decklistStatus = v.union(
   v.literal("illegal"),
   v.literal("unverified"),
 );
+// Mirrors reviewFlags in shared/decklist-legality.
+export const reviewFlagValidator = v.union(
+  v.literal("cards"),
+  v.literal("size"),
+  v.literal("unverified"),
+);
 export const decklistVerdict = v.object({
   revision: v.number(),
   format: tournamentFormatValidator,
@@ -516,6 +522,16 @@ export const decklistCheck = decklistVerdict.extend({
       side: v.number(),
     }),
   ),
+});
+
+// A catalog row as stored. nameKey is cardNameKey(name).
+export const cardEntry = v.object({
+  nameKey: v.string(),
+  name: v.string(),
+  legality: v.string(),
+  limit: v.number(),
+  canonical: v.optional(v.string()),
+  companionRestriction: v.optional(v.string()),
 });
 
 // Keep submitted spelling. Resolve identity separately for legality.

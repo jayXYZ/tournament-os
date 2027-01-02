@@ -1,4 +1,12 @@
+import {
+  clearRoundTimer,
+  reviseProgression,
+  tournamentClock,
+  type TournamentClock,
+} from "./clock";
+import { seatsTaken } from "./seats";
 import { closeWaiting } from "./waitlist";
+import { startRecheck } from "./decklists";
 import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
@@ -196,6 +204,7 @@ export type PhaseBoard = {
 // place the same question gets answered from fresh reads.
 export type ProgressionFacts = {
   tournament: Doc<"tournaments">;
+  clock: TournamentClock;
   // Why review of the organization's name keeps this draft, or a start time
   // published with it, from publishing.
   // Loaded only during setup.
@@ -466,6 +475,7 @@ export async function analyzeProgression(
 
   const facts: ProgressionFacts = {
     tournament,
+    clock: await tournamentClock(ctx, tournament._id),
     publishRefusal:
       tournament.lifecycle === "setup"
         ? timetableRefusal(
@@ -803,7 +813,7 @@ export function advanceTarget({
   const generate = actions.generateNextRound;
   return JSON.stringify([
     facts.tournament._id,
-    facts.tournament.progressionRevision ?? 0,
+    facts.clock.progressionRevision,
     nextStep.kind,
     nextStep.kind === "publishPairings"
       ? (facts.round?.pairingRevision ?? 0)
@@ -914,7 +924,7 @@ export async function closeRegistration(
   ) {
     throw userError("Only an upcoming registration-only event can be closed.");
   }
-  if (expectedCount !== tournament.confirmedRegistrationCount)
+  if (expectedCount !== (await seatsTaken(ctx, tournament._id)))
     throw userError(
       "The confirmed count changed. Review the roster before closing registration.",
     );
@@ -1048,7 +1058,7 @@ export async function startOnDemand(
   const tournament = await ctx.db.get("tournaments", tournamentId);
   if (
     !tournament ||
-    !onDemandFieldComplete(tournament) ||
+    !(await onDemandFieldComplete(ctx, tournament)) ||
     // Test players can fill an event before it opens, and one full past its last
     // start is the organizer's to start.
     onDemandRegistration(tournament, Date.now()) !== "open" ||
@@ -1106,7 +1116,7 @@ export async function closeOnDemand(
     tournament.pendingCleanup !== undefined ||
     // The hours may have changed since this was scheduled.
     hours.closesAt >= Date.now() ||
-    onDemandFieldComplete(tournament)
+    (await onDemandFieldComplete(ctx, tournament))
   )
     return;
   // Its series can have later hours, and counted on the room left here.
@@ -1120,7 +1130,8 @@ export async function closeOnDemand(
 // no clock. A full event can still start after its last start, and so can one
 // whose Player Meeting began in time. Any other is about to end
 // (closeOnDemand).
-function requireHoursAllowStart(
+async function requireHoursAllowStart(
+  ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   // Unknown when the start is refused for another reason too.
   phase: Doc<"tournamentPhases"> | undefined,
@@ -1132,7 +1143,7 @@ function requireHoursAllowStart(
     );
   if (
     registration === "over" &&
-    !onDemandFieldComplete(tournament) &&
+    !(await onDemandFieldComplete(ctx, tournament)) &&
     phase?.playerMeetingStatus !== "in_progress"
   )
     throw userError("This event's last start passed before it filled.");
@@ -1147,7 +1158,11 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireHoursAllowStart(tournament, step.allowed ? step.phase : undefined);
+  await requireHoursAllowStart(
+    ctx,
+    tournament,
+    step.allowed ? step.phase : undefined,
+  );
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
   // Seating the first draft already started a draft event.
@@ -1221,6 +1236,7 @@ async function returnToUpcoming(
     // Never start again behind the organizer who just undid it.
     onDemand: undefined,
   });
+  await startRecheck(ctx, tournament);
 }
 
 // Starting closed every checkout, so any still open is one the sweep has yet to
@@ -1353,11 +1369,8 @@ export async function pairFirstRoundOfTournament(
         });
   const starting = tournament.lifecycle !== "in_progress";
   if (starting) await beginPlay(ctx, tournament, registrations);
-  await ctx.db.patch("tournaments", tournament._id, {
-    // Pairing round one ends deck building, whatever its clock says.
-    roundTimer: undefined,
-    updatedAt: Date.now(),
-  });
+  // Pairing round one ends deck building, whatever its clock says.
+  await clearRoundTimer(ctx, tournament._id);
   await startPhase(ctx, phase, roundId);
   await recordPairing(ctx, tournament, roundId, starting);
   return roundId;
@@ -1451,11 +1464,10 @@ export async function completeRound(
 
 // Lifecycle transitions also clear the clock, without a separate staff
 // timer action in the journal.
-async function recordTimerClear(
-  ctx: MutationCtx,
-  tournament: Doc<"tournaments">,
-) {
-  const roundId = tournament.roundTimer?.roundId;
+async function endRoundTimer(ctx: MutationCtx, tournament: Doc<"tournaments">) {
+  const { roundTimer } = await tournamentClock(ctx, tournament._id);
+  await clearRoundTimer(ctx, tournament._id);
+  const roundId = roundTimer?.roundId;
   if (roundId)
     await recordFact(ctx, tournament._id, {
       kind: "timer_changed",
@@ -1522,14 +1534,9 @@ async function executeCompleteRound(
     kind: "round_completed",
     roundId: round._id,
   });
-  // The round is over, so its timer is too (patching undefined removes it).
-  if (tournament.roundTimer?.roundId === round._id) {
-    await recordTimerClear(ctx, tournament);
-    await ctx.db.patch("tournaments", tournament._id, {
-      roundTimer: undefined,
-      updatedAt: now,
-    });
-  }
+  // The round is over, so its timer is too.
+  const { roundTimer } = await tournamentClock(ctx, tournament._id);
+  if (roundTimer?.roundId === round._id) await endRoundTimer(ctx, tournament);
   if (roundInPhase >= requireResolvedPhaseTotalRounds(phase)) {
     await completePhase(ctx, phase._id);
   }
@@ -1568,13 +1575,7 @@ async function executeGenerateNextRound(
 ): Promise<Id<"tournamentRounds">> {
   // Defensive: completeRound clears the finished round's timer, so this only
   // fires if a stale timer somehow survived; the new round starts without one.
-  if (tournament.roundTimer) {
-    await recordTimerClear(ctx, tournament);
-    await ctx.db.patch("tournaments", tournament._id, {
-      roundTimer: undefined,
-      updatedAt: Date.now(),
-    });
-  }
+  await endRoundTimer(ctx, tournament);
   const { roundId, playerCount } =
     step.mode === "continuePhase"
       ? await continuePhaseWithNextRound(ctx, tournament, step)
@@ -1784,10 +1785,10 @@ async function executeCompleteTournament(
   await completePhase(ctx, step.phase._id);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
-    // A field that fell apart during a later phase's deck building.
-    roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  // A field that fell apart during a later phase's deck building.
+  await clearRoundTimer(ctx, tournament._id);
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
@@ -1859,7 +1860,7 @@ export async function cancelTournament(
       await tallies.apply(ctx);
     }
   }
-  await recordTimerClear(ctx, tournament);
+  await endRoundTimer(ctx, tournament);
   // As for a convention, a link prepared for an unpublished draft goes too. A
   // series' link goes with the series below, unless it has other sessions.
   if (tournament.lifecycle === "setup" && !tournament.seriesId)
@@ -1872,7 +1873,6 @@ export async function cancelTournament(
     visibility: await visibilityOnCancel(ctx, tournament),
     // Nothing the series opens later may lead back to an unpublished draft.
     ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
-    roundTimer: undefined,
     updatedAt: Date.now(),
   });
   if (tournament.lifecycle === "setup")
@@ -2056,7 +2056,7 @@ export async function rewindLatestRound(
   // revisions or restored registrations.
   // Even 1,024 players can exhaust the budget with concessions.
   const deferred =
-    tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+    (await seatsTaken(ctx, tournament._id)) > MAX_TOURNAMENT_PLAYERS / 4;
   // Only manual Swiss byes can push a draw past 1,024 matches. Keep
   // synchronous match deletes within that bound even when a late entry
   // forces a full standings rebuild. Removing the round retires these
@@ -2099,7 +2099,7 @@ export async function rewindLatestRound(
       );
     }
   } else await cleanupRewoundRows(ctx, { seats, automatic, byes });
-  await recordTimerClear(ctx, tournament);
+  await endRoundTimer(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",
     roundId: round._id,
@@ -2130,12 +2130,11 @@ export async function rewindLatestRound(
     if (endsPlay) await returnToUpcoming(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
-    roundTimer: undefined,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     // Revoke CSV previews in both release modes, including identical replays.
     standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
     updatedAt: now,
   });
+  await reviseProgression(ctx, tournament._id);
 
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -2177,7 +2176,7 @@ async function openingField(
     if (tournament.lifecycle !== "upcoming") {
       throw userError("Tournament must be published before play starts");
     }
-    requireHoursAllowStart(tournament, phase);
+    await requireHoursAllowStart(ctx, tournament, phase);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {
@@ -2272,9 +2271,9 @@ export async function startDraft(
   }
   await ctx.db.patch("tournaments", tournament._id, {
     draftsSeated: seating,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
+  await reviseProgression(ctx, tournament._id);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     ...(user
@@ -2332,7 +2331,8 @@ export async function undoDraft(
   phase: Doc<"tournamentPhases">,
   expectedRevision: number,
 ): Promise<Id<"tournamentPhases">> {
-  if ((tournament.progressionRevision ?? 0) !== expectedRevision) {
+  const clock = await tournamentClock(ctx, tournament._id);
+  if (clock.progressionRevision !== expectedRevision) {
     throw userError("The tournament changed. Review the draft and try again.");
   }
   if (
@@ -2354,11 +2354,11 @@ export async function undoDraft(
     });
   }
   if (phase.phaseOrder === 1) await returnToUpcoming(ctx, tournament);
-  await ctx.db.patch("tournaments", tournament._id, {
-    ...(draftIsLive(phase) && { roundTimer: undefined }),
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    updatedAt: Date.now(),
-  });
+  await reviseProgression(
+    ctx,
+    tournament._id,
+    draftIsLive(phase) ? { roundTimer: undefined } : {},
+  );
   return phase._id;
 }
 

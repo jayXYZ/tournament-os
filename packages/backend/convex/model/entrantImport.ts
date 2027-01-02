@@ -35,6 +35,7 @@ import {
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 const MAX_IMPORT_HISTORY = 4096;
 
@@ -126,7 +127,7 @@ export async function reviewImport(
   const seatsRemaining =
     !window && (await queueMoving(ctx, tournament))
       ? 0
-      : tournament.playerCapacity - tournament.confirmedRegistrationCount;
+      : tournament.playerCapacity - (await seatsTaken(ctx, tournament._id));
   // Include cancelled and review rows. Never let a partial scan admit a
   // second name-only guest, even when two imports race.
   const history = await ctx.db
@@ -320,16 +321,17 @@ export async function confirmImport(
     throw userError("Fix errors and include at least one new entrant.");
   const reason = window ? requireLateReason(args.reason ?? "") : "";
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
-  const tournament = { ...access.tournament };
-  const actor = access.user;
-  for (const { name, email, emailKey, late, answers, existing } of admissions) {
+  const { tournament, user: actor } = access;
+  // The review found a seat for every row, so the batch takes them together.
+  for (const [seated, admission] of admissions.entries()) {
+    const { name, email, emailKey, late, answers, existing } = admission;
     const registrationId = late
       ? await seatLatePlayer(
           ctx,
           { tournament, user: actor },
           late,
           reason,
-          true,
+          seated,
         )
       : email
         ? await enrollPlayerByEmail(ctx, {
@@ -361,15 +363,8 @@ export async function confirmImport(
           displayName: name,
         });
     }
-    // Capacity and late print numbers read this copy, so it advances with
-    // each seat. The stored count is written once, below.
-    tournament.confirmedRegistrationCount++;
   }
-  await adjustConfirmedRegistrationCount(
-    ctx,
-    access.tournament,
-    admissions.length,
-  );
+  await adjustConfirmedRegistrationCount(ctx, tournament, admissions.length);
   if (window) await refreshLateStandings(ctx, tournament, window);
   return admissions.length;
 }

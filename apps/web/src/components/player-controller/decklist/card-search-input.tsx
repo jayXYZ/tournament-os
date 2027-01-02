@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { MAX_CARD_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 
 import { parseCardInput } from './decklist-draft'
-import { useCardAutocomplete } from './use-card-autocomplete'
+import { MIN_QUERY_LENGTH, suggestCards } from './suggest-cards'
+import type { Catalog } from '@paper-pairings/shared/decklist-coverage'
 import type { BoardId } from './decklist-draft'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -12,7 +13,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 
 // The decklist add bar: one input that understands both a plain card name and
@@ -22,9 +22,12 @@ import { cn } from '@/lib/utils'
 // card, so a whole list can be entered without leaving the keyboard.
 export function CardSearchInput({
   board,
+  cards,
   onAdd,
 }: {
   board: BoardId
+  // Absent until the catalog loads, and for good if it can't.
+  cards: Catalog['cards'] | undefined
   onAdd: (name: string, quantity: number) => void
 }) {
   const listboxId = useId()
@@ -34,18 +37,20 @@ export function CardSearchInput({
   const [highlight, setHighlight] = useState(0)
 
   const { quantity, name } = parseCardInput(value)
-  const { suggestions, loading } = useCardAutocomplete(name)
+  const suggestions = useMemo(
+    () => (cards ? suggestCards(cards, name) : []),
+    [cards, name],
+  )
 
-  // Fall back to the verbatim text when the catalog has nothing, so an
-  // outage (or a name the catalog doesn't know yet) never blocks entry.
+  // Fall back to the verbatim text when the catalog has nothing, so a slow
+  // download (or a name the catalog doesn't know yet) never blocks entry.
   const options =
     suggestions.length > 0
       ? suggestions
-      : !loading && name.length >= 2
+      : name.length >= MIN_QUERY_LENGTH
         ? [name]
         : []
-  const suggestionsPending = !dismissed && name.length >= 2 && loading
-  const open = !dismissed && name.length >= 2 && options.length > 0
+  const open = !dismissed && options.length > 0
   const activeIndex = Math.min(highlight, Math.max(options.length - 1, 0))
   const activeOptionId = open ? `${listboxId}-option-${activeIndex}` : undefined
 
@@ -86,7 +91,7 @@ export function CardSearchInput({
       add(open ? options[activeIndex] : name)
       return
     }
-    if (event.key === 'Escape' && (open || suggestionsPending)) {
+    if (event.key === 'Escape' && open) {
       event.preventDefault()
       setDismissed(true)
     }
@@ -105,7 +110,6 @@ export function CardSearchInput({
           aria-controls={open ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
-          aria-busy={loading}
           aria-label={`Add cards to ${board}`}
           autoComplete="off"
           autoCapitalize="none"
@@ -137,11 +141,6 @@ export function CardSearchInput({
             <Badge variant="secondary" className="tabular-nums">
               ×{quantity}
             </Badge>
-          </InputGroupAddon>
-        ) : null}
-        {loading && !dismissed ? (
-          <InputGroupAddon align="inline-end">
-            <Spinner className="size-3.5" />
           </InputGroupAddon>
         ) : null}
       </InputGroup>

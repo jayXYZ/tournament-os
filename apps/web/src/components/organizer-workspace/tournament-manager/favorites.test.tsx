@@ -8,10 +8,8 @@ import { RegistrationsView } from './registrations-view'
 import { StandingsView } from './standings-view'
 import { PairingsTable } from './pairings/pairings-table'
 import { PlayerDialogProvider } from './player/player-dialog'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { clientBreadcrumb } from '@/lib/client-breadcrumb'
 
 const db = vi.hoisted(() => ({
@@ -381,7 +379,7 @@ function registrations() {
               _id: tournamentId,
               format: 'standard',
               lifecycle: 'in_progress',
-            } as Doc<'tournaments'>
+            } as ManagedTournament
           }
           filter="active"
           setFilter={vi.fn()}

@@ -9,6 +9,8 @@ import {
   rawSeed,
   seedOrganizer,
   wholeDay,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -87,7 +89,7 @@ async function setup(
     return ids;
   }
   const read = async () =>
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))!;
   return {
     t,
     owner,
@@ -1188,7 +1190,7 @@ describe("the hours an on-demand event runs", () => {
   test("a payment offer keeps the event where the player can pay it", async () => {
     const { t, owner, event, tournamentId } = await setup();
     await rawSeed(t, "a waitlisted player was offered a seat", (ctx) =>
-      ctx.db.patch("tournaments", tournamentId, {
+      patchTournament(ctx, tournamentId, {
         automaticWaitlist: true,
         openOffers: 1,
       }),

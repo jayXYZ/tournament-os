@@ -4,7 +4,7 @@ A convention no longer carries one `entryFeeCents`; it sells zero or more
 rows of a new `conventionTicketTypes` table, and every badge records which
 type it is (`conventionRegistrations.ticketTypeId`). A ticket type composes
 four orthogonal fields — price (`priceCents`, 0 = free), an optional
-per-type capacity (`capacity`/`confirmedCount`, inside the convention's
+per-type capacity (`capacity`, inside the convention's
 global `playerCapacity`), an optional admission window
 (`admissionStartDate`/`admissionEndDate`, absent = the whole convention;
 a day pass is a one-day window), and comped child events
@@ -60,8 +60,8 @@ type's price locks once any order references it (same rationale as the
 event-level freeze — no order status is safe to reprice around), while new
 types can be added during setup or registration, including the live convention.
 Completion or cancellation locks editing. The webhook's
-seat decision and the badge exit adjust the type's `confirmedCount`
-alongside the convention counter, and the existing `seat_unavailable`
+seat decision and the badge exit adjust the type's seat count
+alongside the convention's, and the existing `seat_unavailable`
 refund covers a type selling out mid-checkout. One badge per participant
 remains the invariant — a Saturday+Sunday attendee buys the weekend pass —
 and a checkout begun for a different type than the open order's closes that

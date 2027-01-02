@@ -1,7 +1,11 @@
 // Copied only into the temporary Convex project by run.mjs.
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import { fixtureRelease } from "../../../packages/shared/src/decklist.fixture";
+import {
+  fixtureRelease,
+  fixtureRows,
+} from "../../../packages/shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 
 export const seed = internalMutation({
   args: {
@@ -23,12 +27,13 @@ export const seed = internalMutation({
 
     await ctx.db.insert("cardReleases", {
       version: fixtureRelease.version,
+      generation: 1,
       source: "fixture",
       counts: [],
       updatedAt: Date.now(),
     });
-    for (const [number, contents] of fixtureRelease.parts.entries())
-      await ctx.db.insert("cardBuckets", { number, contents });
+    for (const entry of cardEntries(fixtureRows))
+      await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
   },
 });
 export const remove = internalMutation({

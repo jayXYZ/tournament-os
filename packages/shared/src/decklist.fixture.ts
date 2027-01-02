@@ -1,12 +1,7 @@
 // Representative paper identities from the December 12, 2026 export.
 // Tests use a fixed feed independent of changes in live tournament legality.
-import {
-  bucketFor,
-  bucketCount,
-  readCatalog,
-  type CatalogRow,
-} from "./decklist-coverage";
-const rows: CatalogRow[] = [
+import { addCards, type Catalog, type CatalogRow } from "./decklist-coverage";
+export const fixtureRows: CatalogRow[] = [
   ["Abuelo's Awakening", "BLLLLN", 4],
   ["Ademi of the Silkchutes", "LLLLLN", 4, "Spectacular Spider-Man"],
   [
@@ -81,11 +76,11 @@ const rows: CatalogRow[] = [
   ["Vivi Ornitier", "BLLLLN", 4],
   ["Wastes", "LLLLLN", 0],
 ];
-const buckets: CatalogRow[][] = Array.from({ length: bucketCount }, () => []);
-for (const row of rows) buckets[bucketFor(row[0])].push(row);
 export const fixtureRelease = {
   version: "test-1",
   updatedAt: Date.parse("2026-12-12T22:06:27Z"),
-  parts: buckets.map((bucket) => JSON.stringify(bucket)),
 };
-export const fixtureCatalog = readCatalog(fixtureRelease);
+export const fixtureCatalog: Catalog = {
+  ...fixtureRelease,
+  cards: addCards(new Map(), fixtureRows),
+};

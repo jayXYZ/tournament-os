@@ -143,6 +143,19 @@ vi.mock("@/components/hold-button", () => ({
 }));
 vi.mock("@paper-pairings/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
+  usePlayerTournamentAccess: mocks.access,
+  useMyCurrentMatch: mocks.current,
+  useMyDecklist: mocks.saved,
+  useLatestStandings: mocks.standings,
+  useMyMatchHistory: mocks.history,
+}));
+vi.mock("@paper-pairings/core/card-catalog", () => ({
+  createPreviewCache: vi.fn(),
+  useCardCatalog: mocks.catalog,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -152,14 +165,6 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
         return mocks.cancel(args);
       throw new Error("Unexpected write " + name);
     },
-  useFeePreview: () => null,
-  useMyEntryOrder: () => null,
-  usePlayerTournamentAccess: mocks.access,
-  useMyCurrentMatch: mocks.current,
-  useMyDecklist: mocks.saved,
-  useCardCatalog: mocks.catalog,
-  useLatestStandings: mocks.standings,
-  useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
   useReportResult: () => mocks.report,
   useSubmitMyDecklist: () => mocks.submit,

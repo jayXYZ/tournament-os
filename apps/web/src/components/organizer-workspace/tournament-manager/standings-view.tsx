@@ -284,8 +284,15 @@ function StandingsTable({
   const standings = useMemo(() => loaded?.flat(), [loaded])
 
   const favorites = useRoundFavorites(roundId)
+  const rows = useMemo(
+    () =>
+      favorites.only
+        ? standings?.filter((row) => favorites.seats.has(row.standing.playerId))
+        : standings,
+    [standings, favorites.only, favorites.seats],
+  )
 
-  if (standings === undefined) {
+  if (standings === undefined || rows === undefined) {
     return <TableLoadingSkeleton />
   }
 
@@ -298,13 +305,7 @@ function StandingsTable({
       <DataTable
         columns={standingColumns}
         getRowId={(row) => row.standing.playerId}
-        data={
-          favorites.only
-            ? standings.filter((row) =>
-                favorites.seats.has(row.standing.playerId),
-              )
-            : standings
-        }
+        data={rows}
         className="min-w-[640px]"
         noResultsLabel={
           !hasPlacements ? (

@@ -17,6 +17,7 @@ import {
 } from "./nameStamps";
 import { ORGANIZER_LIST_PAGE_SIZE } from "./pagination";
 import { participantForUser } from "./participants";
+import { hasSeats, releaseSeat, takeSeats } from "./seats";
 
 // Hard ceiling on players (and therefore matches) per tournament. Bounds every
 // per-tournament `.take(...)` so list and standings queries stay well under
@@ -489,6 +490,8 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  // hasSeats in model/seats.ts.
+  hasRoom: boolean,
   // queueBusy and canQueue in model/waitlist.ts.
   busy = false,
   queues = false,
@@ -497,10 +500,7 @@ export function entryReviewActions(
   const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
-      approveEffect !== null &&
-      hasCapacityAvailable(tournament) &&
-      !busy &&
-      !registration.waitlistTicket
+      approveEffect !== null && hasRoom && !busy && !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(lifecycle, registration),
@@ -932,15 +932,6 @@ function interleaveByRank<T>(
   return merged;
 }
 
-// Structural over tournaments and conventions — both carry the same
-// capacity/counter pair (see the conventions table comment in schema.ts).
-export function hasCapacityAvailable(event: {
-  confirmedRegistrationCount: number;
-  playerCapacity: number;
-}) {
-  return event.confirmedRegistrationCount < event.playerCapacity;
-}
-
 type AdmissionEvent = {
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
   registration?: Doc<"tournaments">["registration"];
@@ -982,37 +973,26 @@ export function takingEntries(event: AdmissionEvent) {
   return registrationOpen(event) && !closingPassed(event);
 }
 
-export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
-  if (!hasCapacityAvailable(tournament)) {
+export async function requireCapacityAvailable(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (!(await hasSeats(ctx, tournament))) {
     throw userError("Tournament is at capacity");
   }
 }
 
-// Structural like hasCapacityAvailable above: tournaments and conventions
-// keep the same clamped seat counter, so one writer adjusts both.
+// Seats an entry or badge, or gives its seat back. A tournament or a
+// convention: both keep the same seat counts (model/seats.ts).
 export async function adjustConfirmedRegistrationCount(
   ctx: MutationCtx,
   event: Doc<"tournaments"> | Doc<"conventions">,
   delta: number,
-  now = Date.now(),
 ) {
-  if (delta === 0) {
-    return;
-  }
-  const confirmedRegistrationCount = Math.max(
-    0,
-    event.confirmedRegistrationCount + delta,
-  );
-  const patch = { confirmedRegistrationCount, updatedAt: now };
-  const tournamentId = ctx.db.normalizeId("tournaments", event._id);
-  if (tournamentId) {
-    await ctx.db.patch("tournaments", tournamentId, patch);
-  } else {
-    await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
-  }
+  if (delta === 0) return;
+  if (delta > 0) await takeSeats(ctx, event, delta);
+  else
+    for (let seat = 0; seat > delta; seat -= 1) await releaseSeat(ctx, event);
   if ("onDemand" in event)
-    await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, {
-      ...event,
-      confirmedRegistrationCount,
-    });
+    await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, event);
 }

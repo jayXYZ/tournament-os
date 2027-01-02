@@ -4,14 +4,18 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { EventDetailsCard } from './event-details-card'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 
 const save =
   vi.fn<
     (args: { tournamentId: string; detailsMarkdown: string }) => Promise<void>
   >()
-vi.mock('convex/react', () => ({ useMutation: () => save }))
+let stored = ''
+vi.mock('convex/react', () => ({
+  useMutation: () => save,
+  useQuery: () => stored,
+}))
 
 test('organizer edits and pasted links survive saving, reopening and public rendering', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -29,12 +33,12 @@ test('organizer edits and pasted links survive saving, reopening and public rend
   )
 
   async function openDetails(detailsMarkdown: string) {
+    stored = detailsMarkdown
     const tournament = {
       _id: 'event',
       lifecycle: 'upcoming',
       registration: 'open',
-      detailsMarkdown,
-    } as Doc<'tournaments'>
+    } as ManagedTournament
     await act(() => {
       root.render(<EventDetailsCard tournament={tournament} />)
     })

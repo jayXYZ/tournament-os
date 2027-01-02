@@ -28,6 +28,7 @@ import {
   playerIdentity,
   rejection,
   seedOrganizer,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -935,7 +936,7 @@ async function confirmedCount(
   tournamentId: Id<"tournaments">,
 ): Promise<number> {
   const tournament = await t.run(
-    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+    async (ctx) => await tournamentState(ctx, tournamentId),
   );
   if (!tournament) {
     throw new Error("Tournament not found");

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 
@@ -18,12 +19,19 @@ function ConventionManagerLayout() {
     publicCode,
   })
 
+  const conventionId = managed?.convention._id
+  const context = useMemo(
+    () => conventionId && { publicCode, conventionId },
+    [publicCode, conventionId],
+  )
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {managed && (
         <ConventionManagerSubnav
           publicCode={publicCode}
           conventionId={managed.convention._id}
+          lifecycle={managed.convention.lifecycle}
         />
       )}
 
@@ -32,12 +40,10 @@ function ConventionManagerLayout() {
       >
         {managed === undefined ? (
           <Skeleton className="h-72" />
-        ) : managed === null ? (
+        ) : !context ? (
           <p className="text-sm text-muted-foreground">Convention not found.</p>
         ) : (
-          <ManagedConventionProvider
-            value={{ publicCode, conventionId: managed.convention._id }}
-          >
+          <ManagedConventionProvider value={context}>
             <Outlet />
           </ManagedConventionProvider>
         )}

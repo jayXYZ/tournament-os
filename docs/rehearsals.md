@@ -527,6 +527,61 @@ pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --socket
   exits 1 and prints an error.
 - Compare with the [December 29 results](registration-bursts.md).
 
+### Subscribers, late rounds, Draft and decklists
+
+Four more probes use the same isolated instance. They default to 2,048
+players. Run one at a time on a quiet machine, and start with the small size
+after changing one.
+
+```sh
+pnpm exec node scripts/field-size/fanout.mjs --size 128 --players 8 --spectators 8 --results 16
+pnpm exec node scripts/field-size/fanout.mjs
+pnpm exec node scripts/field-size/late-rounds.mjs --size 17 --rounds 5
+pnpm exec node scripts/field-size/late-rounds.mjs --rounds 16
+pnpm exec node scripts/field-size/draft.mjs --size 16
+pnpm exec node scripts/field-size/draft.mjs
+pnpm exec node scripts/field-size/decklists.mjs --size 16
+pnpm exec node scripts/field-size/decklists.mjs
+```
+
+- [Fan-out](../scripts/field-size/fanout.mjs) opens one WebSocket per watcher
+  (64 players on wide screens, 64 visitors and two staff by default), each with the
+  [queries its page holds](../scripts/field-size/watchers.mjs). Record that
+  list again when a page gains or loses a live query. The probe publishes a
+  round, enters results, starts, pauses and resumes the timer, completes the
+  round and releases its standings. For each write it reports how many queries
+  reran, what they read and how long the watchers it affects waited. A watcher
+  that never shows the new state fails the run. `--results` takes a multiple
+  of eight, because results are entered eight at a time.
+- [Late rounds](../scripts/field-size/late-rounds.mjs) plays up to 16 Swiss
+  rounds with simulated results. Every round must seat the whole field, and
+  each stored history must list all its player's opponents. Fields over four times the round
+  count must have no repeat opponent. Before the last round it rewinds,
+  completes and pairs again.
+- [Draft](../scripts/field-size/draft.mjs) seats 256 pods, undoes the draft,
+  seats it again in the same order, starts deck building and plays the three
+  pod rounds. Every pairing must stay inside its pod.
+- [Decklists](../scripts/field-size/decklists.mjs) registers the field, then
+  submits a different 75-card list for each player, `--width` at a time, while
+  an organizer watches who is missing. It then opens the review and loads
+  every page. The catalog is made up but has 32,000 cards, and is staged and
+  published in batches like a real import.
+- Costs come from the instance's function log and, except for fan-out, from
+  `ctx.meta.getTransactionMetrics()` in the disposable copy. Bytes, documents
+  and calls repeat from run to run, except in bursts, where Convex merges
+  reruns differently each time. Times depend on what else the machine is
+  doing, so each probe prints the load average.
+- A call stopped with **maximum duration: 1s** ran out of processor time, which
+  a busy machine can cause on its own. Repeat on a quiet one before treating it
+  as a regression.
+- **Closest limit** is the transaction limit a call used the largest share of.
+- Compare with the [January 2 results](performance.md#large-fields-on-2027-01-02).
+
+`testing.generateTestRoundResults` scores 256 matches per transaction and
+schedules the rest. Wait for the last result before completing the round.
+`advanceTestRound` still scores and completes in one transaction, so it cannot
+advance a round of 1,024 open matches.
+
 ### Swiss recovery under roster changes
 
 Use one recovery flag per run. Only the bracket probe continues into

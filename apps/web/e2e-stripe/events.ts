@@ -131,8 +131,11 @@ export function state({ query }: Sandbox, event: EventFixture) {
       .withIndex("${index}", q => q.eq("${field}",id)).unique();
     if (!order) throw new Error("No checkout order");
     const event = await ctx.db.get(id);
+    const seats = await ctx.db.query("seatCounts")
+      .withIndex("by_ownerId_and_shard", q => q.eq("ownerId",id)).collect();
     return {order, registration:await ctx.db.get(order.registrationId),
-      count:event.confirmedRegistrationCount, lifecycle:event.lifecycle};
+      count:seats.reduce((sum, {taken}) => sum + taken, 0),
+      lifecycle:event.lifecycle};
   `)
 }
 

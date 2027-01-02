@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { fixtureRelease } from "../../shared/src/decklist.fixture";
+import { fixtureRelease, fixtureRows } from "../../shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sendEmail } from "./invitationEmail";
@@ -131,12 +132,13 @@ async function field() {
         });
       await ctx.db.insert("cardReleases", {
         version: fixtureRelease.version,
+        generation: 1,
         source: "fixture",
         counts: [],
         updatedAt: Date.now(),
       });
-      for (const [number, contents] of fixtureRelease.parts.entries())
-        await ctx.db.insert("cardBuckets", { number, contents });
+      for (const entry of cardEntries(fixtureRows))
+        await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
     },
   );
   for (const p of players.slice(0, 3))

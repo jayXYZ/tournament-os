@@ -464,7 +464,7 @@ test("Staff see ordinary activity without recovery details and keep only their b
   });
   const [ticket] = await owner.query(
     conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const badge = await member.mutation(
     conventions.registrations.registerSelfForConvention,

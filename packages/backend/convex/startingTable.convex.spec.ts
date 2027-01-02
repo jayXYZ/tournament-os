@@ -10,6 +10,7 @@ import {
   rawSeed,
   registerPlayers,
   seedOrganizer,
+  patchTournament,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -371,7 +372,7 @@ test("a full hall refuses an automatic start until staff enter a table", async (
   await start(running);
   // Fill every remaining number with one running event's later block.
   await rawSeed(t, "a field no real event reaches", (ctx) =>
-    ctx.db.patch("tournaments", running.tournamentId, {
+    patchTournament(ctx, running.tournamentId, {
       confirmedRegistrationCount: 19_994,
     }),
   );
@@ -540,7 +541,7 @@ test("a full hall refuses to seat an automatic meeting", async () => {
   });
   await start(running);
   await rawSeed(t, "a field no real event reaches", (ctx) =>
-    ctx.db.patch("tournaments", running.tournamentId, {
+    patchTournament(ctx, running.tournamentId, {
       confirmedRegistrationCount: 19_994,
     }),
   );

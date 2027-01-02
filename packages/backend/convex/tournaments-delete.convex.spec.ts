@@ -11,6 +11,8 @@ import {
   rawSeed,
   seedOrganizer,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -36,8 +38,13 @@ async function countTournamentRows(
       .collect();
     const testPlayers = await ctx.db.query("testTournamentPlayers").collect();
     const configs = await ctx.db.query("tournamentTestConfigs").collect();
+    // Stored beside the event, and found only through it.
+    const details = await ctx.db.query("eventDetails").collect();
+    const clocks = await ctx.db.query("tournamentClocks").collect();
+    const seats = await ctx.db.query("seatCounts").collect();
+    const waitlists = await ctx.db.query("waitlists").collect();
     return {
-      tournament: await ctx.db.get("tournaments", tournamentId),
+      tournament: await tournamentState(ctx, tournamentId),
       phases,
       configs,
       registrations,
@@ -53,7 +60,11 @@ async function countTournamentRows(
         standings.length +
         registrations.length +
         testPlayers.length +
-        configs.length,
+        configs.length +
+        details.length +
+        clocks.length +
+        seats.length +
+        waitlists.length,
     };
   });
 }
@@ -386,7 +397,25 @@ test("repeated reset and stale work leave one consistent test roster", async () 
   const { organizationId } = await seedOrganizer(t);
   const organizer = t.withIdentity(organizerIdentity);
   const { tournamentId } = await createRevisionHistory(t, organizationId, [65]);
-  const [config] = (await countTournamentRows(t, tournamentId)).configs;
+  await rawSeed(t, "a test event's players never queue", (ctx) =>
+    patchTournament(ctx, tournamentId, {
+      automaticWaitlist: true,
+      lastTicket: 3,
+    }),
+  );
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
+    tournamentId,
+    detailsMarkdown: "Doors at ten.",
+  });
+  const round = await organizer.query(api.tournaments.rounds.getCurrentRound, {
+    tournamentId,
+  });
+  await organizer.mutation(api.tournaments.rounds.publishPairings, {
+    roundId: round!._id,
+  });
+  await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
+  const played = await countTournamentRows(t, tournamentId);
+  const [config] = played.configs;
   const reset = () =>
     organizer.mutation(api.tournaments.testing.resetTestTournament, {
       tournamentId,
@@ -404,7 +433,20 @@ test("repeated reset and stale work leave one consistent test roster", async () 
 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const rebuilt = await countTournamentRows(t, tournamentId);
-  expect(rebuilt.tournament?.confirmedRegistrationCount).toBe(2);
+  // The roster's seats, queue and clock go with it. The details stay, and the
+  // revision rises, so nothing confirmed before the reset still applies.
+  expect(rebuilt.tournament).toMatchObject({
+    confirmedRegistrationCount: 2,
+    lastTicket: 0,
+    detailsMarkdown: "Doors at ten.",
+  });
+  expect(played.tournament).toHaveProperty("roundTimer");
+  expect(played.tournament).toHaveProperty("reminderClock");
+  expect(rebuilt.tournament).not.toHaveProperty("roundTimer");
+  expect(rebuilt.tournament).not.toHaveProperty("reminderClock");
+  expect(rebuilt.tournament!.progressionRevision).toBeGreaterThan(
+    played.tournament!.progressionRevision,
+  );
   expect(rebuilt.registrations).toHaveLength(2);
   expect(rebuilt.testPlayers).toHaveLength(2);
   expect(rebuilt.revisions).toHaveLength(0);
@@ -443,7 +485,7 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
     tournamentId,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
   ).toBeUndefined();
   await expect(cancel()).rejects.toThrow("reset to finish");
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -513,6 +555,13 @@ test("deleteTournament removes a small event and all child rows in one transacti
       seed: 11,
       autoStart: true,
     },
+  );
+  await authed.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
+    tournamentId,
+    detailsMarkdown: "Doors at ten.",
+  });
+  await rawSeed(t, "a test event has no automatic waitlist", (ctx) =>
+    patchTournament(ctx, tournamentId, { lastTicket: 1 }),
   );
 
   const before = await countTournamentRows(t, tournamentId);

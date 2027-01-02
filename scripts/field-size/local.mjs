@@ -32,6 +32,22 @@ export async function privateStandings(entrant, event) {
     : await entrant.query(getStandingsTable, { ...event, key: grant.key });
 }
 
+// A live client on its own WebSocket, like a player's browser. Without a
+// subject it is an anonymous visitor. Worker threads open these too, so the
+// credentials travel as plain data. The caller must close it.
+export function connect({ url, key }, subject, options) {
+  const ws = new ConvexClient(url, options);
+  if (subject)
+    ws.setAdminAuth(key, {
+      issuer,
+      subject,
+      name: subject,
+      email: subject + "@field.invalid",
+      emailVerified: true,
+    });
+  return ws;
+}
+
 // Organizations start unreviewed and cannot publish openly. Rehearsals sign
 // off their own, as the platform operator does. Needs an admin client.
 export async function approveOrganization(admin, organizationId) {
@@ -48,7 +64,10 @@ export async function approveOrganization(admin, organizationId) {
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.
-export async function isolated(run, { instrument, captureMail = false } = {}) {
+export async function isolated(
+  run,
+  { instrument, captureMail = false, quiet = false } = {},
+) {
   const binary =
     process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
   if (!binary)
@@ -241,7 +260,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
     const client = (subject, name = subject) => {
       const http = new ConvexHttpClient(url, {
         logger:
-          (!!instrument && !captureMail) ||
+          (!!instrument && !captureMail && !quiet) ||
           (subject === "Staff" && process.argv.includes("--metrics")),
         fetch: (input, init) => {
           if (killed || backend.exitCode !== null || backend.signalCode)
@@ -263,19 +282,8 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         });
       return http;
     };
-    // A live client on its own WebSocket, like a player's browser.
-    // The caller must close it.
-    const socket = (subject, options) => {
-      const ws = new ConvexClient(url, options);
-      ws.setAdminAuth(key, {
-        issuer,
-        subject,
-        name: subject,
-        email: subject + "@field.invalid",
-        emailVerified: true,
-      });
-      return ws;
-    };
+    const access = { url, key };
+    const socket = (subject, options) => connect(access, subject, options);
     // The stream behind `convex logs`. It lists every execution, including
     // write conflicts Convex retried without telling the client.
     async function functionLogs(cursor, signal) {
@@ -328,6 +336,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         roster,
         histories,
         socket,
+        access,
         functionLogs,
         data,
         pendingData: delayCleanup ? data : null,

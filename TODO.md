@@ -49,6 +49,7 @@ open until they pass on the intended build and equipment.
   (#96). Cross-phase history, byes and deterministic rewinds passed.
   Local runs reached 2,048 players with individual result entry. At that
   size the bulk test scorer exceeded its transaction read limit.
+  It has since [scored in batches](docs/rehearsals.md#subscribers-late-rounds-draft-and-decklists).
 - [F17 reusable venues](docs/delivery-status.md#f17-local-venue-checks-2026-12-17)
   (#97). Events retain their own venue and time zone. City filters combine
   with date and format. Check physical phones and a printed poster before
@@ -223,7 +224,8 @@ open until they pass on the intended build and equipment.
   on `bf5bc2d8`. Local `pnpm check:performance` passed on `cf7e3f50` with
   Node 24.24.0 on 2026-12-19 across seven routes and both offline native
   exports. Pairings used 111,150 of 112,000 bytes, leaving 850 bytes.
-  Measure startup separately on pilot devices.
+  [Measure startup](docs/performance.md#native-startup-on-a-physical-device) separately
+  on pilot devices.
 - [Web Checkout returns](docs/payments.md#web-checkout-return) (#149).
   Both entry and badge pages tell players who just paid to wait for
   confirmation. Expired, failed and cancelled orders retain retry guidance.
@@ -494,8 +496,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       advertising capacity. Include keyboard, screen-reader and small-screen
       workflows at those sizes (§10).
       [Local registration bursts](docs/registration-bursts.md) kept every
-      seat correct at all four sizes. Simultaneous entries can exhaust
-      Convex's retries. The web client resends. Hosted load is untested.
+      seat correct at all four sizes. Simultaneous entries rarely exhaust
+      Convex's retries since the seat count was
+      [split](docs/adr/0006-split-event-documents.md): one did in ten runs.
+      Hosted load is untested.
 - [ ] Decide whether native registration should resend after an
       [exhausted write conflict](docs/registration-bursts.md), which stores
       nothing. Today the player sees an error and must tap Register again.
@@ -579,8 +583,7 @@ The open work separates missing coverage from deployment verification.
       setup-script run was previously reported; event receipt and source-map
       verification are not recorded (`docs/error-monitoring.md`). Production
       web builds drop `Sentry.init`. Fix that first. It adds about 64 kB of
-      entry JS, which exceeds the entry JS limits by 4,607 raw and 4,697 gzip
-      bytes, and the total client limits by 6,710 and 2,553.
+      entry JS, which [now fits the limits](docs/performance.md#sentry-now-fits).
 - [ ] Enable and verify Convex exception reporting. The recorded blocker is
       the Convex Pro integration requirement; confirm the current team plan
       and target deployment before carrying that blocker forward. No backend

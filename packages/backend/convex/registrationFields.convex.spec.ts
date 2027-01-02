@@ -13,6 +13,7 @@ import {
   reviewReinstatement,
   seedOrganizer,
   playerStandings,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -799,9 +800,7 @@ test.each([false, true])(
       registrationClosesAt: null,
       refundDeadline: null,
     });
-    const draft = await t.run((ctx) =>
-      ctx.db.get("tournaments", copy.tournamentId),
-    );
+    const draft = await t.run((ctx) => tournamentState(ctx, copy.tournamentId));
     expect(draft).toMatchObject({
       registrationFields: required,
       confirmedRegistrationCount: 0,

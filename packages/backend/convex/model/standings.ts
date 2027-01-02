@@ -2,6 +2,7 @@ import { STANDINGS_PER_CHUNK } from "@paper-pairings/shared/standings";
 import type { WithoutSystemFields } from "convex/server";
 
 import { internal } from "../_generated/api";
+import { seatsTaken } from "./seats";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
@@ -488,7 +489,7 @@ export async function invalidateReopenedStandings(
   // A late admission updated the then-latest snapshot only. If this one
   // predates it, rank the enlarged field before exposing it again. The
   // confirmed field only grows during play because drops keep their seats.
-  if (promoted.standingsCount < tournament.confirmedRegistrationCount) {
+  if (promoted.standingsCount < (await seatsTaken(ctx, tournament._id))) {
     const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
     if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {
       await refreshSwissStandings(ctx, tournament, phase, promoted);

@@ -221,7 +221,9 @@ type Scenario = {
   details?: string
 }
 
-function tournament(scenario: Scenario): Doc<'tournaments'> {
+function tournament(
+  scenario: Scenario,
+): Doc<'tournaments'> & { detailsMarkdown?: string } {
   return {
     _id: tournamentId,
     _creationTime: 0,
@@ -252,7 +254,6 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     automaticWaitlist: scenario.automaticWaitlist,
     inviteOnly: scenario.inviteOnly,
     entryFeeCents: scenario.paid ? 1500 : undefined,
-    confirmedRegistrationCount: 0,
     seed: 1,
     updatedAt: 0,
   }

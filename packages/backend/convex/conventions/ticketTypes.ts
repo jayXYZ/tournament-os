@@ -16,18 +16,18 @@ import { feeConfigFromEnv } from "../stripe/config";
 import {
   MAX_TICKET_TYPES_PER_CONVENTION,
   effectiveSaleEnd,
-  hasTicketTypeCapacity,
   isPaidTicketType,
-  isTicketTypeOnSale,
   listTicketTypes,
   requireTicketType,
   requireTicketTypeDeletable,
   requireTicketTypePriceEditable,
+  ticketSalesOpen,
   ticketTypeHasOrders,
   syncTicketWindow,
   validTicketTypeInputs,
 } from "../model/ticketTypes";
 import { project, storedDoc } from "../model/views";
+import { deleteSeats, hasSeats, resizeSeats, seatsTaken } from "../model/seats";
 
 // The ticket-type surface (ADR 0004): the organizer's CRUD over a
 // convention's passes, and the public listing the convention page sells
@@ -55,7 +55,7 @@ const publicTicketType = v.object({
   admissionEndDate: v.union(v.number(), v.null()),
   saleStartDate: v.union(v.number(), v.null()),
   saleEndDate: v.number(),
-  onSale: v.boolean(),
+  salesOpen: v.boolean(),
   soldOut: v.boolean(),
 });
 
@@ -63,15 +63,13 @@ const publicTicketType = v.object({
 // page can render sold-out and sale-window states honestly without
 // re-implementing the rules. Follows the convention page's own access rule
 // (canViewConvention) — a hidden convention exposes no types or prices.
-// `now` is the client's clock: the sale-window verdict must flip when the
-// window opens or closes, and a query is not rerun merely because time
-// advances, so the client refreshes it rather than the handler reading
-// Date.now().
+// Returns each sale window rather than a verdict, and the client compares it
+// with its own clock (shared/ticket-sales.ts). Don't take a clock argument
+// here: every tick would rerun this for everyone on the page.
 export const listPublicTicketTypes = query({
   args: {
     conventionId: v.id("conventions"),
     inviteCode: v.optional(v.string()),
-    now: v.number(),
   },
   returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
@@ -79,28 +77,30 @@ export const listPublicTicketTypes = query({
     if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return [];
     }
-    const now = args.now;
     const feeConfig = feeConfigFromEnv();
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
-    return ticketTypes.map((ticketType): Infer<typeof publicTicketType> => ({
-      ticketTypeId: ticketType._id,
-      name: ticketType.name,
-      description: ticketType.description ?? null,
-      priceCents: ticketType.priceCents,
-      // What the buyer pays with fees, from the same shared math the order
-      // writer snapshots — one listing subscription instead of a fee-preview
-      // query per row.
-      totalWithFeesCents: isPaidTicketType(ticketType)
-        ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
-        : null,
-      sortOrder: ticketType.sortOrder,
-      admissionStartDate: ticketType.admissionStartDate ?? null,
-      admissionEndDate: ticketType.admissionEndDate ?? null,
-      saleStartDate: ticketType.saleStartDate ?? null,
-      saleEndDate: effectiveSaleEnd(ticketType, convention),
-      onSale: isTicketTypeOnSale(convention, ticketType, now),
-      soldOut: !hasTicketTypeCapacity(ticketType),
-    }));
+    const rows = ticketTypes.map(
+      async (ticketType): Promise<Infer<typeof publicTicketType>> => ({
+        ticketTypeId: ticketType._id,
+        name: ticketType.name,
+        description: ticketType.description ?? null,
+        priceCents: ticketType.priceCents,
+        // What the buyer pays with fees, from the same shared math the order
+        // writer snapshots — one listing subscription instead of a fee-preview
+        // query per row.
+        totalWithFeesCents: isPaidTicketType(ticketType)
+          ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
+          : null,
+        sortOrder: ticketType.sortOrder,
+        admissionStartDate: ticketType.admissionStartDate ?? null,
+        admissionEndDate: ticketType.admissionEndDate ?? null,
+        saleStartDate: ticketType.saleStartDate ?? null,
+        saleEndDate: effectiveSaleEnd(ticketType, convention),
+        salesOpen: ticketSalesOpen(convention),
+        soldOut: !(await hasSeats(ctx, ticketType)),
+      }),
+    );
+    return await Promise.all(rows);
   },
 });
 
@@ -113,7 +113,6 @@ const managedTicketType = storedDoc("conventionTicketTypes").pick(
   "priceCents",
   "sortOrder",
   "capacity",
-  "confirmedCount",
   "admissionStartDate",
   "admissionEndDate",
   "saleStartDate",
@@ -122,14 +121,15 @@ const managedTicketType = storedDoc("conventionTicketTypes").pick(
 );
 
 // The organizer's full list, with the per-type lock the settings UI needs
-// (a priced type with any order keeps its price). `now` is the client's
-// clock, as in listPublicTicketTypes.
+// (a priced type with any order keeps its price). The client judges each sale
+// window, as in listPublicTicketTypes.
 export const listTicketTypesForOrganizer = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: { conventionId: v.id("conventions") },
   returns: v.array(
     managedTicketType.extend({
+      confirmedCount: v.number(),
       effectiveSaleEndDate: v.number(),
-      onSale: v.boolean(),
+      salesOpen: v.boolean(),
       priceLocked: v.boolean(),
     }),
   ),
@@ -138,13 +138,13 @@ export const listTicketTypesForOrganizer = query({
       ctx,
       args.conventionId,
     );
-    const now = args.now;
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
     return await Promise.all(
       ticketTypes.map(async (ticketType) => ({
         ...project(managedTicketType, ticketType),
+        confirmedCount: await seatsTaken(ctx, ticketType._id),
         effectiveSaleEndDate: effectiveSaleEnd(ticketType, convention),
-        onSale: isTicketTypeOnSale(convention, ticketType, now),
+        salesOpen: ticketSalesOpen(convention),
         priceLocked: await ticketTypeHasOrders(ctx, ticketType._id),
       })),
     );
@@ -208,7 +208,6 @@ export const createTicketType = mutation({
           ? 0
           : existing[existing.length - 1]!.sortOrder + 1,
       capacity: inputs.capacity,
-      confirmedCount: 0,
       admissionStartDate: inputs.admissionStartDate,
       admissionEndDate: inputs.admissionEndDate,
       saleStartDate: inputs.saleStartDate,
@@ -245,7 +244,7 @@ export const updateTicketType = mutation({
     }
     if (
       inputs.capacity !== undefined &&
-      inputs.capacity < ticketType.confirmedCount
+      inputs.capacity < (await seatsTaken(ctx, ticketType._id))
     ) {
       throw userError(
         "Ticket capacity cannot be lower than its confirmed badge count",
@@ -262,6 +261,11 @@ export const updateTicketType = mutation({
       saleEndDate: inputs.saleEndDate,
       updatedAt: Date.now(),
     });
+    if (inputs.capacity !== ticketType.capacity)
+      await resizeSeats(ctx, {
+        _id: ticketType._id,
+        capacity: inputs.capacity,
+      });
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return ticketType._id;
   },
@@ -278,6 +282,7 @@ export const deleteTicketType = mutation({
     );
     requireConventionEditable(convention);
     await requireTicketTypeDeletable(ctx, args.ticketTypeId);
+    await deleteSeats(ctx, args.ticketTypeId);
     await ctx.db.delete("conventionTicketTypes", args.ticketTypeId);
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return args.ticketTypeId;

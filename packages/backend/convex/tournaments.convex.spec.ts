@@ -26,8 +26,9 @@ import {
   specPublicCode,
   reviewAndDrop,
   storedStandings,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
-import { USER_PUBLIC_CODE_COUNTER_KEY } from "./model/users";
 import { createConvexTest } from "./specHelpers.runtime";
 import { tournamentLifecycles } from "./validators";
 
@@ -52,7 +53,6 @@ test("listPublic returns future public tournaments in start date order", async (
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
 
@@ -163,7 +163,6 @@ test("getPublicTournament hides private and unpublished events and reports regis
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
 
@@ -233,7 +232,7 @@ test("getPublicTournament hides private and unpublished events and reports regis
         tiebreakRandom: 1,
         updatedAt: now,
       });
-      await ctx.db.patch("tournaments", rows.setupId, {
+      await patchTournament(ctx, rows.setupId, {
         confirmedRegistrationCount: 1,
       });
     },
@@ -331,7 +330,6 @@ test("getPublicTournament keeps private events resolvable for registered players
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 1,
       updatedAt: now,
       name: "Private Live Event",
       visibility: "private",
@@ -398,7 +396,7 @@ test("getPublicTournament keeps private events resolvable for registered players
       participationStatus: undefined,
       updatedAt: Date.now(),
     });
-    await ctx.db.patch("tournaments", seeded.tournamentId, {
+    await patchTournament(ctx, seeded.tournamentId, {
       confirmedRegistrationCount: 0,
       updatedAt: Date.now(),
     });
@@ -461,7 +459,6 @@ test("registerSelf lets a cancelled player rejoin a private event but admits no 
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
       name: "Private Invitational",
       visibility: "private",
@@ -490,7 +487,7 @@ test("registerSelf lets a cancelled player rejoin a private event but admits no 
     if (!playerUser) {
       throw new Error("Seeded player missing");
     }
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       confirmedRegistrationCount: 1,
     });
     const participant2Id = await insertLinkedParticipant(ctx, playerUser._id);
@@ -520,7 +517,7 @@ test("registerSelf lets a cancelled player rejoin a private event but admits no 
     }),
   ).toMatchObject({ entryStatus: "confirmed", participationStatus: "active" });
   expect(
-    (await t.run(async (ctx) => await ctx.db.get("tournaments", tournamentId)))
+    (await t.run(async (ctx) => await tournamentState(ctx, tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
 
@@ -568,7 +565,6 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
     const playerParticipantId = await insertLinkedParticipant(
@@ -728,7 +724,6 @@ test("listForOrganization returns every tournament for one organization, newest 
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
 
@@ -854,7 +849,6 @@ test("listForOrganization reads only the requested lifecycle", async () => {
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
     await ctx.db.insert("tournaments", {
@@ -922,7 +916,6 @@ test("listForOrganization keeps a live event reachable behind a long completed h
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     };
     const inProgress = await ctx.db.insert("tournaments", {
@@ -1267,13 +1260,11 @@ test("updateTournamentDetails stores trimmed markdown and clears it when emptied
     detailsMarkdown: "## Prizes\n\n- 1st: booster box\n",
   });
 
-  const withDetails = await authed.query(
-    api.tournaments.lifecycle.getTournamentSetup,
-    { tournamentId },
-  );
-  expect(withDetails.tournament.detailsMarkdown).toBe(
-    "## Prizes\n\n- 1st: booster box",
-  );
+  const details = () =>
+    authed.query(api.tournaments.lifecycle.getDetailsMarkdown, {
+      tournamentId,
+    });
+  expect(await details()).toBe("## Prizes\n\n- 1st: booster box");
 
   // Details stay editable after the tournament starts, unlike core setup.
   await authed.mutation(api.tournaments.lifecycle.publishTournament, {
@@ -1288,11 +1279,10 @@ test("updateTournamentDetails stores trimmed markdown and clears it when emptied
     tournamentId,
     detailsMarkdown: "   \n\n  ",
   });
-  const cleared = await authed.query(
-    api.tournaments.lifecycle.getTournamentSetup,
-    { tournamentId },
-  );
-  expect(cleared.tournament.detailsMarkdown).toBeUndefined();
+  expect(await details()).toBeNull();
+  await expect(
+    t.query(api.tournaments.lifecycle.getDetailsMarkdown, { tournamentId }),
+  ).rejects.toThrow();
 
   await expect(
     t.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
@@ -1371,14 +1361,6 @@ test("tournament creation assigns random, unique public codes", async () => {
     expect(code).toMatch(PUBLIC_CODE_SHAPE);
   }
   expect(new Set(codes).size).toBe(codes.length);
-  // No counter row backs them any more; only users still number theirs
-  // (seedOrganizer draws the organizer's own code from that allocator).
-  const counterKeys = await t.run(async (ctx) =>
-    (await ctx.db.query("appCounters").collect()).map((row) => row.key),
-  );
-  expect(
-    counterKeys.filter((key) => key !== USER_PUBLIC_CODE_COUNTER_KEY),
-  ).toEqual([]);
 });
 
 test("createTournamentWithPhases can mark a tournament as a test event", async () => {
@@ -1671,7 +1653,7 @@ test("seedTestPlayers fills only remaining active registration seats", async () 
       tiebreakRandom: 1,
       updatedAt: now,
     });
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       confirmedRegistrationCount: 1,
     });
   });
@@ -1751,7 +1733,7 @@ test("seedTestPlayers count is seats to add, not a target total", async () => {
       tiebreakRandom: 1,
       updatedAt: now,
     });
-    await ctx.db.patch("tournaments", tournamentId, {
+    await patchTournament(ctx, tournamentId, {
       confirmedRegistrationCount: 1,
     });
   });
@@ -3215,7 +3197,9 @@ test("rewinding round one ignores byes, clears the timer, and returns to upcomin
     { tournamentId },
   );
   expect(after.tournament.lifecycle).toBe("upcoming");
-  expect(after.tournament.roundTimer).toBeUndefined();
+  expect(
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
+  ).toBeUndefined();
   expect(after.phases[0].phaseStatus).toBe("upcoming");
   expect(after.phases[0].phaseCurrentRound).toBeUndefined();
   await t.run(async (ctx) => {

@@ -1,4 +1,4 @@
-import { useLiveEntryCheckout } from "@paper-pairings/core";
+import { useLiveEntryCheckout } from "@paper-pairings/core/player-writes";
 import { usePlayerConnection } from "./player-connection";
 import { ConvexError } from "convex/values";
 import { useIsFocused, useRouter } from "expo-router";

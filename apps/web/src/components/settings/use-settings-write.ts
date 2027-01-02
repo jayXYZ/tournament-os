@@ -1,5 +1,5 @@
 import { useBlocker } from '@tanstack/react-router'
-import { useLivePlayerWrite } from '@paper-pairings/core'
+import { useLivePlayerWrite } from '@paper-pairings/core/player-writes'
 import { useAppAuth } from '@/lib/use-app-auth'
 
 type Write = ReturnType<typeof useLivePlayerWrite>

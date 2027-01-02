@@ -14,9 +14,12 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { registrationForOrder } from "./model/paidEvents";
+import { tournamentClock, type TournamentClock } from "./model/clock";
+import { detailsMarkdown } from "./model/eventDetails";
+import { mintUserPublicCode, PUBLIC_CODE_LENGTH } from "./model/publicCodes";
+import { deleteSeats, resizeSeats, seatsTaken } from "./model/seats";
 import { standingsHistory, standingsInRankOrder } from "./model/standings";
-import { nextUserPublicCode } from "./model/users";
-import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
+import { changeWaitlist, waitlistState } from "./model/waitlistState";
 import type schema from "./schema";
 
 // Resolves to whatever `call` rejected with, so a refused mutation runs once
@@ -30,6 +33,85 @@ export async function rejection(call: Promise<unknown>): Promise<unknown> {
     },
     (error: unknown) => error,
   );
+}
+
+// A tournament with the counts, waitlist, clock and details stored beside it.
+export async function tournamentState(ctx: QueryCtx, id: Id<"tournaments">) {
+  const tournament = await ctx.db.get("tournaments", id);
+  return (
+    tournament && {
+      ...(await waitlistState(ctx, tournament)),
+      ...(await tournamentClock(ctx, id)),
+      ...tournament,
+      confirmedRegistrationCount: await seatsTaken(ctx, id),
+      detailsMarkdown: await detailsMarkdown(ctx, id),
+    }
+  );
+}
+
+type TournamentPatch = Partial<
+  Omit<Doc<"tournaments">, "_id" | "_creationTime">
+> &
+  Partial<Parameters<Parameters<typeof changeWaitlist>[2]>[0]> &
+  Partial<TournamentClock> & { confirmedRegistrationCount?: number };
+
+// For rawSeed: patches the tournament and whatever is stored beside it.
+export async function patchTournament(
+  ctx: MutationCtx,
+  id: Id<"tournaments">,
+  patch: TournamentPatch,
+) {
+  const {
+    confirmedRegistrationCount,
+    lastTicket,
+    closedThrough,
+    openOffers,
+    offerGeneration,
+    roundTimer,
+    reminderClock,
+    progressionRevision,
+    ...fields
+  } = patch;
+  await ctx.db.patch("tournaments", id, fields);
+  const queue = defined({
+    lastTicket,
+    closedThrough,
+    openOffers,
+    offerGeneration,
+  });
+  if (Object.keys(queue).length) await changeWaitlist(ctx, id, () => queue);
+  const clock = defined({ roundTimer, reminderClock, progressionRevision });
+  if (Object.keys(clock).length) {
+    const row = await ctx.db
+      .query("tournamentClocks")
+      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", id))
+      .unique();
+    if (!row) throw new Error("No clock has run in this tournament");
+    await ctx.db.patch("tournamentClocks", row._id, clock);
+  }
+  if (confirmedRegistrationCount !== undefined)
+    await seedSeatsTaken(
+      ctx,
+      (await ctx.db.get("tournaments", id))!,
+      confirmedRegistrationCount,
+    );
+}
+
+function defined<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+// For rawSeed: seats taken by no one in particular.
+export async function seedSeatsTaken(
+  ctx: MutationCtx,
+  owner: Parameters<typeof resizeSeats>[1],
+  taken: number,
+) {
+  await deleteSeats(ctx, owner._id);
+  await ctx.db.insert("seatCounts", { ownerId: owner._id, shard: 0, taken });
+  await resizeSeats(ctx, owner);
 }
 
 // The standings an entrant sees, joined the way the apps join them
@@ -151,9 +233,8 @@ export function playerIdentity(playerNumber: number) {
 }
 
 // Seeds the organizer user, with an owned active organization, that every
-// suite starts from. By default the organizer's code comes from the allocator
-// upsertUser numbers accounts from (1 in a fresh test), so accounts later
-// created through upsertMe or registerSelf never share it. Suites that also
+// suite starts from. By default the organizer's code is a random one, as
+// upsertUser gives an account. Suites that also
 // seed players by hand pass a publicCode above their players' range so the
 // manually assigned codes never collide.
 export async function seedOrganizer(
@@ -164,7 +245,7 @@ export async function seedOrganizer(
     const now = Date.now();
     const userId = await ctx.db.insert("users", {
       tokenIdentifier: organizerIdentity.tokenIdentifier,
-      publicCode: publicCode ?? (await nextUserPublicCode(ctx, now)),
+      publicCode: publicCode ?? (await mintUserPublicCode(ctx)),
       email: organizerIdentity.email,
       name: organizerIdentity.name,
       updatedAt: now,
