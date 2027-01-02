@@ -127,7 +127,8 @@ test('Standard refuses an illegal draft and preserves the player submission afte
   // Suggestions come from the downloaded catalog, never from Scryfall.
   const scryfall: Array<string> = []
   owner.on('request', (request) => {
-    if (new URL(request.url()).hostname.endsWith('scryfall.com'))
+    const { hostname } = new URL(request.url())
+    if (hostname === 'scryfall.com' || hostname.endsWith('.scryfall.com'))
       scryfall.push(request.url())
   })
   // Typed text is offered as it is, so the capital proves it was found.
