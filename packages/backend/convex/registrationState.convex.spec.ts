@@ -609,6 +609,57 @@ describe("a scheduled closing", () => {
     });
   });
 
+  test("can be set on creation, standalone or at a convention", async () => {
+    const { t, owner, organizationId, reach } = await setup();
+    const { createConvention, publishConvention } = api.conventions.lifecycle;
+    const conventionId = await owner.mutation(createConvention, {
+      organizationId,
+      name: "Spring weekend",
+      startDate: NOW,
+      endDate: START + 24 * HOUR,
+      playerCapacity: 20,
+    });
+    await owner.mutation(publishConvention, { conventionId });
+    const event = {
+      name: "Main Event",
+      startDate: START,
+      registrationClosesAt: CLOSES,
+      playerCapacity: 8,
+      format: "standard" as const,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" as const }],
+    };
+    const ids = [
+      await owner.mutation(lifecycle.createTournamentWithPhases, {
+        organizationId,
+        ...event,
+      }),
+      await owner.mutation(
+        api.conventions.events.createTournamentForConvention,
+        { conventionId, ...event },
+      ),
+    ];
+    for (const tournamentId of ids)
+      await owner.mutation(lifecycle.publishTournament, { tournamentId });
+    const states = () =>
+      t.run((ctx) =>
+        Promise.all(
+          ids.map(
+            async (id) => (await ctx.db.get("tournaments", id))!.registration,
+          ),
+        ),
+      );
+    expect(await states()).toEqual(["open", "open"]);
+    await reach(CLOSES);
+    expect(await states()).toEqual(["closed", "closed"]);
+    await expect(
+      owner.mutation(lifecycle.createTournamentWithPhases, {
+        organizationId,
+        ...event,
+        registrationClosesAt: START + 1,
+      }),
+    ).rejects.toThrow("can't close after");
+  });
+
   test("does nothing once moved or cleared", async () => {
     const moved = await closing();
     await moved.edit({ registrationClosesAt: CLOSES + HOUR });
