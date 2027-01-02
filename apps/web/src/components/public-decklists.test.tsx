@@ -26,8 +26,10 @@ vi.mock('./player-controller/use-player-tournament-access', () => ({
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useMyDecklist: saved,
-  useCardCatalog: () => null,
   usePreviousDecklists: previous,
+}))
+vi.mock('@paper-pairings/core/card-catalog', () => ({
+  useCardCatalog: () => null,
 }))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => <>{children}</>,

@@ -89,9 +89,11 @@ vi.mock("@paper-pairings/core", async (original) => ({
   usePlayerTournamentAccess: mocks.access,
   useJoinCode: mocks.joinCode,
   useSeriesPage: mocks.series,
-  useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
+  useLivePlayerWrite: () => mocks.write,
 }));
 const event: PlayerTournamentEvent = {
   tournament: {

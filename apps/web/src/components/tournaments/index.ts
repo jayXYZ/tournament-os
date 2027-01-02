@@ -17,23 +17,23 @@ export type {
   TournamentBasicsValue,
 } from './tournament-fields'
 export {
-  activeTournamentLifecycles,
-  endedTournamentLifecycles,
   formatTournamentDateLong,
   formatTournamentDateShort,
   formatTournamentStartLong,
   formatTournamentStartShort,
-  isTournamentEnded,
   toDatetimeLocalValue,
   TournamentLifecycleBadge,
   TournamentStatusBadge,
   TournamentVisibilityBadge,
   tournamentVisibilities,
 } from './tournament-display'
-export type {
-  TournamentLifecycle,
-  TournamentVisibility,
-} from './tournament-display'
+export type { TournamentVisibility } from './tournament-display'
+export {
+  activeTournamentLifecycles,
+  endedTournamentLifecycles,
+  isTournamentEnded,
+} from './tournament-lifecycle'
+export type { TournamentLifecycle } from './tournament-lifecycle'
 export { TournamentTable, publicItems } from './tournament-table'
 export {
   parseTournamentTableSearch,

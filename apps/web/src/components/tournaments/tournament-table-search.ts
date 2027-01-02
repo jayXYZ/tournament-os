@@ -2,10 +2,10 @@ import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-ut
 import {
   activeTournamentLifecycles,
   tournamentLifecycleValues,
-} from './tournament-display'
+} from './tournament-lifecycle'
 import type { ColumnFiltersState } from '@tanstack/react-table'
 import type { TournamentFormat } from '@paper-pairings/shared/tournament-creation-utils'
-import type { TournamentLifecycle } from './tournament-display'
+import type { TournamentLifecycle } from './tournament-lifecycle'
 import type { TournamentTableVariant } from './tournament-table'
 import type { DateRangeFilterValue } from '@/components/ui/data-table'
 
