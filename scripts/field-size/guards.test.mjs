@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { diskUsage, retrySetup } from "./guards.mjs";
+import { CommandTimeout, diskUsage, retrySetup } from "./guards.mjs";
 
 const failure = (code) => Object.assign(Error(code), { code });
 
@@ -32,6 +32,14 @@ test("adds up every root, including nested files", (t) => {
   assert.equal(diskUsage(root, root), size * 2);
 });
 
+test("does not follow links out of a root", (t) => {
+  const root = directory(t);
+  const elsewhere = directory(t);
+  const size = diskUsage(root);
+  fs.symlinkSync(elsewhere, join(root, "link"));
+  assert(diskUsage(root) < size + 64);
+});
+
 test("skips a file deleted between the listing and the stat", (t) => {
   const root = directory(t);
   intercept(t, "lstatSync", join(root, "doomed"), "ENOENT");
@@ -55,10 +63,11 @@ test("throws when usage is unknown", (t) => {
 
 test("retries a setup timeout once", async (t) => {
   t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {});
   let attempts = 0;
   const result = await retrySetup(
     async (run) => {
-      if (++attempts === 1) throw failure("ETIMEDOUT");
+      if (++attempts === 1) throw new CommandTimeout();
       return await run("env");
     },
     async (env) => env + " ran",
@@ -70,9 +79,9 @@ test("retries a setup timeout once", async (t) => {
   await assert.rejects(
     retrySetup(async () => {
       attempts++;
-      throw failure("ETIMEDOUT");
+      throw new CommandTimeout();
     }),
-    { code: "ETIMEDOUT" },
+    CommandTimeout,
   );
   assert.equal(attempts, 2);
 });
@@ -82,9 +91,10 @@ test("never retries other failures or a run that started", async () => {
   await assert.rejects(
     retrySetup(async () => {
       attempts++;
-      throw failure("EACCES");
+      // Cleanup can time out too, after hiding the error that led to it.
+      throw failure("ETIMEDOUT");
     }),
-    { code: "EACCES" },
+    { code: "ETIMEDOUT" },
   );
   await assert.rejects(
     retrySetup(
@@ -93,15 +103,17 @@ test("never retries other failures or a run that started", async () => {
         await run();
       },
       async () => {
-        throw failure("ETIMEDOUT");
+        throw new CommandTimeout();
       },
     ),
-    { code: "ETIMEDOUT" },
+    CommandTimeout,
   );
   assert.equal(attempts, 2);
 });
 
-test("never retries after a stop signal", async () => {
+test("never retries after a stop, but does after an earlier soft failure", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {});
   let attempts = 0;
   const before = process.exitCode;
   try {
@@ -109,12 +121,22 @@ test("never retries after a stop signal", async () => {
       retrySetup(async () => {
         attempts++;
         process.exitCode = 130;
-        throw failure("ETIMEDOUT");
+        throw new CommandTimeout();
       }),
-      { code: "ETIMEDOUT" },
+      CommandTimeout,
     );
+    assert.equal(attempts, 1);
+
+    process.exitCode = 1;
+    await assert.rejects(
+      retrySetup(async () => {
+        attempts++;
+        throw new CommandTimeout();
+      }),
+      CommandTimeout,
+    );
+    assert.equal(attempts, 3);
   } finally {
     process.exitCode = before;
   }
-  assert.equal(attempts, 1);
 });

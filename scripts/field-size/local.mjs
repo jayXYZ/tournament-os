@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
-import { diskUsage, retrySetup } from "./guards.mjs";
+import { CommandTimeout, diskUsage, retrySetup } from "./guards.mjs";
 
 const port = Number(process.env.FIELD_PORT ?? 43781);
 if (!Number.isInteger(port) || port < 1024 || port > 65534)
@@ -131,7 +131,7 @@ async function attempt(
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let peak = 0;
-  const guard = setInterval(() => {
+  function checkDisk() {
     try {
       peak = Math.max(peak, diskUsage(cwd, scratch));
     } catch (error) {
@@ -142,7 +142,9 @@ async function attempt(
       console.error("Disposable data exceeded 1 GiB");
       stop();
     }
-  }, 1000);
+  }
+  const guard = setInterval(checkDisk, 1000);
+  let timedOut = false;
   try {
     for (let i = 0; i < 100; i++) {
       if (backend.exitCode !== null || backend.signalCode) throw Error(tail);
@@ -227,14 +229,14 @@ async function attempt(
         maxBuffer: 64 * 1024 * 1024,
         stdio: "pipe",
       });
-      if (result.error) {
-        // Without the output, a timeout gives no clue where the command hung.
-        const { code, message } = result.error;
-        throw Object.assign(
-          Error([message, result.stdout, result.stderr].join("\n")),
-          { code },
+      if (result.error?.code === "ETIMEDOUT") {
+        timedOut = true;
+        // The output is the only clue to where the command hung.
+        throw new CommandTimeout(
+          [result.error.message, result.stdout, result.stderr].join("\n"),
         );
       }
+      if (result.error) throw result.error;
       if (result.status !== 0) throw Error(result.stderr);
       // Convex data writes only a diagnostic for an empty table, even
       // with JSON requested. Require that diagnostic before accepting [].
@@ -343,7 +345,17 @@ async function attempt(
     clearInterval(guard);
     killGroup();
     await stopped;
-    // A signal that arrived during a blocking command is delivered by now.
+    // Blocking commands hold up signals, backend output and the disk guard.
+    // Let the first two arrive, then measure what the guard missed.
+    await sleep(50);
+    checkDisk();
+    if (timedOut)
+      // SIGKILL means it was still running when this stopped it.
+      console.error(
+        "Backend exit:",
+        backend.signalCode ?? backend.exitCode,
+        tail,
+      );
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     backend.stderr.destroy();

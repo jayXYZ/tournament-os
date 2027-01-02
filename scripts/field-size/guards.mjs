@@ -22,9 +22,13 @@ export function diskUsage(...roots) {
   return roots.reduce((sum, root) => sum + blocks(root), 0) / 2;
 }
 
+// A command that hit its time limit. The only failure worth a second setup.
+export class CommandTimeout extends Error {}
+
 // Runs `attempt(run)`, and once more from scratch if a command timed out
 // before `run` started. Once it has started, a second attempt could hide a
-// real failure. A stop signal sets the exit code and also rules one out.
+// real failure. Exit code 130 means a stop signal or the disk guard ended the
+// first attempt, which also rules one out.
 export async function retrySetup(attempt, run) {
   let started = false;
   const tracked = (env) => {
@@ -34,9 +38,16 @@ export async function retrySetup(attempt, run) {
   try {
     return await attempt(tracked);
   } catch (error) {
-    if (started || error.code !== "ETIMEDOUT" || process.exitCode) throw error;
-    console.error("Setup timed out. Retrying once on a fresh backend.");
+    if (
+      started ||
+      !(error instanceof CommandTimeout) ||
+      process.exitCode === 130
+    )
+      throw error;
     console.error(error.message);
+    // On GitHub this prefix also puts the line on the run's summary page.
+    const prefix = process.env.GITHUB_ACTIONS ? "::warning::" : "";
+    console.log(prefix + "Setup timed out. Retrying once on a fresh backend.");
   }
   return await attempt(tracked);
 }

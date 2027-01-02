@@ -69,8 +69,9 @@ curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
 
 The `rehearsals` job runs on the plain runner instead, because the image lacks
 `pdftotext`. If setting up its local Convex backend times out, the job prints
-the command's output and retries once on a fresh backend. Look for `Setup timed
-out` in the log, even in a passing run. The cause of that hang is still unknown.
+the command's output and retries once on a fresh backend. The run page then
+shows a `Setup timed out` warning, even if the job passes. The cause of that
+hang is still unknown.
 
 With [uv](https://docs.astral.sh/uv/) installed, run both linters from the root:
 
