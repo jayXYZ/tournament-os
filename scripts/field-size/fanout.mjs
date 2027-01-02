@@ -275,12 +275,14 @@ async function rehearse({ client, access, functionLogs }) {
       [pageViewers, EVENT, (v) => v.timer === kind],
       [watching.staff, BOARD, (v) => v.timer === kind],
     ];
-    const clocked = [EVENT, BOARD, MY_MATCH];
-    const started = await step(
+    // The first start also marks the round as started, so its other queries
+    // rerun. After that the clock changes alone, and only these show it.
+    const clocked = [EVENT, BOARD];
+    await step(
       "start timer",
       write(() => owner.mutation(timer.startTimer, event)),
       clock("running"),
-      { all: clocked },
+      { all: [...clocked, MY_MATCH] },
     );
     const paused = await step(
       "pause timer",
@@ -295,15 +297,16 @@ async function rehearse({ client, access, functionLogs }) {
       { all: clocked },
     );
 
-    // The three clock changes invalidate the same subscriptions. A different
-    // count means the log of one of them was cut off.
+    // More here means another query started reading the clock. Less means the
+    // log was cut off.
     const reruns = (rows) =>
       Object.entries(rows)
         .filter(([name]) => held[name])
         .map(([name, row]) => [name, row.runs + row.cached])
         .sort();
-    assert.deepEqual(reruns(paused), reruns(started));
-    assert.deepEqual(reruns(resumed), reruns(started));
+    const shows = clocked.map((name) => [name, held[name]]).sort();
+    assert.deepEqual(reruns(paused), shows);
+    assert.deepEqual(reruns(resumed), shows);
 
     await step(
       "score the rest in bulk",

@@ -6,8 +6,9 @@ import {
 import moment from "moment-timezone";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
+import { hasSeats } from "./seats";
 import { requestNextSession } from "./series";
 import { validStartDate } from "./tournaments";
 
@@ -17,7 +18,6 @@ type OnDemandState = Pick<
   | "onDemand"
   | "lifecycle"
   | "pendingCleanup"
-  | "confirmedRegistrationCount"
   | "playerCapacity"
   | "seriesId"
 >;
@@ -98,12 +98,15 @@ export async function scheduleOnDemandHours(
 // Whether an on-demand event (CONTEXT.md "On-demand Event") has the field it
 // was waiting for. Only confirmed seats count: an application or an unpaid
 // order never starts play.
-export function onDemandFieldComplete(tournament: OnDemandState) {
+export async function onDemandFieldComplete(
+  ctx: QueryCtx,
+  tournament: OnDemandState,
+) {
   return (
     tournament.lifecycle === "upcoming" &&
     onDemandHours(tournament) !== null &&
     tournament.pendingCleanup === undefined &&
-    tournament.confirmedRegistrationCount >= tournament.playerCapacity
+    !(await hasSeats(ctx, tournament))
   );
 }
 
@@ -115,7 +118,7 @@ export async function requestOnDemandStart(
   ctx: MutationCtx,
   tournament: OnDemandState,
 ) {
-  if (!onDemandFieldComplete(tournament)) return;
+  if (!(await onDemandFieldComplete(ctx, tournament))) return;
   // Asked for separately, so whatever holds or fails this start never turns
   // the next player away.
   await requestNextSession(ctx, tournament);

@@ -286,9 +286,8 @@ export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
     // Human-facing, URL-safe player identifier so profile URLs never expose the
-    // Convex document id. Allocated from a counter at creation (see
-    // model/users.ts) — unlike event codes, which are random (see
-    // model/publicCodes.ts) — and the stable key of each tiebreakRandom.
+    // Convex document id. A random number (model/publicCodes.ts), and the
+    // stable key of each tiebreakRandom.
     publicCode: v.number(),
     // Whether the public profile page (users/$publicCode) is visible to anyone.
     // Optional: readers treat a missing value as "public" (see getPublicPlayer),
@@ -803,7 +802,8 @@ export default defineSchema({
     // only direct sales; turning review off stores false.
     registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
-    // never has to read ticket descriptions.
+    // never has to read ticket descriptions. A sale writes it only when it
+    // takes a pass's last seat.
     availableTicketWindows: v.array(
       v.object({
         ticketTypeId: v.id("conventionTicketTypes"),
@@ -819,9 +819,6 @@ export default defineSchema({
     // window is refundDeadline ?? startDate (paidEntryRefundWindowOpen in
     // model/payments.ts) so an attendee can never self-refund mid-con.
     refundDeadline: v.optional(v.number()),
-    detailsMarkdown: v.optional(v.string()),
-    // Confirmed badges occupy capacity (mirror of the tournament counter).
-    confirmedRegistrationCount: v.number(),
     updatedAt: v.number(),
   })
     .index("by_publicCode", ["publicCode"])
@@ -885,9 +882,8 @@ export default defineSchema({
     sortOrder: v.number(),
     // Per-type cap, inside the convention's global playerCapacity; absent =
     // bounded only by the global cap. Confirmed badges of this type occupy
-    // it (the webhook seat decision and badge exits keep it in step).
+    // it, counted in seatCounts.
     capacity: v.optional(v.number()),
-    confirmedCount: v.number(),
     // The days this pass admits (epoch ms, within the convention's range);
     // both absent = the whole convention. The badge-gate day check and the
     // sale-end default read it.
@@ -997,6 +993,9 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_publicCode", ["publicCode"]),
 
+  // Settings and lifecycle only. Nearly every query of an event reads this
+  // document, and a write reruns them all, so what changes as players register
+  // or a clock runs has its own table below, and so does long text.
   tournaments: defineTable({
     name: v.string(),
     // Random URL identity (CONTEXT.md "Public Code", model/publicCodes.ts):
@@ -1050,8 +1049,6 @@ export default defineSchema({
     ),
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
-    // Distinguish a return to the same step after a rewind or timer reset.
-    progressionRevision: v.optional(v.number()),
     // Revoke reviews of a promoted round without binding them to the clock.
     standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
@@ -1087,10 +1084,6 @@ export default defineSchema({
     registrationRequiresApproval: v.boolean(),
     inviteOnly: v.optional(v.boolean()),
     automaticWaitlist: v.optional(v.boolean()),
-    lastTicket: v.optional(v.number()),
-    closedThrough: v.optional(v.number()),
-    openOffers: v.optional(v.number()),
-    offerGeneration: v.optional(v.number()),
     registrationFields: v.optional(registrationFields),
     // Entry fee in integer USD cents; absent means the event is free and the
     // whole paid-registration flow keys off its presence. Setting it requires
@@ -1105,27 +1098,13 @@ export default defineSchema({
     // refund. Absent means refunds run until the tournament starts. Only
     // meaningful — and only settable — while entryFeeCents is set.
     refundDeadline: v.optional(v.number()),
-    // Organizer-authored event details (description, prizes, logistics) as
-    // markdown, rendered on the public tournament page. Absent means the
-    // organizer has not written any.
-    detailsMarkdown: v.optional(v.string()),
-    // Confirmed entries occupy capacity and remain part of the historical
-    // field even after a later competitive drop or elimination.
-    confirmedRegistrationCount: v.number(),
     // Deterministic seed for pairing's within-bracket shuffle and each
     // registration's tiebreakRandom, so pairings are reproducible and
     // auditable.
     seed: v.number(),
-    // Live timer for the current round, or for deck building before one (no
-    // roundId then); absent = no timer running. Lives here
-    // rather than on the round because only one timer can be live per
-    // tournament and every surface already subscribes to this doc. Cleared
-    // when its round completes.
-    roundTimer: v.optional(tournamentRoundTimerValidator),
+    reminderMinutes: v.optional(v.number()),
     // Organizer default round length in ms, pre-filling the timer start
     // control. Absent means the app default (see timer-utils).
-    reminderMinutes: v.optional(v.number()),
-    reminderClock: v.optional(v.id("domainEvents")),
     roundDurationMs: v.optional(v.number()),
     // Deck building length after a draft. Absent means the app default.
     buildDurationMs: v.optional(v.number()),
@@ -1202,11 +1181,54 @@ export default defineSchema({
       "meetingTable",
     ]),
 
-  appCounters: defineTable({
-    key: v.string(),
-    nextValue: v.number(),
-    updatedAt: v.number(),
-  }).index("by_key", ["key"]),
+  // Organizer-authored details (description, prizes, logistics) as markdown,
+  // at most 20,000 characters. No row means none were written. Read only where
+  // they are shown, edited or copied (model/eventDetails.ts).
+  eventDetails: defineTable({
+    ownerId: v.union(v.id("tournaments"), v.id("conventions")),
+    markdown: v.string(),
+  }).index("by_ownerId", ["ownerId"]),
+
+  // Confirmed entries or badges, split over several rows so that players
+  // registering together rarely write the same one. Each row may hold only its
+  // own share of the capacity, so no set of them can oversell. Write through
+  // model/seats.ts. A confirmed entry keeps its seat after a later drop or
+  // elimination. A missing row counts as zero.
+  seatCounts: defineTable({
+    ownerId: v.union(
+      v.id("tournaments"),
+      v.id("conventions"),
+      v.id("conventionTicketTypes"),
+    ),
+    shard: v.number(),
+    taken: v.number(),
+  }).index("by_ownerId_and_shard", ["ownerId", "shard"]),
+
+  // The queue of an event with an automatic waitlist (model/waitlistState.ts).
+  // No row reads as all zeros.
+  waitlists: defineTable({
+    tournamentId: v.id("tournaments"),
+    lastTicket: v.number(),
+    // Tickets up to this one lapsed when registration closed.
+    closedThrough: v.number(),
+    // Seats offered to a player who hasn't paid yet.
+    openOffers: v.number(),
+    // Offers made before the last closing carry an earlier number.
+    offerGeneration: v.number(),
+  }).index("by_tournamentId", ["tournamentId"]),
+
+  // The live clock (model/clock.ts). No row means it never ran.
+  tournamentClocks: defineTable({
+    tournamentId: v.id("tournaments"),
+    // For the current round, or for deck building before one (no roundId
+    // then). Absent = no timer. Only one can be live per tournament. Cleared
+    // when its round completes.
+    roundTimer: v.optional(tournamentRoundTimerValidator),
+    // The fact current reminders follow.
+    reminderClock: v.optional(v.id("domainEvents")),
+    // Distinguish a return to the same step after a rewind or timer reset.
+    progressionRevision: v.number(),
+  }).index("by_tournamentId", ["tournamentId"]),
 
   // The durable competitor identity registrations belong to (CONTEXT.md
   // "Participant"): at most one linked user account per participant, exactly

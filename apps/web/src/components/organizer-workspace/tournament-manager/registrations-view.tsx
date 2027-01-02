@@ -36,10 +36,7 @@ import { registrationStatusTone } from './player/registration-status'
 import type { Mode } from './conduct/conduct-dialog'
 import type { PairingsBoard } from './pairings-board'
 import type { RegistrationRow } from './player/registration-actions'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
 import type { StatusTone } from '@/components/shared/status-dot'
 import type { DataTableColumnDef } from '@/components/ui/data-table'
@@ -47,6 +44,7 @@ import type {
   DataTableFilterDef,
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { SharedRegistrationDetails } from '@/components/registration-fields'
 import {
   paymentFilterOptions,
@@ -160,7 +158,7 @@ export function RegistrationsView({
   filter: requestedFilter,
   setFilter,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
   filter: RegistrationFilter | undefined
   setFilter: (value: RegistrationFilter | undefined) => void
 }) {
@@ -464,7 +462,7 @@ export function RegistrationsView({
 // Who is playing once the field is set: "31 playing, 1 out". Before that,
 // registrations against capacity.
 function describeField(
-  tournament: Doc<'tournaments'>,
+  tournament: ManagedTournament,
   field: PairingsBoard['field'] | undefined,
 ) {
   if (tournament.lifecycle !== 'in_progress')
@@ -479,7 +477,7 @@ function describeField(
 function RegistrationSettingsMenu({
   tournament,
 }: {
-  tournament: Doc<'tournaments'> | undefined
+  tournament: ManagedTournament | undefined
 }) {
   const seedTestPlayers = useMutation(api.tournaments.testing.seedTestPlayers)
   const { busy, run } = useBusyAction()
@@ -558,7 +556,7 @@ function getRegistrationColumns({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   actionsDisabled: boolean
@@ -745,7 +743,7 @@ function RegistrationsTable({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   registrations: Array<RegistrationRow> | undefined
@@ -930,7 +928,7 @@ function ManagePlayerMenu({
   registrationOnly: boolean
   live: boolean
   row: RegistrationRow
-  fields: Doc<'tournaments'>['registrationFields']
+  fields: ManagedTournament['registrationFields']
   // True while `row` is a stale search result (a previous term's row kept
   // on screen to avoid flicker — see RegistrationsTable) rather than a
   // confirmed match for what's currently typed. A stale row's identity is

@@ -523,7 +523,6 @@ export async function createTournament(
     decklistRequired: args.decklistRequired,
     enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,
-    confirmedRegistrationCount: 0,
     seed: args.seed ?? Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });

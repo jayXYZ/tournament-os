@@ -940,6 +940,8 @@ budget or CI limit was added.
   or about 6,000 on phones. Those totals and the phone's share come from the
   code and arithmetic, not a measurement. An event that collects decklists adds
   one more query per player, also not measured.
+  Since the clock moved to its own document, only a round's first start still
+  does this ([results](#subscribers-with-a-separate-clock)).
 - **Each result rereads the whole round.** The public match list, the board
   and the pairing list read about 1.27 MiB each. Visitors share one cached
   answer. Organizers do not, so every organizer on the Pairings page adds 2.5
@@ -988,6 +990,22 @@ neighbours. Real browsers would not.
 | Score 959 tables in bulk  | 121, lists and their players   |        185 |    252 |      29.19 |    1,560 / 1,606 / 1,614 |
 | Complete, standings held  | 2, organizers only             |        399 |    189 |       7.20 |      1,116 for the later |
 | Release standings         | 64, players                    |        264 |    126 |       7.30 |      693 / 1,167 / 1,623 |
+
+#### Subscribers with a separate clock
+
+The figures above predate [splitting the event documents](adr/0006-split-event-documents.md).
+The same probe on that change merged with `87e5ee25`, one run at a load of 2–5:
+
+| Step         | Query runs | Cached | Read (MiB) | p50 / p95 / slowest (ms) |
+| ------------ | ---------: | -----: | ---------: | -----------------------: |
+| Start timer  |        329 |    189 |       7.57 |      541 / 1,772 / 2,161 |
+| Pause timer  |         67 |     63 |       2.84 |           62 / 155 / 196 |
+| Resume timer |         67 |     63 |       2.84 |          113 / 157 / 181 |
+
+Pausing and resuming now rerun only the event header and the organizer's board.
+The first start also marks the round as started, so its other queries still
+rerun once. The run counts repeat, but this machine was quieter than in the
+earlier runs, so don't compare the times closely.
 
 ### Late rounds
 

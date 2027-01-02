@@ -9,8 +9,8 @@ import { RegistrationControls } from './registration-controls'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { Root } from 'react-dom/client'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReference } from 'convex/server'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { Route } from '@/routes/admin.tournaments.$tournamentId'
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ vi.mock('convex/react', async (original) => ({
     const name = getFunctionName(ref)
     if (name.endsWith(':getTournamentSetup')) return { tournament, phases: [] }
     if (name.endsWith(':getInviteLink')) return null
+    if (name.endsWith(':getDetailsMarkdown')) return null
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
     if (name.endsWith(':getPendingReviewCount')) return mocks.pending()
     if (name === 'cardCatalog:latest') return null
@@ -77,7 +78,7 @@ const tournament = {
   registration: 'open',
   playerCapacity: 12,
   confirmedRegistrationCount: 1,
-} as Doc<'tournaments'>
+} as ManagedTournament
 let root: Root
 beforeEach(() => {
   vi.stubGlobal(
@@ -153,7 +154,7 @@ test('download uses a fresh server response and close needs confirmation', async
     .spyOn(HTMLAnchorElement.prototype, 'click')
     .mockImplementation(() => {})
   function render(
-    lifecycle: Doc<'tournaments'>['lifecycle'],
+    lifecycle: ManagedTournament['lifecycle'],
     confirmedRegistrationCount = 1,
   ) {
     act(() =>

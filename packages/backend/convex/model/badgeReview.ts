@@ -20,11 +20,9 @@ import { createEntryOrder } from "./payments";
 import {
   PENDING_REVIEW_COUNT_CAP,
   adjustConfirmedRegistrationCount,
-  hasCapacityAvailable,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
-  hasTicketTypeCapacity,
   isPaidTicketType,
   requireTicketType,
   requireTicketTypeCapacityAvailable,
@@ -122,15 +120,12 @@ function badgeWaitlistEffect(
 // left to the verb, because a query must not read the clock.
 export function badgeReviewActions(
   convention: Convention,
-  ticketType: Doc<"conventionTicketTypes"> | null,
+  // hasSeats (model/seats.ts) for the convention and the badge's ticket.
+  hasRoom: boolean,
   badge: Badge,
   isGuest: boolean,
 ) {
   const approveEffect = badgeApproveEffect(convention, badge);
-  const hasRoom =
-    ticketType !== null &&
-    hasCapacityAvailable(convention) &&
-    hasTicketTypeCapacity(ticketType);
   return {
     approveEffect: hasRoom ? approveEffect : null,
     // Only capacity stands in the way, so the roster can say so.
@@ -184,8 +179,8 @@ export async function applyForBadge(
   },
 ) {
   requireTicketTypeOnSale(args.convention, args.ticketType);
-  requireBadgeCapacityAvailable(args.convention);
-  requireTicketTypeCapacityAvailable(args.ticketType);
+  await requireBadgeCapacityAvailable(ctx, args.convention);
+  await requireTicketTypeCapacityAvailable(ctx, args.ticketType);
   const badge = await upsertBadgeRow(ctx, {
     ...args,
     entryStatus: "pending",
@@ -212,8 +207,8 @@ export async function approveBadge(
   }
   const ticketType = await requireTicketType(ctx, badge.ticketTypeId);
   requireTicketTypeOnSale(convention, ticketType);
-  requireBadgeCapacityAvailable(convention);
-  requireTicketTypeCapacityAvailable(ticketType);
+  await requireBadgeCapacityAvailable(ctx, convention);
+  await requireTicketTypeCapacityAvailable(ctx, ticketType);
 
   const now = Date.now();
   const log = {
@@ -254,8 +249,8 @@ export async function approveBadge(
     entryStatus: "confirmed",
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, convention, 1, now);
-  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, convention, 1);
+  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1);
 }
 
 // Declines an application, removes a confirmed badge or bars a cancelled one
@@ -279,7 +274,7 @@ export async function rejectBadge(
     updatedAt: now,
   });
   if (previousEntryStatus === "confirmed") {
-    await releaseBadgeSeat(ctx, convention, badge, now);
+    await releaseBadgeSeat(ctx, convention, badge);
   }
   await logConventionAuditEvent(ctx, {
     conventionId: convention._id,

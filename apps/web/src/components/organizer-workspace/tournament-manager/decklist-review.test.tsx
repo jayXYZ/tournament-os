@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, query, paginate } = vi.hoisted(() => ({
@@ -52,7 +53,7 @@ const tournament = {
   decklistRequired: true,
   enforceDecklistLegality: true,
   decklistDeadline: Date.UTC(2027, 0, 1),
-} as Doc<'tournaments'>
+} as ManagedTournament
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -155,7 +156,7 @@ test('publication waits for qualifier fields to save', async () => {
 
 test('the closing time is saved in venue time, cleared, and saved before publishing', async () => {
   const saved = Date.UTC(2027, 0, 1, 17)
-  const show = (fields: Partial<Doc<'tournaments'>>) =>
+  const show = (fields: Partial<ManagedTournament>) =>
     act(() =>
       root.render(
         <TournamentSettingsCard tournament={{ ...tournament, ...fields }} />,
@@ -585,7 +586,7 @@ test('a long list stops loading by itself and shows the verdict at save', () => 
 })
 
 test('publication defaults, private lists, collection off and a locked event', () => {
-  const show = (settings: Partial<Doc<'tournaments'>>) =>
+  const show = (settings: Partial<ManagedTournament>) =>
     act(() =>
       root.render(
         <TournamentSettingsCard tournament={{ ...tournament, ...settings }} />,

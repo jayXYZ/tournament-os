@@ -83,7 +83,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   const draft = liveDraft(board)
   const building = draft?.draftStatus === 'building'
   const timer = activeRoundTimer(board)
-  const revision = board.tournament.progressionRevision ?? 0
+  const revision = board.tournament.progressionRevision
 
   const savedMinutes = String(
     durationMsToMinutes(

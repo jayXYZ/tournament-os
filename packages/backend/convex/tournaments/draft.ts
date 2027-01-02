@@ -51,7 +51,7 @@ export const startDeckBuilding = mutation({
 });
 
 export const undoDraft = mutation({
-  // The tournament's progressionRevision as the organizer saw it, so a late
+  // The clock's progressionRevision as the organizer saw it, so a late
   // request cannot remove a draft seated since.
   args: { ...phaseArgs, expectedRevision: v.number() },
   returns: v.id("tournamentPhases"),

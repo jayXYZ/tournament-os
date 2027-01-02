@@ -15,9 +15,11 @@ import {
   seedOrganizer,
   orderNow,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import * as seats from "./model/seats";
+import { createConvexTest, lastSeatRowFirst } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
+import { seatsTaken } from "./model/seats";
 
 // The badge money path end to end through the shared payment engine:
 // checkout begin/attach, webhook fulfillment with the capacity re-check,
@@ -236,6 +238,36 @@ async function drainScheduler(t: TestConvex<typeof schema>) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 }
 
+test("players paying for badges together use different rows of seats", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, ticketTypeId } = await seedPaidConvention(
+    t,
+    organizationId,
+  );
+  await insertPlayerUser(t, 1);
+  const random = lastSeatRowFirst();
+  const spread = vi.spyOn(seats, "spreadSeats");
+  try {
+    await t
+      .withIdentity(playerIdentity(1))
+      .action(api.payments.checkout.createBadgeCheckout, {
+        conventionId,
+        ticketTypeId,
+      });
+    expect(spread).toHaveBeenCalledTimes(1);
+    await completePayment(t, await latestBadgeOrder(t, conventionId, 1), "one");
+  } finally {
+    random.mockRestore();
+    spread.mockRestore();
+  }
+  const rows = await t.run((ctx) => ctx.db.query("seatCounts").collect());
+  expect(rows.map(({ shard, taken }) => [shard, taken]).sort()).toEqual([
+    [15, 1],
+    [3, 1],
+  ]);
+});
+
 test.each(["failure", "success"])(
   "a completed badge checkout blocks retries until async %s",
   async (outcome) => {
@@ -347,10 +379,7 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
     order: { orderId: order._id, status: "paid" },
   });
   expect(order.status).toBe("paid");
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(1);
+  expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(1);
 });
 
 test("an invite link admits a first-time payer to a private convention, and revoking it mid-checkout strands nobody", async () => {
@@ -437,10 +466,7 @@ test("an invite link admits a first-time payer to a private convention, and revo
     entry: { entryStatus: "confirmed" },
     order: { orderId: order._id, status: "paid" },
   });
-  expect(
-    (await t.run((ctx) => ctx.db.get("conventions", conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(1);
+  expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(1);
 });
 
 test.each(["attached", "detached"])(
@@ -529,10 +555,7 @@ test.each(["attached", "detached"])(
         conventionId,
       }),
     ).toEqual({ repeatDropFeesKept: false });
-    expect(
-      (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
-        ?.confirmedRegistrationCount,
-    ).toBe(1);
+    expect(await t.run((ctx) => seatsTaken(ctx, conventionId))).toBe(1);
   },
 );
 

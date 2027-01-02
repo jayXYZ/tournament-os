@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FormEvent } from 'react'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedConvention } from '@/components/organizer-workspace/managed-event'
 import { formatAdmissionWindow } from '@/components/conventions/convention-display'
 import {
   ENROLLMENT_NAME_MAX_LENGTH,
@@ -33,7 +33,7 @@ import { formatCents } from '@/lib/money'
 export function AddGuestBadgeDialog({
   convention,
 }: {
-  convention: Doc<'conventions'> | undefined
+  convention: ManagedConvention | undefined
 }) {
   const addGuestBadge = useMutation(api.conventions.registrations.addGuestBadge)
   const [open, setOpen] = useState(false)

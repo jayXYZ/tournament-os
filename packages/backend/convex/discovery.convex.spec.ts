@@ -7,9 +7,12 @@ import {
   rawSeed,
   seedOrganizer,
   specPublicCode,
+  patchTournament,
+  seedSeatsTaken,
 } from "./specHelpers";
 import { syncTicketWindow } from "./model/ticketTypes";
 import { createConvexTest } from "./specHelpers.runtime";
+import { setDetailsMarkdown } from "./model/eventDetails";
 
 const paginationOpts = { cursor: null, numItems: 25 };
 const upcoming = { today: 1, paginationOpts };
@@ -22,9 +25,7 @@ async function fixture() {
     visibility: "public",
     isTestEvent: false,
     playerCapacity: 32,
-    confirmedRegistrationCount: 0,
     updatedAt: 1,
-    detailsMarkdown: "Long details",
   } as const;
   const tournament = {
     ...base,
@@ -87,7 +88,6 @@ test("the 101st public event is discoverable by date and format", async () => {
     await t.query(api.conventions.lifecycle.listPublic, dates),
   ]) {
     expect(result.page.map((row) => row.name)).toEqual(["Event 101"]);
-    expect(result.page[0]).not.toHaveProperty("detailsMarkdown");
     expect(result.page[0]).not.toHaveProperty("createdBy");
   }
   let cursor: string | null = null;
@@ -195,7 +195,6 @@ test("a schedule holds the day's events until they start, and conventions until 
             : name === "Cancelled"
               ? { lifecycle: "cancelled" as const }
               : name === "Ended" && { lifecycle: "completed" as const }),
-          confirmedRegistrationCount: name === "Full" ? 32 : 0,
         };
         const conventionId = await ctx.db.insert("conventions", {
           ...convention,
@@ -207,11 +206,18 @@ test("a schedule holds the day's events until they start, and conventions until 
           priceCents: 0,
           sortOrder: 1,
           capacity: 1,
-          confirmedCount: name === "Sold out" ? 1 : 0,
           saleStartDate: name === "Future" ? 201 : 100,
           saleEndDate: name === "Expired" ? 199 : undefined,
           updatedAt: 1,
         });
+        if (name === "Full")
+          await seedSeatsTaken(
+            ctx,
+            { _id: conventionId, playerCapacity: 32 },
+            32,
+          );
+        if (name === "Sold out")
+          await seedSeatsTaken(ctx, { _id: ticketTypeId, capacity: 1 }, 1);
         await syncTicketWindow(ctx, conventionId, ticketTypeId);
         if (name === "Sold out" || name === "Expired") continue;
         await ctx.db.insert("tournaments", { ...tournament, ...event });
@@ -278,10 +284,10 @@ test("a schedule holds the day's events until they start, and conventions until 
 test("a schedule leaves out invite-only events and says how a new entry would join", async () => {
   const { t, tournament, convention } = await fixture();
   await rawSeed(t, "Waitlists with seats confirmed or offered", async (ctx) => {
-    for (const [index, event] of [
+    for (const [index, { taken, openOffers, ...event }] of [
       { name: "Open", automaticWaitlist: true, openOffers: 1 },
       { name: "Offered", automaticWaitlist: true, openOffers: 2 },
-      { name: "No waitlist", confirmedRegistrationCount: 32 },
+      { name: "No waitlist", taken: 32 },
       { name: "Invited", inviteOnly: true },
       // Closed registration doesn't take an event off the list.
       {
@@ -289,14 +295,18 @@ test("a schedule leaves out invite-only events and says how a new entry would jo
         registration: "closed" as const,
         registrationOpensAt: 90,
       },
-    ].entries())
-      await ctx.db.insert("tournaments", {
+    ].entries()) {
+      const id = await ctx.db.insert("tournaments", {
         ...tournament,
-        confirmedRegistrationCount: 30,
         ...event,
         publicCode: specPublicCode(index),
         startDate: 100 + index,
       });
+      await patchTournament(ctx, id, {
+        confirmedRegistrationCount: taken ?? 30,
+        openOffers,
+      });
+    }
     await ctx.db.insert("conventions", {
       ...convention,
       name: "By approval",
@@ -463,7 +473,6 @@ test("a full page of open conventions fits the transaction budget even with larg
           lifecycle: "registration",
           isTestEvent: false,
           playerCapacity: 100,
-          confirmedRegistrationCount: 0,
           updatedAt: 1,
           name: "Con " + i,
           startDate: 1,
@@ -480,7 +489,6 @@ test("a full page of open conventions fits the transaction budget even with larg
             sortOrder: j,
             priceCents: 0,
             description: "x".repeat(12 * 1024),
-            confirmedCount: 0,
             updatedAt: 1,
           });
           availableTicketWindows.push({ ticketTypeId });
@@ -516,7 +524,6 @@ test("player date searches follow a reschedule before the last batch of registra
           registration: "open",
           isTestEvent: false,
           playerCapacity: 1024,
-          confirmedRegistrationCount: 0,
           updatedAt: 1,
           name: "Rescheduled event",
           startDate: 1,
@@ -638,11 +645,9 @@ test("a full page of public children fits the read budget with maximum-size pare
     visibility: "public",
     isTestEvent: false,
     playerCapacity: 32,
-    confirmedRegistrationCount: 0,
     updatedAt: 1,
     name,
     startDate: 1,
-    detailsMarkdown,
   } as const;
   for (let i = 0; i < 25; i++) {
     await rawSeed(t, "One maximum-size parent per tournament", async (ctx) => {
@@ -656,7 +661,7 @@ test("a full page of public children fits the read budget with maximum-size pare
         availableTicketWindows: [],
         badgeRequiredForChildEvents: false,
       });
-      await ctx.db.insert("tournaments", {
+      const tournamentId = await ctx.db.insert("tournaments", {
         ...base,
         lifecycle: "upcoming",
         registration: "open",
@@ -670,6 +675,8 @@ test("a full page of public children fits the read budget with maximum-size pare
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
       });
+      for (const id of [conventionId, tournamentId])
+        await setDetailsMarkdown(ctx, id, detailsMarkdown);
     });
   }
   const result = await t.query(api.tournaments.lifecycle.listPublic, {

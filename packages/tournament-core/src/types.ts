@@ -4,7 +4,7 @@ import type { useLatestStandings } from "./hooks";
 import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 
-export type RoundTimer = NonNullable<Doc<"tournaments">["roundTimer"]>;
+export type RoundTimer = NonNullable<Doc<"tournamentClocks">["roundTimer"]>;
 
 export type MyCurrentMatch = FunctionReturnType<
   typeof api.tournaments.player.getMyCurrentMatch

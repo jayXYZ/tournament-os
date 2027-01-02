@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { fact } from "../outboxValues";
+import { setReminderClock, tournamentClock } from "./clock";
 
 type Fact = Infer<typeof fact>;
 const correlations = new WeakMap<MutationCtx, string>();
@@ -156,10 +157,13 @@ export async function recordFact(
   if (!tournamentId) throw new Error("Expected a tournament");
   const tournament = await ctx.db.get("tournaments", tournamentId);
   if (!tournament || tournament.pendingCleanup) return eventId;
-  if (clock)
-    await ctx.db.patch("tournaments", tournamentId, { reminderClock: eventId });
+  if (clock) await setReminderClock(ctx, tournamentId, eventId);
   const timer =
-    fact.kind === "timer_changed" ? fact.timer : tournament.roundTimer;
+    fact.kind === "timer_changed"
+      ? fact.timer
+      : clock || table
+        ? (await tournamentClock(ctx, tournamentId)).roundTimer
+        : undefined;
   if ((clock || table) && timer?.kind !== "running") return eventId;
   // Preserve F13's synthetic rehearsal without enabling player reminders.
   if (

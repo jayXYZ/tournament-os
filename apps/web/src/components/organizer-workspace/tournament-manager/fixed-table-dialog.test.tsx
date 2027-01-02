@@ -9,6 +9,7 @@ import { UnpairedPlayersPanel } from './pairings/unpaired-players-panel'
 import { RegistrationsView } from './registrations-view'
 import { FixedTableDialog } from './fixed-table-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
@@ -140,7 +141,7 @@ test('the roster shows the request and opens the tagged editor from Manage', asy
               _id: 'event',
               format: 'standard',
               lifecycle: 'in_progress',
-            } as Doc<'tournaments'>
+            } as ManagedTournament
           }
           filter={undefined}
           setFilter={vi.fn()}

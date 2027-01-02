@@ -1,3 +1,4 @@
+import schema from "../schema";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -67,6 +68,7 @@ import {
   managedRound,
   managedPhase,
   storedDoc,
+  managedTournamentView,
 } from "../model/views";
 import {
   participationCountsValidator,
@@ -486,7 +488,12 @@ export const listRoundPlayerLabels = query({
 export const getPairingsBoard = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.object({
-    tournament: managedTournament,
+    tournament: managedTournament.extend({
+      ...schema.tables.tournamentClocks.validator.pick(
+        "roundTimer",
+        "progressionRevision",
+      ).fields,
+    }),
     phases: v.array(
       v.object({
         phase: managedPhase,
@@ -540,11 +547,12 @@ export const getPairingsBoard = query({
     // read. Every manager route subscribes to this board, and after a cut the
     // non-active roster it would otherwise scan is nearly the whole field.
     const counts = await participationCounts(ctx, tournament._id);
+    const managed = await managedTournamentView(ctx, tournament);
+    const confirmed = managed.confirmedRegistrationCount;
     const field = {
-      confirmed: tournament.confirmedRegistrationCount,
+      confirmed,
       active:
-        tournament.confirmedRegistrationCount -
-        (counts.dropped + counts.eliminated + counts.disqualified),
+        confirmed - (counts.dropped + counts.eliminated + counts.disqualified),
       ...counts,
     };
 
@@ -567,7 +575,11 @@ export const getPairingsBoard = query({
       })),
     );
     return {
-      tournament: project(managedTournament, tournament),
+      tournament: {
+        ...managed,
+        roundTimer: facts.clock.roundTimer,
+        progressionRevision: facts.clock.progressionRevision,
+      },
       phases: phaseBoards.map(({ phase, rounds }, index) => ({
         phase: project(managedPhase, phase),
         rounds: rounds.map((round) => project(managedRound, round)),

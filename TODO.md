@@ -494,8 +494,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       advertising capacity. Include keyboard, screen-reader and small-screen
       workflows at those sizes (§10).
       [Local registration bursts](docs/registration-bursts.md) kept every
-      seat correct at all four sizes. Simultaneous entries can exhaust
-      Convex's retries. The web client resends. Hosted load is untested.
+      seat correct at all four sizes. Simultaneous entries rarely exhaust
+      Convex's retries since the seat count was
+      [split](docs/adr/0006-split-event-documents.md): one did in ten runs.
+      Hosted load is untested.
 - [ ] Decide whether native registration should resend after an
       [exhausted write conflict](docs/registration-bursts.md), which stores
       nothing. Today the player sees an error and must tap Register again.

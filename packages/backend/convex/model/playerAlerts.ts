@@ -136,7 +136,7 @@ async function alertEvent(
     alerts: {
       ...alerts,
       clockStarted: !!round.clockStarted,
-      reminder: reminderIsDue(tournament, match, registration._id),
+      reminder: await reminderIsDue(ctx, tournament, match, registration._id),
     },
     round: { roundNumber: round.roundNumber },
     match: {

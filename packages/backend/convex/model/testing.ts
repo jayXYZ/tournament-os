@@ -20,6 +20,7 @@ import {
   requireTournament,
   roundMatchesWithPlayers,
 } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 export type SimulatedMatchResult = {
   playerOneGameWins: number;
@@ -105,7 +106,7 @@ export async function seedTestPlayers(
   }
 
   const remainingCapacity = Math.max(
-    tournament.playerCapacity - tournament.confirmedRegistrationCount,
+    tournament.playerCapacity - (await seatsTaken(ctx, tournamentId)),
     0,
   );
   const playersToCreate = Math.min(requestedCount, remainingCapacity);
@@ -171,7 +172,7 @@ export async function seedTestPlayers(
     created += 1;
     playerNumber += 1;
   }
-  await adjustConfirmedRegistrationCount(ctx, tournament, created, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, created);
   return created;
 }
 

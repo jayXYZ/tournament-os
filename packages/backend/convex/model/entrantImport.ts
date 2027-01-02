@@ -31,6 +31,7 @@ import {
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 const MAX_IMPORT_HISTORY = 4096;
 
@@ -122,7 +123,7 @@ export async function reviewImport(
   const seatsRemaining =
     !window && (await queueMoving(ctx, tournament))
       ? 0
-      : tournament.playerCapacity - tournament.confirmedRegistrationCount;
+      : tournament.playerCapacity - (await seatsTaken(ctx, tournament._id));
   // Include cancelled and review rows. Never let a partial scan admit a
   // second name-only guest, even when two imports race.
   const history = await ctx.db
@@ -316,8 +317,7 @@ export async function confirmImport(
     throw userError("Fix errors and include at least one new entrant.");
   const reason = window ? requireLateReason(args.reason ?? "") : "";
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
-  const tournament = { ...access.tournament };
-  const actor = access.user;
+  const { tournament, user: actor } = access;
   for (const { name, email, emailKey, late, answers, existing } of admissions) {
     const registrationId = late
       ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
@@ -349,9 +349,6 @@ export async function confirmImport(
           displayName: name,
         });
     }
-    // The shared seat writer takes a snapshot, including the counter used
-    // for late print numbering. Advance it before the next seat.
-    tournament.confirmedRegistrationCount++;
   }
   if (window) await refreshLateStandings(ctx, tournament, window);
   return admissions.length;

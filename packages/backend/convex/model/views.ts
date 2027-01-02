@@ -5,6 +5,7 @@ import {
   type PropertyValidators,
 } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import schema from "../schema";
 import {
   tournamentRoundTimerValidator,
@@ -12,6 +13,9 @@ import {
   matchResultKindValidator,
   standingValues,
 } from "../validators";
+import { tournamentClock } from "./clock";
+import { detailsMarkdown } from "./eventDetails";
+import { seatsTaken } from "./seats";
 
 // Only object tables expose the fields used here. The deliveries validator is a union.
 type Tables = typeof schema.tables;
@@ -43,7 +47,7 @@ export function project<T extends object, F extends PropertyValidators>(
 
 // Organizer views deliberately include all current operational fields.
 // New columns stay private until explicitly included for each audience.
-export const managedTournament = storedDoc("tournaments").pick(
+const managedTournamentFields = storedDoc("tournaments").pick(
   "_id",
   "_creationTime",
   "name",
@@ -62,7 +66,6 @@ export const managedTournament = storedDoc("tournaments").pick(
   "playerCapacity",
   "format",
   "isTestEvent",
-  "progressionRevision",
   "autoPublishPairings",
   "startingTable",
   "pairingsAudience",
@@ -80,10 +83,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "registrationFields",
   "entryFeeCents",
   "refundDeadline",
-  "detailsMarkdown",
-  "confirmedRegistrationCount",
   "seed",
-  "roundTimer",
   "roundDurationMs",
   "buildDurationMs",
   "registration",
@@ -92,6 +92,20 @@ export const managedTournament = storedDoc("tournaments").pick(
   "reminderMinutes",
   "updatedAt",
 );
+// The clock belongs to the pairings board and the details to their editor, so
+// neither reruns the other queries that return this.
+export const managedTournament = managedTournamentFields.extend({
+  confirmedRegistrationCount: v.number(),
+});
+export async function managedTournamentView(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+): Promise<Infer<typeof managedTournament>> {
+  return {
+    ...project(managedTournamentFields, tournament),
+    confirmedRegistrationCount: await seatsTaken(ctx, tournament._id),
+  };
+}
 const runningTimer = tournamentRoundTimerValidator.members[0].pick(
   "kind",
   "roundId",
@@ -106,7 +120,7 @@ const pausedTimer = tournamentRoundTimerValidator.members[1].pick(
   "durationMs",
   "startedAt",
 );
-const tournamentDetails = managedTournament.pick(
+const tournamentDetails = managedTournamentFields.pick(
   "_id",
   "name",
   "publicCode",
@@ -127,22 +141,31 @@ const tournamentDetails = managedTournament.pick(
   "registrationFields",
   "entryFeeCents",
   "refundDeadline",
-  "detailsMarkdown",
   "registration",
   "registrationOpensAt",
   "registrationClosesAt",
 );
 export const publicTournament = tournamentDetails.extend({
+  detailsMarkdown: v.optional(v.string()),
   queueBusy: v.optional(v.boolean()),
   roundTimer: v.optional(v.union(runningTimer, pausedTimer)),
 });
-export function publicTournamentView(
+export async function publicTournamentView(
+  ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   showTimer: boolean,
-): Infer<typeof publicTournament> {
-  const details = project(tournamentDetails, tournament);
-  const timer = tournament.roundTimer;
-  if (!timer || !showTimer) return details;
+): Promise<Infer<typeof publicTournament>> {
+  const details = {
+    ...project(tournamentDetails, tournament),
+    detailsMarkdown: await detailsMarkdown(ctx, tournament._id),
+  };
+  // No clock runs before the event starts or once it has ended.
+  const running = tournament.lifecycle === "in_progress";
+  const timer =
+    showTimer && running
+      ? (await tournamentClock(ctx, tournament._id)).roundTimer
+      : undefined;
+  if (!timer) return details;
   return {
     ...details,
     roundTimer:
@@ -152,7 +175,7 @@ export function publicTournamentView(
   };
 }
 
-export const managedConvention = storedDoc("conventions").pick(
+const managedConventionFields = storedDoc("conventions").pick(
   "_id",
   "_creationTime",
   "name",
@@ -172,11 +195,21 @@ export const managedConvention = storedDoc("conventions").pick(
   "registrationRequiresApproval",
   "availableTicketWindows",
   "refundDeadline",
-  "detailsMarkdown",
-  "confirmedRegistrationCount",
   "updatedAt",
 );
-export const publicConvention = managedConvention.pick(
+export const managedConvention = managedConventionFields.extend({
+  confirmedRegistrationCount: v.number(),
+});
+export async function managedConventionView(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+): Promise<Infer<typeof managedConvention>> {
+  return {
+    ...project(managedConventionFields, convention),
+    confirmedRegistrationCount: await seatsTaken(ctx, convention._id),
+  };
+}
+const publicConventionFields = managedConventionFields.pick(
   "_id",
   "name",
   "publicCode",
@@ -191,8 +224,19 @@ export const publicConvention = managedConvention.pick(
   "badgeRequiredForChildEvents",
   "registrationRequiresApproval",
   "refundDeadline",
-  "detailsMarkdown",
 );
+export const publicConvention = publicConventionFields.extend({
+  detailsMarkdown: v.optional(v.string()),
+});
+export async function publicConventionView(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+): Promise<Infer<typeof publicConvention>> {
+  return {
+    ...project(publicConventionFields, convention),
+    detailsMarkdown: await detailsMarkdown(ctx, convention._id),
+  };
+}
 export const eventSummaryFields = {
   organizationName: v.union(v.string(), v.null()),
   // False until the operator approves the organization's name.

@@ -3,7 +3,7 @@ import { Download, Lock } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { PublishTournamentButton } from './settings/publish-tournament-button'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 export function RegistrationControls({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   const close = useMutation(api.tournaments.lifecycle.closeRegistration)
   const { lifecycle, _id: tournamentId } = tournament
@@ -76,7 +76,7 @@ export function RegistrationControls({
   )
 }
 
-function RosterDownload({ tournament }: { tournament: Doc<'tournaments'> }) {
+function RosterDownload({ tournament }: { tournament: ManagedTournament }) {
   const download = useMutation(api.tournaments.registrations.exportRoster)
   const { busy, run } = useBusyAction()
   if (

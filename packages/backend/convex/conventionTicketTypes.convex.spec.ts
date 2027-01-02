@@ -8,12 +8,14 @@ import type { Id } from "./_generated/dataModel";
 import {
   organizerIdentity,
   playerIdentity,
+  rawSeed,
   seedOrganizer,
   orderNow,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, lastSeatRowFirst } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
+import { seatsTaken, takeSeats } from "./model/seats";
 
 // The composable-ticketing rules (ADR 0004): sale windows with the
 // admission-end default, per-type capacity, the ticket-type switch during a
@@ -298,16 +300,114 @@ test("per-type capacity: a full pass refuses registration and releases its seat 
   await t
     .withIdentity(playerIdentity(1))
     .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", vipId)))
-      ?.confirmedCount,
-  ).toBe(0);
+  expect(await t.run((ctx) => seatsTaken(ctx, vipId))).toBe(0);
   await t
     .withIdentity(playerIdentity(2))
     .mutation(api.conventions.registrations.registerSelfForConvention, {
       conventionId,
       ticketTypeId: vipId,
     });
+});
+
+// Each limit splits over its own number of rows, and 30 seats lie differently
+// in each, so a change that left them in place would sell a 31st.
+test("changing a convention's or a pass's capacity moves its limit", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, liveAt } = await seedUpcomingConvention(
+    t,
+    organizationId,
+  );
+  const organizer = t.withIdentity(organizerIdentity);
+  const pass = { name: "VIP", priceCents: 0 };
+  const ticketTypeId = await createTicketType(t, { conventionId, ...pass });
+  const resize = (playerCapacity: number) =>
+    organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+      conventionId,
+      playerCapacity,
+    });
+  const limit = (capacity?: number) =>
+    organizer.mutation(api.conventions.ticketTypes.updateTicketType, {
+      ticketTypeId,
+      ...pass,
+      capacity,
+    });
+  const join = (n: number) =>
+    t
+      .withIdentity(playerIdentity(n))
+      .mutation(api.conventions.registrations.registerSelfForConvention, {
+        conventionId,
+        ticketTypeId,
+      });
+  await resize(200);
+  await rawSeed(t, "30 badges are 30 sign-ins", async (ctx) => {
+    await takeSeats(ctx, { _id: conventionId, playerCapacity: 200 }, 30);
+    await takeSeats(ctx, { _id: ticketTypeId, capacity: undefined }, 30);
+  });
+  vi.setSystemTime(liveAt);
+
+  await expect(resize(29)).rejects.toThrow("cannot be lower");
+  await resize(30);
+  await expect(join(1)).rejects.toThrow("badges are sold out");
+  await resize(31);
+  await join(1);
+  await expect(join(2)).rejects.toThrow("badges are sold out");
+  await resize(200);
+
+  await expect(limit(30)).rejects.toThrow("cannot be lower");
+  await limit(31);
+  await expect(join(2)).rejects.toThrow("VIP is sold out");
+  await limit(32);
+  await join(2);
+  await expect(join(3)).rejects.toThrow("VIP is sold out");
+  await limit();
+  await join(3);
+  await t.run(async (ctx) => {
+    expect(await seatsTaken(ctx, conventionId)).toBe(33);
+    expect(await seatsTaken(ctx, ticketTypeId)).toBe(33);
+  });
+});
+
+test("players taking and returning badges together use different rows", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, liveAt, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
+  vi.setSystemTime(liveAt);
+  const player = t.withIdentity(playerIdentity(1));
+  const shares = (ownerId: typeof conventionId | typeof defaultTicketTypeId) =>
+    t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query("seatCounts")
+          .withIndex("by_ownerId_and_shard", (q) => q.eq("ownerId", ownerId))
+          .collect()
+      ).map(({ shard, taken }) => [shard, taken]),
+    );
+  await rawSeed(t, "a badge staff gave out sits in the first row", (ctx) =>
+    takeSeats(ctx, { _id: conventionId, playerCapacity: 50 }, 1),
+  );
+  const random = lastSeatRowFirst();
+  try {
+    await player.mutation(
+      api.conventions.registrations.registerSelfForConvention,
+      { conventionId, ticketTypeId: defaultTicketTypeId },
+    );
+    expect(await shares(conventionId)).toEqual([
+      [0, 1],
+      [3, 1],
+    ]);
+    expect(await shares(defaultTicketTypeId)).toEqual([[15, 1]]);
+    await player.mutation(api.conventions.registrations.cancelMyBadge, {
+      conventionId,
+    });
+    expect(await shares(conventionId)).toEqual([
+      [0, 1],
+      [3, 0],
+    ]);
+  } finally {
+    random.mockRestore();
+  }
 });
 
 test("switching ticket types mid-checkout closes the old order and mints one for the new pass", async () => {

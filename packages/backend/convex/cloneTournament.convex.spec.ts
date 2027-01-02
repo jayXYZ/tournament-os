@@ -7,6 +7,7 @@ import {
   rawSeed,
   registerPlayers,
   seedOrganizer,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -129,7 +130,7 @@ test.each([
       { ...args, decklistDeadline },
     );
     expect(publicCode).not.toBe(source.tournament.publicCode);
-    const draft = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
+    const draft = await t.run((ctx) => tournamentState(ctx, tournamentId));
     expect(draft).toMatchObject({
       organizationId,
       name: "Sunday Swiss",
@@ -300,10 +301,10 @@ test("copies the review policy but leaves releases, play, submissions, table req
     expect(await ctx.db.query("personalInvitations").take(2)).toMatchObject([
       { ownerId: tournamentId },
     ]);
-    const row = await ctx.db.get("tournaments", copy.tournamentId);
+    const row = await tournamentState(ctx, copy.tournamentId);
     expect(row?.checkInLocked).toBeUndefined();
     expect(row?.attendanceAtStart).toBeUndefined();
-    expect(row?.progressionRevision).toBeUndefined();
+    expect(row?.progressionRevision).toBe(0);
     expect(row?.roundTimer).toBeUndefined();
   });
   expect(await owner.query(lifecycle.getTournamentSetup, event)).toEqual(
@@ -631,7 +632,7 @@ test("a copied event starts a fresh table range without carrying over requests, 
     startingTable: 101,
     confirmedRegistrationCount: 0,
   });
-  expect(draft.tournament.progressionRevision).toBeUndefined();
+  expect(draft.tournament.progressionRevision).toBe(0);
   expect(draft.phases.flatMap((p) => p.rounds)).toEqual([]);
   await owner.mutation(lifecycle.publishTournament, target);
   const entrants = await registerPlayers(t, copy.tournamentId, 4);
