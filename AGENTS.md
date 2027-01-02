@@ -1,20 +1,15 @@
-<!-- convex-ai-start -->
-
 This project uses [Convex](https://convex.dev) as its backend.
 
-When working on Convex code, **always read
-`packages/backend/convex/_generated/ai/guidelines.md` first** for important guidelines on
-how to correctly use Convex APIs and patterns. The file contains rules that
-override what you may have learned about Convex from training data.
+When working on Convex code, read
+`packages/backend/convex/_generated/ai/guidelines.md` and
+`node_modules/convex/docs/what-to-use-when.md` first, then open specific guides
+under `node_modules/convex/docs/` as needed for the installed version.
 
-That file, the agent skills under `.agents/skills/` and `.claude/skills/`, and
-`skills-lock.json` are tracked in git so worktrees and fresh clones get them.
-Refresh them with
-`pnpm --filter @paper-pairings/backend exec convex ai-files install` and commit
-the result.
-npm/npx/yarn/bun are denied in this repo; always use pnpm.
-
-<!-- convex-ai-end -->
+Convex-managed AI files are disabled in `packages/backend/convex.json` so
+`convex dev` does not generate package-local `AGENTS.md` or `CLAUDE.md` files.
+Tracked guidelines, agent skills under `.agents/skills/` and `.claude/skills/`,
+and `skills-lock.json` stay in git so worktrees and fresh clones get them.
+`npm`, `npx`, `yarn`, and `bun` are denied in this repo; always use `pnpm`.
 
 ## Which documentation to use
 
